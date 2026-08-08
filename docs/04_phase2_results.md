@@ -105,10 +105,94 @@ as a stand-in for the trunk metric and measured `|h| = 0.33` — mid-ladder, *ab
 It forced nothing while appearing to, and would have been reported as another null. Orthogonalizing
 under the exact metric (via `metric_apply`) drops it to 0.009.
 
-## 5. Results
+## 5. Results — AqSolDB
 
-Pending — the AqSolDB sweep is running. This section will carry the by-task table, the score-form
-comparison, and Gate 2a–2d-i.
+**Gate 2 on AqSolDB: 3 of 4 pass, 2b fails** (1800 rows, 1425 measured, 0 errors; 30 aux × 2
+encoders × 5 splits × 3 seeds × 2 α-modes).
+
+| | Check | Value | Threshold | |
+|---|---|---|---|---|
+| 2a | `h == cos_M(w_main, w_aux)` | **9.4e-08** over 1020 cells | ≤ 1e-5 | PASS |
+| 2b | a score form ranks the ladder | **+0.455** (`euclid_partial`) | ≥ 0.6 | **FAIL** |
+| 2c | `\|h\|` spread survives a matched ridge | **0.819** (CV 0.996 → 0.816) | ≥ 0.5 | PASS |
+| 2d-i | `probe_embed_orth` collapses `\|cos\|` | **9.0×** | ≥ 3 | PASS |
+
+### 5.1 The mechanism is settled; the predictive rule is not
+
+2a, 2c and 2d-i together establish the two-factor account:
+
+- The identity holds at production width on both encoders.
+- The cross-task `|h|` spread is **not** a ridge artifact. Validation-selected α ranges over
+  **1e-8 to 1e5** across cells — the confound was real and large — and pinning every head to α = 1.0
+  still leaves CV 0.816 against 0.996.
+- Forcing `h → 0` collapses alignment **9×** (`clogp` +0.049 vs `probe_embed_orth` +0.005), while
+  `null_random` carries the **largest `|h|` in the ladder** (0.297) with no alignment at all. The
+  two probes bracket the claim from opposite sides: each factor is necessary, neither is sufficient.
+
+2b is the failure, and it is the deliverable this phase was aimed at. **No candidate score form
+reaches ρ ≥ 0.6.** The best is `euclid_partial` at +0.455, and its in-distribution value is
+**+0.600** — higher than its shifted value, the signature of a form tracking a trunk or target
+artifact rather than the shift mechanism. The forms with clean ID profiles score lower still
+(`rep_corr+shift` +0.355 at ID +0.218; `rep_partial+shift` +0.300 at ID +0.150).
+
+So: the factors that govern alignment are identified and causally demonstrated, but multiplying an
+`h`-estimator by an informativeness term does not rank the ladder well enough to select an aux task
+a priori. That is a reportable negative result at the stated effect size, not a tuning problem — the
+threshold was fixed before the run and is left where it was.
+
+### 5.2 A retracted number, caught by the pre-registration step
+
+An earlier reading of this sweep put 2b at **+0.555** and `partial_corr_train` alone at **+0.536**,
+and would have concluded that *unique* informativeness is the operative factor. **That is withdrawn.**
+
+`partial_corr_train` residualizes a target against the other Tier-A descriptors. `clogp_resid_y` is
+`clogp − (a·y + b)`, so on a basis that still contains `clogp` the residual is `−a·resid(y)` and its
+correlation with `resid(y)` is exactly **±1 by construction** — measured at 1.0000 on AqSolDB and
+−1.0000 on lipophilicity. Dropping the two `clogp`-derived probes moves the fit from +0.555 to
++0.408 and `partial_corr` alone from +0.536 to +0.308; with `basis_exclude` in place and the 120
+affected cells refilled, 2b settles at **+0.455**.
+
+The artifact surfaced only because the out-of-sample prediction had to be computed *before* running
+the second endpoint — a ±1.0000 at the top of a pre-registered ranking is impossible to miss, where
+the same value buried in a 1425-cell fit was not. `AuxTask.basis_exclude` and
+`tests/test_probes.py::test_derived_probes_drop_their_parent_from_the_partial_basis` close it.
+
+### 5.3 By task — shifted splits, validation-selected α, signed
+
+| task | tier | cos | h | rho | sig |
+|---|---|---|---|---|---|
+| `oracle_label` | control | +1.0000 | +1.0000 | +1.0000 | 24/24 |
+| `oracle_residual` | control | +0.7157 | −0.7299 | −0.9811 | 24/24 |
+| `probe_label_snr0p25` | probe | +0.7061 | +0.9439 | +0.7498 | 24/24 |
+| `probe_label_snr1p0` | probe | +0.3222 | +0.8568 | +0.3740 | 24/24 |
+| `probe_label_snr4p0` | probe | +0.0964 | +0.7732 | +0.1209 | 15/24 |
+| **`feat_stat_match`** | **D** | **−0.0627** | — | — | 10/24 |
+| `clogp_monotone` | probe | +0.0496 | −0.2030 | −0.2539 | 21/24 |
+| **`clogp`** | **A** | **+0.0463** | −0.1987 | −0.2085 | 20/24 |
+| `clogp_resid_y` | probe | +0.0279 | +0.0870 | +0.2375 | 17/24 |
+| `delaney4` | A | +0.0243 | — | — | 17/24 |
+| `mw` | A | +0.0148 | −0.1413 | −0.1442 | 15/24 |
+| `null_random` | control | −0.0106 | +0.1345 | −0.0228 | **2/24** |
+| `probe_embed_orth` | probe | +0.0054 | +0.0201 | +0.0540 | — |
+
+The SNR ladder interpolates monotonically from the oracle to the floor (1.000 → 0.706 → 0.322 →
+0.096 → 0.018), which is what lets a design score be quoted in alignment units.
+
+### 5.4 Three probe results that overturned the predictions they were built on
+
+1. **`clogp_resid_y` kept its `rho_sign`.** Zeroing the target's linear correlation with the train
+   label left `|rho_sign| = 0.313` — the **highest** of any deployable task, above `clogp`'s 0.222 —
+   while `|h|` fell 2.3× (0.199 → 0.087). The probe was built to strip F1 and collapse `rho_sign`;
+   instead it degraded the **geometry** term and left the residual-sign term intact. So
+   informativeness acts through `h`, not through `rho_sign`, which inverts the roles the two factors
+   were assigned in §1 and is the most useful thing this phase produced about *why* a target aligns.
+2. **`clogp_monotone` is `clogp`.** cos +0.0496 vs +0.0463, `h` −0.203 vs −0.199, over 24 trunks.
+   A monotone reparameterization is a no-op for head geometry: the head direction is set by the
+   target's ordering, not its scale.
+3. **Tier D is reliably harmful, and it is now the largest deployable effect.** `feat_stat_match`
+   measures **−0.063** overall and **−0.160** on the `mw` split, 10/24 cells significant. Phase 1 put
+   it at −0.071 and Phase 3 found no realized harm at K = 10; the sign is confirmed at scale here,
+   and it is the strongest reason to re-examine the TENT-style family at a larger step budget.
 
 ## 6. Pre-registered prediction for lipophilicity
 

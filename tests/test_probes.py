@@ -96,6 +96,29 @@ def test_resid_y_strips_label_information():
     assert c_base > c_resid
 
 
+def test_derived_probes_drop_their_parent_from_the_partial_basis():
+    """A task built from a basis descriptor must not be scored against that descriptor.
+
+    `clogp_resid_y` is `clogp - (a*y + b)`. Residualized on a basis that still contains `clogp`, it
+    leaves `-a*resid(y)`, whose correlation with `resid(y)` is exactly +-1 **by construction** — a
+    property of the arithmetic, not of the molecule. Unguarded it topped the design-law ranking and
+    inflated the Phase-2 fit from +0.31 to +0.54.
+    """
+    from auxalign.measure.design import target_stats
+
+    ep = synthetic(n=240, seed=0, split="mw")
+    for name in ("clogp_resid_y", "clogp_monotone"):
+        assert "clogp" in registry.spec(name).basis_exclude, name
+        task = registry.get(name).fit(ep, "mlp")
+        pc = target_stats(task, ep)["partial_corr_train"]
+        assert np.isfinite(pc)
+        assert abs(pc) < 0.999, f"{name} partial correlation is degenerate at {pc}"
+
+    # A plain descriptor excludes only itself, and must stay well-defined.
+    pc = target_stats(registry.get("clogp").fit(ep, "mlp"), ep)["partial_corr_train"]
+    assert np.isfinite(pc) and abs(pc) < 0.999
+
+
 def test_monotone_preserves_ordering_exactly():
     """The rank-gauss map is monotone in `clogp`, so the molecule ordering must be untouched.
 

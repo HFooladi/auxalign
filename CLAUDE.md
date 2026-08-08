@@ -58,11 +58,26 @@ Three named quantities appear in every record:
 - **`rho_sign = mean(sign(r_main)·sign(r_aux))`** — residual-sign co-variation, the shift mechanism.
 - **`gate = sign(r_aux)·h`** — label-free and computable at test time. The transplant deliverable.
 
-**`h` belongs to the trunk; `rho_sign` belongs to the aux task.** `cos = rho_sign · h`, so a raw
-cosine confounds the two — the same code and seeds on CPU vs GPU gave `null_random` cosines of 0.085
-vs 0.037 (a near-rank-1 trunk on CPU forced |h| toward 1 for *every* task) while `|rho_sign|` was
-0.1170 on both. **Never compare a raw cosine across runs whose trunks differ** — device, width, seed.
-Compare `rho_sign`, or compare ratios within a run.
+**`h` is a joint property of the trunk *and* the aux head; `rho_sign` belongs to the aux task.** For
+linear heads `∇_θ ŷ = Jᵀw_main` and `∇_θ ẑ = Jᵀw_aux`, so
+
+```
+h  =  cos(Jᵀw_main, Jᵀw_aux)  =  cos_M(w_main, w_aux),      M := J Jᵀ
+```
+
+`J` and `M` are trunk objects, but `w_aux` is task-specific — so `h` varies across tasks on a fixed
+trunk, and it carries *more* of the aux-task ranking than `rho_sign` does. Verified to 9.4e-08 over
+1020 cells (`gate2` check 2a); the cross-task `|h|` spread survives pinning every head to one ridge
+(CV 0.996 → 0.816, `gate2` check 2c), so it is geometry rather than a head-regularization artifact.
+An earlier version of this file said `h` "says nothing about the aux task"; that was wrong, and
+`docs/04_phase2_results.md` §1 records what corrected it.
+
+`cos = rho_sign · h` still confounds the two, and the trunk still moves `h` on its own: the same code
+and seeds on CPU vs GPU gave `null_random` cosines of 0.085 vs 0.037 (a near-rank-1 trunk on CPU
+forced |h| toward 1 for *every* task) while `|rho_sign|` was 0.1170 on both. **Never compare a raw
+cosine across runs whose trunks differ** — device, width, seed. Compare `rho_sign`, or compare ratios
+within a run. `measure/design.py` computes `h` in closed form (`M v` costs two backward passes, not
+`hidden`), which is what makes the decomposition checkable rather than assumed.
 
 **The sign of `h` and `rho_sign` is direction, not quality.** Solubility falls with lipophilicity, so
 a well-aligned `clogp` task measures `h = −0.67` and `rho_sign = −0.93`, whose product is a `+0.63`
@@ -155,6 +170,13 @@ directly, which is not test-time training.
 - **Cluster by Murcko scaffold for every significance test.** Per-molecule tests are anti-conservative
   here — MolTTT found 30 of 422 folds "significant" per-molecule and **zero** after clustering. The
   naive number is reported alongside only so the inflation stays visible.
+- **A predictor built from a descriptor must not be scored against that descriptor.**
+  `partial_corr_train` partials the *other* Tier-A descriptors out of a target before correlating it
+  with the label. A task derived from one of them breaks it: `clogp_resid_y` is `clogp − (a·y + b)`,
+  so residualizing on a basis still containing `clogp` leaves `−a·resid(y)` and a partial correlation
+  of exactly ±1 **by construction**. Unguarded it topped the design-law ranking and inflated the
+  Phase-2 fit from +0.31 to +0.54. `AuxTask.basis_exclude` names the parent descriptors to drop; set
+  it on any new derived task.
 - **Report the aux floor.** Every record carries `aux_loss`, `aux_floor`,
   `aux_informative = (aux_loss < 0.9·aux_floor)`. Alignment measured on a task sitting at its
   trivial-predictor floor is uninterpretable and is excluded from headline tables. BindTTT's denoising

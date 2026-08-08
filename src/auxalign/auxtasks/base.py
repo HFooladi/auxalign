@@ -80,6 +80,13 @@ class AuxTask(ABC):
     # reported difference between them was a difference of fitting method, not of aux task.
     mse_head: bool = False
     needs_head: bool = True
+    # Descriptors this target is BUILT FROM, dropped from the partial-correlation basis in
+    # `measure.design.target_stats` alongside the task's own name. Without it a task derived from a
+    # basis descriptor gets a degenerate partial correlation: `clogp_resid_y` is
+    # `clogp - (a*y + b)`, so residualizing it on a basis containing `clogp` leaves `-a*resid(y)`,
+    # which correlates with `resid(y)` at exactly +-1 by construction. That artifact inflated the
+    # Phase-2 design-law fit from +0.31 to +0.54.
+    basis_exclude: tuple[str, ...] = ()
     # Whether this task's target depends on the TRAINED model rather than on the molecule alone
     # (`oracle_residual`). Such a task cannot be fit before training, so the runner builds its head
     # from a placeholder, trains, then calls `prepare()` and re-fits. Flagged rather than

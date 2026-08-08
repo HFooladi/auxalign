@@ -60,6 +60,7 @@ class ClogpResidYTask(ScalarRegressionTask):
     """
 
     name = "clogp_resid_y"
+    basis_exclude = ("clogp",)
     tier = PROBE_TIER
     target_kind = "computable"
     forbidden_featurizers = ("rdkit2d",)
@@ -90,6 +91,7 @@ class ClogpMonotoneTask(ScalarRegressionTask):
     """
 
     name = "clogp_monotone"
+    basis_exclude = ("clogp",)
     tier = PROBE_TIER
     target_kind = "computable"
     forbidden_featurizers = ("rdkit2d",)

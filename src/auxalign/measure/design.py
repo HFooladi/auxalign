@@ -302,20 +302,21 @@ def h_representation(model, task, endpoint, encoder: str, device: str, ctx=None)
     return _cos(Zc.T @ (y - y.mean()), Zc.T @ (t[tr] - t[tr].mean()))
 
 
-def _descriptor_basis(endpoint, exclude: str, ctx=None) -> tuple[np.ndarray, list[str]]:
+def _descriptor_basis(endpoint, exclude, ctx=None) -> tuple[np.ndarray, list[str]]:
     """The Tier-A scalar descriptors as a design matrix, minus `exclude`.
 
     Used to ask whether a target carries information about the label that the *other* computable
     descriptors do not already carry — a task that is merely a proxy for `clogp` should not be
     credited twice.
     """
+    drop = {exclude} if isinstance(exclude, str) else set(exclude)
     if ctx is not None:
-        keep = [i for i, n in enumerate(ctx.descriptor_names) if n != exclude]
+        keep = [i for i, n in enumerate(ctx.descriptor_names) if n not in drop]
         return ctx.descriptors[:, keep], [ctx.descriptor_names[i] for i in keep]
 
     from ..auxtasks.tier_a_computable import _SCALARS, _per_molecule
 
-    names = [n for n in _SCALARS if n != exclude]
+    names = [n for n in _SCALARS if n not in drop]
     cols = [_per_molecule(endpoint.smiles, _SCALARS[n][0]) for n in names]
     return np.stack(cols, axis=1), names
 
@@ -349,7 +350,8 @@ def target_stats(task, endpoint, ctx=None) -> dict:
 
     # F1', unique information: partial correlation after the other Tier-A descriptors.
     try:
-        X, _ = _descriptor_basis(endpoint, exclude=task.name, ctx=ctx)
+        drop = {task.name, *getattr(task, "basis_exclude", ())}
+        X, _ = _descriptor_basis(endpoint, exclude=drop, ctx=ctx)
         Xtr = X[tr]
         partial = corr_pair(_residualize(t[tr], Xtr), _residualize(y[tr], Xtr))["pearson"]
     except Exception:
