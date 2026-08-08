@@ -1,0 +1,197 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this repo is
+
+A search for an auxiliary objective whose gradient is **actually aligned** with a molecular
+property-prediction task under chemical-space shift, so that test-time training on it lowers the main
+loss. It exists because three sibling projects (`../MolTTT`, `../BindTTT`, `../RxnTTT`) failed for the
+same reason, and because `../focalign` established how to measure the quantity honestly.
+
+**Do not assume the hypothesis wins.** The prior on generic SSL alignment is a hard zero — MolTTT
+ruled it out over 422 folds, BindTTT over five aux tasks. A clean negative result here (naming the
+best ladder position reached and the effect size at which it was excluded) is a publishable outcome
+and is what several phases are explicitly designed to produce.
+
+## Environment & commands
+
+```bash
+uv sync                                   # .venv (Python 3.12.13), editable install of src/auxalign
+uv run pytest tests/ -q                   # unit + integration (slow/gpu excluded by addopts)
+uv run pytest tests/ -q -m ""             # everything, including the phase gates
+uv run ruff check src/auxalign tests && uv run ruff format --check src/auxalign tests
+uv run auxalign smoke                     # offline synthetic end-to-end, needs no data
+make phase0                               # rig gate on ESOL, pinned to GPU 2
+make ladder                               # Phase-1 ladder screen on AqSolDB
+```
+
+**Host gotchas** (verified 2026-08-02):
+- A bare `pip` here targets **Python 3.9.16**. Always `uv run` / `uv sync`, or
+  `uv pip install --python .venv/bin/python`.
+- **GPU occupancy moves; read `nvidia-smi` before every run rather than trusting this file.** On
+  2026-08-02 GPU 0 was saturated and 1/2/3 idle, which is why the Makefile defaults to `GPU=2`. On
+  2026-08-08 that had inverted: GPU 0 idle (1.7 GB), GPUs 1/2/3 at 100/100/90% and 78/83/52 GB, so
+  the default pointed at the busiest card. Every GPU command sets `CUDA_VISIBLE_DEVICES`; override
+  with `make GPU=0 ...`.
+- GNN runs are CUDA-nondeterministic (`index_select` / `index_add_`). Golden-diff exact values only
+  on the MLP path; verify GNN changes by record-schema identity + resume idempotency (a re-run
+  appends 0 lines).
+
+## The identity everything rests on
+
+For MSE main loss, `∇_θ L_main = 2·r_main·∇_θ ŷ` with `r_main = ŷ − y`, so for **any** aux loss:
+
+```
+cos(∇L_main, ∇L_aux)  ≡  sign(r_main) · g,        g := cos(∇ŷ, ∇L_aux)
+```
+
+That is MolTTT's identity (`../MolTTT/molttt/analysis/alignment_mechanism.py`). When the aux task is
+additionally a **scalar MSE regression**, `∇L_aux = 2·r_aux·∇ẑ` and `g` itself splits:
+
+```
+cos(∇L_main, ∇L_aux)  ≡  sign(r_main) · sign(r_aux) · h,     h := cos(∇ŷ, ∇ẑ)
+```
+
+Three named quantities appear in every record:
+- **`h`** — pure Jacobian geometry, label-free, target-free.
+- **`rho_sign = mean(sign(r_main)·sign(r_aux))`** — residual-sign co-variation, the shift mechanism.
+- **`gate = sign(r_aux)·h`** — label-free and computable at test time. The transplant deliverable.
+
+**`h` belongs to the trunk; `rho_sign` belongs to the aux task.** `cos = rho_sign · h`, so a raw
+cosine confounds the two — the same code and seeds on CPU vs GPU gave `null_random` cosines of 0.085
+vs 0.037 (a near-rank-1 trunk on CPU forced |h| toward 1 for *every* task) while `|rho_sign|` was
+0.1170 on both. **Never compare a raw cosine across runs whose trunks differ** — device, width, seed.
+Compare `rho_sign`, or compare ratios within a run.
+
+**The sign of `h` and `rho_sign` is direction, not quality.** Solubility falls with lipophilicity, so
+a well-aligned `clogp` task measures `h = −0.67` and `rho_sign = −0.93`, whose product is a `+0.63`
+cosine. Always threshold on `|h|` and `|rho_sign|` plus sign agreement between them; a gate written
+`h >= 0.5` fails the best-aligned task in the ladder (it did, once).
+
+**An uncalibrated aux head reports ≈0 alignment for every task.** `∇_θ ŷ = w_main·J` and
+`∇_θ ẑ = w_aux·J`, so with independent random heads the two are near-orthogonal however related the
+targets are — `oracle_label` measures |h| = 0.12 at init and 1.00 with both heads least-squares fit.
+Hence `aux_head_regime` and `refit_main_head`. Never read an alignment number without checking which
+regime produced it.
+
+**Alignment is strongly monotone in the aux head's regularization.** Same trunk, same task: cosine
++0.12 at head ridge 1e-8 and +0.94 at 1e4 (`docs/01_phase0_results.md` §5). As α grows the ridge
+solution tends to `Zᵀt` and the main head to `Zᵀy`, which are parallel when the targets correlate.
+The ridge is therefore **selected on validation** and recorded per cell (`head_alpha`,
+`n_train_per_feature`, `underdetermined`). Two consequences for anyone adding a gate or a claim:
+never threshold on an absolute cosine magnitude (it is gating a nuisance parameter — use separation
+from the `null_random` floor measured in the same run), and never compare an alignment number across
+runs whose head regularization differs.
+
+## Three flags that look similar and are not
+
+| Flag | Question it answers | Getting it wrong |
+|---|---|---|
+| `scalar_mse` | Is the `h`-decomposition exact? | Reporting `h` for a BCE/CE task — a category error |
+| `mse_head` | Does the head have a closed-form ridge optimum? | `clogp` fit by least squares and `delaney4` by SGD, so a "task difference" was a fitting-method difference (this happened; see §4) |
+| `needs_trained_model` | Can the target be built before training? | The runner fit `oracle_residual` up front and crashed; it now gets a placeholder head, then `prepare()` |
+
+`prepare(model, endpoint, encoder, device)` is the post-training hook. It is a no-op for every task
+whose target is a function of the molecule alone, and the runner calls it on all of them uniformly
+rather than special-casing by name.
+
+`scalar_mse` on an `AuxTask` marks where the `h` split is exact. For non-scalar aux (BCE, CE,
+contrastive) only `cos ≡ s_main·g` holds; `h` is `NaN` and `decomp_exact=False`. Never report `h` for
+a task that did not declare `scalar_mse`.
+
+## Architecture
+
+Read in this order:
+
+1. **`auxtasks/base.py`** — the ladder contract. An `AuxTask` declares `tier`, `modality`,
+   `target_kind`, `scalar_mse`, `needs_head`, and owns target-building + head + loss + views + floor.
+   `needs_head=False` is first-class (Tier D has no aux head at all).
+2. **`measure/alignment.py` + `measure/decompose.py`** — the instrument. Per-sample cosine and its
+   two exact decompositions. If you change anything here, tests 1 and 2 are the gate.
+3. **`models/model.py`** — `AuxAlignModel`, the `forward_main / forward_aux / embed / trunk_params /
+   named_trunk_params / head_params` contract every probe depends on. Ported from focalign so the
+   probes port unchanged.
+4. **`runner.py` + `sources.py`** — an experiment is a **YAML config, not a new script**.
+
+### Three measurement levels — always report all three
+
+| Level | What | Governs |
+|---|---|---|
+| (a) per-sample `cos_full`, `g`, `h`, `s_main`, `s_aux` | `measure/alignment.py` | instance-TTT |
+| (b) aggregate `cos(Σ∇L_main, Σ∇L_aux)` | `measure/aggregate.py` | batch-TTT — **not** the mean of (a) |
+| (c) realized ΔMAE after K real TTT steps | `ttt/` | ground truth; (a) and (b) are only proxies |
+
+MolTTT measured Spearman(alignment, ΔMAE) ≈ −0.4. Alignment is a *proxy*, and reporting it without
+(c) is how the earlier projects convinced themselves too early.
+
+Two things about level (c) in `ttt/`:
+
+- **`steps=0` is bitwise a no-op** (`delta_mae == 0.0` exactly). MolTTT could only assert ~1e-4
+  because BatchTTT leaves the Performer omega buffers unpinned, so zero steps already perturbed
+  every prediction. Our encoders have no such buffer, so the exact invariant is available — and it
+  is what stops "the predictions changed, therefore adaptation happened" from being believed.
+- **The tail asymmetry is always reported.** `frac_helped`, `benefit_tail`, `harm_tail`. A coin-flip
+  direction with a heavier harm tail is a *worse* result than a clean null and looks identical in
+  the mean; MolTTT found exactly that (49.5% improved, harm tail 1.3× heavier).
+
+The main head never adapts. Letting it move would fit the aux objective by shifting the output
+directly, which is not test-time training.
+
+## Conventions
+
+- **Copy-port, never cross-repo imports.** Every ported file opens with
+  `# Ported from <abs path> @ <date>. Divergences: ...`. This matches `../RxnTTT/CLAUDE.md` and
+  `../DistillShift/README.md`.
+- **Measurement never mutates state.** Gradients are read with `torch.autograd.grad`, never
+  `.backward()`, so `.grad` buffers and optimizer state are untouched. The measurement RNG is a fixed
+  `np.random.default_rng(12345)` so probing cannot perturb run-to-run behaviour. Test 2 enforces both.
+- **An experiment is a config.** Add a YAML under `experiments/configs/`, not a new script.
+- **Records are append-only JSONL** via `harness.Checkpoint` with a `key_fields` dedup tuple. The
+  on-disk record schema is an invariant — do not rename or reorder keys of an in-flight sweep.
+  Different record shapes (per-bin, per-layer) go to **different files**, never one crammed builder.
+- **Skips are recorded, never silent.** An incompatible (encoder, aux) cell writes a `skip_reason`. A
+  hole in the ladder table must be visible.
+- **Cluster by Murcko scaffold for every significance test.** Per-molecule tests are anti-conservative
+  here — MolTTT found 30 of 422 folds "significant" per-molecule and **zero** after clustering. The
+  naive number is reported alongside only so the inflation stays visible.
+- **Report the aux floor.** Every record carries `aux_loss`, `aux_floor`,
+  `aux_informative = (aux_loss < 0.9·aux_floor)`. Alignment measured on a task sitting at its
+  trivial-predictor floor is uninterpretable and is excluded from headline tables. BindTTT's denoising
+  aux started *at* its floor, which is why its null was ambiguous.
+- **`trained_with_aux` is an explicit axis, never implicit.** Headline results are at `False` — the
+  transplant-relevant condition, since MolTTT/BindTTT adapt an already-trained model.
+- ≥3 seeds to screen, 5 for anything headline.
+
+## Common pitfalls
+
+1. **"Predictions changed, so adaptation happened."** False. Verify `K=0 ⇒ ΔMAE == 0.0` exactly
+   (test 12). MolTTT could only assert ~1e-4 because of Performer omega noise; our encoders have no
+   such buffer, so exactness is a real invariant.
+2. **Reading the mean of per-sample cosines as the batch cosine.** They are different measurements
+   (test 10). Summing first lets coherent directions reinforce; averaging cosines washes that out.
+3. **Comparing cosines across trunk widths without correcting.** Two gradients in a million dimensions
+   are near-orthogonal by default. Always report `n_trunk_params` and the
+   `random_projection_cosine(dim=256)` alongside the raw number.
+4. **Trusting a small-batch cosine.** Minibatch noise biases cosines toward zero (focalign §5a: GNN
+   0.040 at batch 64 → 0.114 at batch 512).
+5. **Using `rdkit2d` features with a Tier-A descriptor target.** The target is literally an input
+   column. `forbidden_featurizers` guards this and test 9 pins it.
+6. **Assuming a grouped split gave you the fold sizes you asked for.** `_grouped_assign` now fills
+   whichever fold is furthest short of its quota. The sequential form it replaced (fill train, then
+   val, then dump the rest in test) overshoots each quota by up to one group and piles every
+   overshoot onto the last fold — invisible with thousands of singleton scaffolds, fatal with 11
+   UMAP clusters of ~1000, where it produced a **4-molecule test fold**. Always read `n_test` off
+   `Endpoint.summary()` before trusting a split.
+7. **Assuming UMAP returns finite coordinates.** Molecules with a single Morgan bit set land in a
+   disconnected k-NN component under Jaccard and come back NaN; `AgglomerativeClustering` then
+   rejects the whole matrix. They get their own cluster — not imputed (that puts structurally unique
+   molecules in the middle of chemical space) and not dropped (that shrinks the dataset silently).
+
+### When a split changes, results computed on the old one are dead
+
+Fold *sizes* matching is not the same as fold *membership* matching. The `_grouped_assign` fix left
+AqSolDB's scaffold split at 7984/998/998 — identical sizes, different molecules — so the 145 cells
+already computed on it had to be discarded and re-run, while the 144 `random`-split cells were
+unaffected (`random_split` does not use grouped assignment). Filter the JSONL by `split` and let the
+checkpoint refill; do not mix.

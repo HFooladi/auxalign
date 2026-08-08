@@ -1,0 +1,46 @@
+# Phase 2c — out-of-sample validation on a second endpoint.
+#
+# RUN THIS ONLY AFTER the predicted lipophilicity ranking has been written into
+# docs/04_phase2_results.md and committed. The score's form is fitted on AqSolDB in
+# phase2_design_law.yaml; scoring it on an endpoint that was available while the form was chosen is
+# not an out-of-sample test, and the ordering of these two runs is the only thing enforcing that.
+#
+# Why this endpoint. Everything Phases 0-3 established is on solubility, where cLogP is the dominant
+# descriptor. That leaves a confound the AqSolDB data cannot break: "clogp aligns because it is
+# informative about solubility" and "clogp is an easy, high-variance, well-conditioned regression
+# target" predict the same Phase-1 table. Lipophilicity (TDC logD7.4, n~4200, already on disk and
+# never run) has a different descriptor ordering, so the two readings come apart.
+#
+# Gate 2d-iii is the confound-breaker and is the check most likely to fail: the measured ranking here
+# must DIFFER from AqSolDB's (Spearman < 0.8). If the two endpoints rank the ladder identically, then
+# the ladder measures a property of the descriptors and the trunk rather than of the task-label
+# relationship, and F1 (informativeness) was never the operative factor. That is a publishable
+# negative result, not a failed run.
+#
+# Appends to the same results/phase2_design.jsonl: same record shape, and `endpoint` is in
+# PHASE2_KEY_FIELDS, so the two sweeps cannot collide and gate2 --oos can read both at once.
+
+name: phase2_design
+
+endpoints: [lipophilicity]
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2]
+featurizer: morgan
+regime: probe
+alpha_modes: [val, fixed]
+aux_tasks: []
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+batch_size: 64
+lr: 0.001
+
+device: cuda
+cap: 512
+n_boot: 2000
+identity_rows: 16

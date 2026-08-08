@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.ipynb_checkpoints/
+
+# uv — the venv is per-repo and never shared; uv.lock IS committed
+.venv/
+
+# Featurizer / split caches. Regenerable: every cache file is keyed on
+# (name, featurizer, content-hash), so deleting it only costs CPU time.
+.cache/
+
+# Raw datasets. Copied in by `auxalign fetch-data` from sibling repos
+# (../bitdrift/data, ../focalign/data) — never edited here.
+data/
+
+# Experiment output: append-only JSONL run logs, figures, summaries.
+# Reproducible by re-running the config that produced them.
+results/
+outputs/

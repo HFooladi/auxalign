@@ -1,0 +1,173 @@
+"""Test 1 and 3 — the whole theory, in asserts.
+
+Everything this repo reports is a consequence of two identities. If they do not hold numerically,
+every downstream number is meaningless, so these run in float64 and assert at 1e-12 rather than at a
+comfortable 1e-6 that a nearly-right implementation would also pass.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+import torch
+from conftest import DTYPE, build_fitted
+
+from auxalign.batching import make_batch
+from auxalign.measure.alignment import sample_alignment
+from auxalign.measure.grads import cosine, flat_grad, temporarily_require_grad
+
+pytestmark = pytest.mark.unit
+
+TOL = 1e-12
+
+
+def _direct_terms(model, task, endpoint, idx):
+    """Compute ∇ŷ, ∇ẑ and ∇L_aux the long way, with no shortcuts, for cross-checking."""
+    params = [p for _, p in model.named_trunk_params]
+    batch = make_batch(endpoint, [idx], "mlp", "cpu", dtype=DTYPE)
+    with temporarily_require_grad(params):
+        y_hat = model.forward_main(batch.inp)
+        g_yhat = flat_grad(y_hat.sum(), params)
+        out = task.loss(model, batch)
+        g_aux = flat_grad(out.loss, params, retain_graph=True)
+        z_hat = out.pred.reshape(-1)[0]
+        g_zhat = flat_grad(z_hat, params)
+        r_main = float((y_hat - batch.y)[0].detach())
+        r_aux = float(task.residual(out).reshape(-1)[0].detach())
+    # ∇L_main = 2·r_main·∇ŷ — the main loss gradient is never materialized in production, so build
+    # it explicitly here and check the shortcut against it.
+    return g_yhat, g_zhat, g_aux, r_main, r_aux
+
+
+@pytest.mark.parametrize("task_name", ["clogp", "tpsa", "null_random", "oracle_label"])
+def test_scalar_identity_exact(endpoint, task_name):
+    """cos(∇L_main, ∇L_aux) ≡ sign(r_main)·sign(r_aux)·cos(∇ŷ, ∇ẑ), to 1e-12 in float64."""
+    task, model = build_fitted(task_name, endpoint)
+    for idx in endpoint.test[:6]:
+        g_yhat, g_zhat, g_aux, r_main, r_aux = _direct_terms(model, task, endpoint, int(idx))
+        if abs(r_main) < 1e-8 or abs(r_aux) < 1e-8:
+            continue  # sign is numerically undefined; flagged upstream as frac_resid_unstable
+
+        g_main = 2.0 * r_main * g_yhat
+        cos_direct = cosine(g_main, g_aux)
+
+        s_main = np.sign(r_main)
+        s_aux = np.sign(r_aux)
+        h = cosine(g_yhat, g_zhat)
+        assert cos_direct == pytest.approx(s_main * s_aux * h, abs=TOL), (
+            f"{task_name} row {idx}: the h-decomposition does not reproduce the cosine"
+        )
+
+
+@pytest.mark.parametrize("task_name", ["clogp", "ecfp1024", "atom_count", "contrastive"])
+def test_general_identity_exact(endpoint, task_name):
+    """cos(∇L_main, ∇L_aux) ≡ sign(r_main)·g holds for EVERY aux task, scalar or not.
+
+    This is the identity that survives when `scalar_mse` is False — the boundary the repo must not
+    cross when it reports `h`.
+    """
+    task, model = build_fitted(task_name, endpoint)
+    params = [p for _, p in model.named_trunk_params]
+    for idx in endpoint.test[:5]:
+        batch = make_batch(endpoint, [int(idx)], "mlp", "cpu", dtype=DTYPE)
+        with temporarily_require_grad(params):
+            y_hat = model.forward_main(batch.inp)
+            g_yhat = flat_grad(y_hat.sum(), params)
+            g_aux = flat_grad(task.loss(model, batch).loss, params)
+            r_main = float((y_hat - batch.y)[0].detach())
+        if abs(r_main) < 1e-8:
+            continue
+        cos_direct = cosine(2.0 * r_main * g_yhat, g_aux)
+        assert cos_direct == pytest.approx(np.sign(r_main) * cosine(g_yhat, g_aux), abs=TOL)
+
+
+@pytest.mark.parametrize("task_name", ["clogp", "mw", "null_random"])
+def test_two_pass_shortcut(endpoint, task_name):
+    """Test 3: ∇L_aux == 2·r_aux·∇ẑ, which licenses recovering h without a third backward pass."""
+    task, model = build_fitted(task_name, endpoint)
+    for idx in endpoint.test[:5]:
+        g_yhat, g_zhat, g_aux, _, r_aux = _direct_terms(model, task, endpoint, int(idx))
+        reconstructed = 2.0 * r_aux * g_zhat
+        assert torch.allclose(g_aux, reconstructed, atol=1e-10), (
+            f"{task_name}: the scalar-MSE aux gradient is not 2·r_aux·∇ẑ, so deriving h from g "
+            "algebraically would be wrong"
+        )
+
+
+@pytest.mark.parametrize("task_name", ["clogp", "tpsa", "null_random"])
+def test_sample_alignment_matches_direct(endpoint, task_name):
+    """The production probe reproduces the hand-computed cosine and h."""
+    task, model = build_fitted(task_name, endpoint)
+    for idx in endpoint.test[:5]:
+        g_yhat, g_zhat, g_aux, r_main, r_aux = _direct_terms(model, task, endpoint, int(idx))
+        if abs(r_main) < 1e-8 or abs(r_aux) < 1e-8:
+            continue
+        rec = sample_alignment(model, task, endpoint, int(idx), "mlp", "cpu", dtype=DTYPE)
+        assert rec["cos_full"] == pytest.approx(cosine(2.0 * r_main * g_yhat, g_aux), abs=TOL)
+        # h is derived as s_aux·g in production; here it is checked against a real ∇ẑ backward.
+        assert rec["h"] == pytest.approx(cosine(g_yhat, g_zhat), abs=TOL)
+        assert rec["s_main"] == pytest.approx(np.sign(r_main))
+        assert rec["s_aux"] == pytest.approx(np.sign(r_aux))
+
+
+def test_random_aux_head_gives_no_alignment(endpoint):
+    """An *uncalibrated* aux head reports ≈0 alignment even for a perfectly informative target.
+
+    For linear heads over a shared trunk, ∇_θ ŷ = w_main·J and ∇_θ ẑ = w_aux·J. At initialization
+    w_main and w_aux are independent, so the two trunk gradients are near-orthogonal **however
+    related the targets are** — `oracle_label`'s target IS the main label and it still lands near
+    zero here.
+
+    This is pinned as a property of the method, not an accident, because it is a live candidate
+    explanation for the prior nulls: MolTTT's `recipe=probing` froze the SSL head, so its 422-fold
+    null was measured in exactly this regime.
+    """
+    task, model = build_fitted("oracle_label", endpoint)  # head left at initialization
+    recs = [
+        sample_alignment(model, task, endpoint, int(i), "mlp", "cpu", dtype=DTYPE)
+        for i in endpoint.test
+    ]
+    assert abs(float(np.mean([r["h"] for r in recs]))) < 0.5
+
+
+def test_fitted_oracle_head_is_near_perfectly_aligned(endpoint):
+    """The ceiling control, with the aux head calibrated: |h| must approach 1.
+
+    Once the aux head is least-squares fit against the main label on the frozen trunk, w_aux → w_main
+    and the two trunk gradients become parallel. This is the end-to-end wiring check — it fails if
+    targets, batching, head fitting or gradients are misaligned anywhere in the chain.
+    """
+    from auxalign.train import TrainConfig, fit_aux_heads, fit_main_head
+
+    task, model = build_fitted("oracle_label", endpoint)
+    cfg = TrainConfig(device="cpu")
+    # BOTH heads at their least-squares optimum. With the same target, they then solve the same
+    # problem, so w_aux == w_main and the two trunk gradients are parallel. Fitting only the aux
+    # head against a random main head gives h ~ 0.15 — measured, and the reason `refit_main_head`
+    # defaults to True.
+    fit_main_head(model, endpoint, cfg, "mlp")
+    fit_aux_heads(model, [task], endpoint, cfg, "mlp")
+    recs = [
+        sample_alignment(model, task, endpoint, int(i), "mlp", "cpu", dtype=DTYPE)
+        for i in endpoint.test
+    ]
+    assert float(np.mean([abs(r["h"]) for r in recs])) > 0.99, (
+        "a fitted oracle_label head must reproduce the main head's direction through the trunk"
+    )
+
+
+def test_null_random_is_near_zero(endpoint_random):
+    """The floor control: an information-free target must not produce alignment.
+
+    Fitted head, random split — so neither an uncalibrated head nor a shift can be blamed. A
+    nonzero result here would mean the instrument manufactures signal.
+    """
+    from auxalign.train import TrainConfig, fit_aux_heads
+
+    task, model = build_fitted("null_random", endpoint_random)
+    fit_aux_heads(model, [task], endpoint_random, TrainConfig(device="cpu"), "mlp")
+    recs = [
+        sample_alignment(model, task, endpoint_random, int(i), "mlp", "cpu", dtype=DTYPE)
+        for i in endpoint_random.test
+    ]
+    assert abs(float(np.mean([r["cos_full"] for r in recs]))) < 0.35

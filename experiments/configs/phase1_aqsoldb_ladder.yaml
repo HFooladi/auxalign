@@ -1,0 +1,41 @@
+# Phase 1 — the ladder screen.
+#
+# Gate 1: at least one aux task whose per-fold mean cosine has a scaffold-clustered CI excluding
+# zero on the positive side, in >= 2 of the 3 shifted splits, at BOTH encoders, with
+# aux_informative = true. AND the task ordering must agree across encoders (Spearman >= 0.5) —
+# otherwise the ranking is architectural, not chemical, and the SMILES-transformer / 3D encoders
+# get added (the user's stated trigger).
+#
+# `random` is the in-distribution control arm, not a shift: H3 predicts |rho_sign| ~ 0 there.
+#
+# Headline regime is `probe` — trunk trained on the main task alone, aux head calibrated. That is
+# the transplant-relevant condition, since MolTTT/BindTTT adapt an already-trained property model.
+# `random` replicates MolTTT's frozen-SSL-head setting; run it as a second sweep once `probe` is in
+# (see phase1_aqsoldb_random_head.yaml).
+
+name: phase1_aqsoldb_ladder
+
+endpoints: [aqsoldb]
+splits: [random, scaffold, umap, mw]
+encoders: [mlp, dmpnn]
+regimes: [probe]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+# Empty = the whole registry (24 tasks). Incompatible (encoder, aux) cells are recorded with a
+# skip_reason rather than dropped, so the ladder table has no invisible holes.
+aux_tasks: []
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+batch_size: 64
+lr: 0.001
+
+device: cuda
+cap: 512          # per-sample probe cap; AqSolDB test folds are ~1000 molecules
+batch_chunk: 128
+n_boot: 2000

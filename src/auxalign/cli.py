@@ -1,0 +1,362 @@
+"""`auxalign` command line.
+
+Subcommands:
+    smoke        offline synthetic end-to-end health check — no data files, no network, no GPU
+    list-tasks   the aux-task ladder, with each task's declarations
+    phase0       the rig-validation gate (see gates.py); exits nonzero if it fails
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+
+def _cmd_list_tasks(args) -> int:
+    from .auxtasks import registry
+
+    names = registry.available(tier=args.tier, modality=args.modality)
+    print(f"{len(names)} aux tasks")
+    print(
+        f"  {'name':<16s} {'tier':<14s} {'modality':<8s} {'target_kind':<14s} "
+        f"{'scalar':<7s} {'head':<5s} {'test-time'}"
+    )
+    for n in names:
+        c = registry.spec(n)
+        print(
+            f"  {n:<16s} {c.tier:<14s} {c.modality:<8s} {c.target_kind:<14s} "
+            f"{str(c.scalar_mse):<7s} {str(c.needs_head):<5s} {c.test_time_available}"
+        )
+    return 0
+
+
+def _cmd_smoke(args) -> int:
+    """A full train -> calibrate -> measure cycle on the synthetic endpoint."""
+    from .auxtasks import registry
+    from .data.loaders import synthetic
+    from .measure.alignment import batch_alignment, probe_samples, summarize
+    from .measure.decompose import decompose_alignment
+    from .models.model import build_model
+    from .train import TrainConfig, train_model
+
+    ep = synthetic(n=160, seed=0, split="mw")
+    print(f"endpoint: {ep.summary()}")
+
+    for aux in ("clogp", "null_random", "ecfp1024"):
+        task = registry.get(aux).fit(ep, "mlp")
+        model = build_model("mlp", [task], in_dim=ep.n_features, hidden=64, seed=0)
+        res = train_model(
+            ep, model, [task], encoder="mlp", cfg=TrainConfig(epochs=8, device="cpu", patience=8)
+        )
+        recs = probe_samples(model, task, ep, "mlp", "cpu", cap=32)
+        s = summarize(recs)
+        d = decompose_alignment(recs)
+        agg = batch_alignment(model, task, ep, ep.test, "mlp", "cpu")
+        print(
+            f"  {aux:<12s} mae={res.test['mae']:.3f}  cos={s['mean_cosine']:+.4f}  "
+            f"h={s['mean_h']:+.4f}  cos_batch={agg['cos_batch']:+.4f}  "
+            f"recon_err={d['recon_err']:.2e}"
+        )
+        if d["recon_err"] > 1e-6:
+            print(f"    FAIL: decomposition did not reconstruct ({d['recon_err']:.2e})")
+            return 1
+    print("smoke OK")
+    return 0
+
+
+def _cmd_phase0(args) -> int:
+    from .gates import format_phase0, run_phase0
+
+    result = run_phase0(
+        seeds=tuple(args.seeds),
+        device=args.device,
+        hidden=args.hidden,
+        cap=args.cap,
+        regime=args.regime,
+    )
+    print(format_phase0(result))
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(result, f, indent=2)
+        print(f"\nwrote {args.json}")
+    return 0 if result["passed"] else 1
+
+
+def _cmd_run(args) -> int:
+    from .runner import run, spec_from_yaml
+
+    spec = spec_from_yaml(args.config)
+    for name in ("device", "results_dir"):
+        if getattr(args, name) is not None:
+            setattr(spec, name, getattr(args, name))
+    for name in ("seeds", "splits", "encoders", "aux_tasks"):
+        if getattr(args, name):
+            setattr(spec, name, getattr(args, name))
+    if args.smoke:
+        spec.smoke = True
+
+    records = run(spec)
+    _print_ladder(records, args.metric)
+    return 0
+
+
+def _cmd_summarize(args) -> int:
+    from .harness import load_records
+
+    records = load_records(args.path)
+    if not records:
+        print(f"no records in {args.path}")
+        return 1
+    print(f"{len(records)} records from {args.path}")
+    _print_ladder(records, args.metric)
+    return 0
+
+
+def _cmd_invalidate(args) -> int:
+    """Drop rows matching a filter so the checkpoint refills exactly those cells.
+
+    Needed whenever a fix changes what a cell *would* have measured — a corrected aux loss, a
+    changed split. Deleting the whole file and re-running is the alternative, and it throws away
+    hours of unaffected cells; hand-filtering is the other, and it has no backup and no dry run.
+    """
+    import json
+    import shutil
+    from collections import Counter
+
+    rows = [json.loads(line) for line in open(args.path) if line.strip()]
+    filters = {
+        k: set(v)
+        for k, v in (("aux", args.aux), ("split", args.split), ("encoder", args.encoder))
+        if v
+    }
+
+    def matches(r) -> bool:
+        # All supplied filters must match — so `--aux contrastive --split random` drops the
+        # intersection, not the union. The union is almost never what you want and would silently
+        # discard far more than intended.
+        return all(r.get(k) in vals for k, vals in filters.items())
+
+    if not filters:
+        print("refusing to invalidate with no filter; pass --aux/--split/--encoder")
+        return 1
+
+    doomed = [r for r in rows if matches(r)]
+    keep = [r for r in rows if not matches(r)]
+    print(f"{len(rows)} rows -> dropping {len(doomed)}, keeping {len(keep)}")
+    for key in ("split", "aux", "encoder"):
+        c = Counter(r.get(key) for r in doomed)
+        if len(c) > 1 or (c and key in filters):
+            print(f"  by {key}: {dict(c)}")
+    if args.dry_run:
+        print("(dry run — nothing written)")
+        return 0
+
+    shutil.copy(args.path, args.path + ".bak")
+    with open(args.path, "w") as f:
+        for r in keep:
+            f.write(json.dumps(r) + "\n")
+    print(f"wrote {args.path} (backup at {args.path}.bak)")
+    print("re-run the sweep to refill; the checkpoint will skip everything else.")
+    return 0
+
+
+def _cmd_phase3(args) -> int:
+    from .phase3 import run_phase3, spec_from_yaml
+
+    spec = spec_from_yaml(args.config)
+    for name in ("device", "results_dir"):
+        if getattr(args, name) is not None:
+            setattr(spec, name, getattr(args, name))
+    for name in ("seeds", "splits", "encoders", "aux_tasks"):
+        if getattr(args, name):
+            setattr(spec, name, getattr(args, name))
+    if args.smoke:
+        spec.smoke = True
+    run_phase3(spec)
+    return 0
+
+
+def _cmd_phase2(args) -> int:
+    from .phase2 import run_phase2, spec_from_yaml
+
+    spec = spec_from_yaml(args.config)
+    for name in ("device", "results_dir"):
+        if getattr(args, name) is not None:
+            setattr(spec, name, getattr(args, name))
+    for name in ("seeds", "splits", "encoders", "aux_tasks", "alpha_modes"):
+        if getattr(args, name):
+            setattr(spec, name, getattr(args, name))
+    if args.smoke:
+        spec.smoke = True
+    run_phase2(spec)
+    return 0
+
+
+def _cmd_gate2(args) -> int:
+    from .gates import format_gate2, gate_2
+    from .harness import load_records
+
+    records = load_records(args.path)
+    if not records:
+        print(f"no records in {args.path}")
+        return 1
+    result = gate_2(records, oos_endpoint=args.oos)
+    print(format_gate2(result))
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(result, f, indent=2)
+        print(f"\nwrote {args.json}")
+    return 0 if result["passed"] else 1
+
+
+def _cmd_gate3(args) -> int:
+    from .gates import format_gate3, gate_3
+    from .harness import load_records
+
+    records = load_records(args.path)
+    if not records:
+        print(f"no records in {args.path}")
+        return 1
+    result = gate_3(records)
+    print(format_gate3(result))
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(result, f, indent=2)
+        print(f"\nwrote {args.json}")
+    return 0 if result["passed"] else 1
+
+
+def _cmd_gate1(args) -> int:
+    from .gates import format_gate1, gate_1
+    from .harness import load_records
+
+    records = load_records(args.path)
+    if not records:
+        print(f"no records in {args.path}")
+        return 1
+    result = gate_1(records)
+    print(format_gate1(result))
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump({k: v for k, v in result.items()}, f, indent=2)
+        print(f"\nwrote {args.json}")
+    return 0 if result["passed"] else 1
+
+
+def _print_ladder(records, metric: str) -> None:
+    from .harness import (
+        format_ladder,
+        format_tier_summary,
+        ladder_table,
+        skipped_summary,
+        tier_summary,
+    )
+
+    print()
+    print(skipped_summary(records))
+    # Tier level first: H1 (ordering across tiers) and H2 (Tier C at ~0) are claims about tiers,
+    # and reading the 100-row per-task ladder before the 6-row summary buries them.
+    print("\nBy tier — in-distribution vs under shift:")
+    print(format_tier_summary(tier_summary(records, metric=metric), metric=metric))
+    print("\nBy task:")
+    print(format_ladder(ladder_table(records, metric=metric), metric=metric))
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(
+        prog="auxalign", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("list-tasks", help="show the aux-task ladder")
+    s.add_argument("--tier", default=None)
+    s.add_argument("--modality", default=None, choices=["vector", "graph"])
+    s.set_defaults(fn=_cmd_list_tasks)
+
+    s = sub.add_parser("smoke", help="offline end-to-end health check")
+    s.set_defaults(fn=_cmd_smoke)
+
+    s = sub.add_parser("phase0", help="rig-validation gate on ESOL")
+    s.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
+    s.add_argument("--device", default="cpu")
+    s.add_argument("--hidden", type=int, default=512)
+    s.add_argument("--cap", type=int, default=512)
+    s.add_argument("--regime", default="probe", choices=["random", "probe", "joint"])
+    s.add_argument("--json", default=None, help="also write the full result here")
+    s.set_defaults(fn=_cmd_phase0)
+
+    s = sub.add_parser("run", help="run a sweep from a YAML config (resumable)")
+    s.add_argument("config")
+    s.add_argument("--smoke", action="store_true", help="shrink to a fast check, separate file")
+    s.add_argument("--device", default=None)
+    s.add_argument("--results-dir", dest="results_dir", default=None)
+    s.add_argument("--seeds", type=int, nargs="+", default=None)
+    s.add_argument("--splits", nargs="+", default=None)
+    s.add_argument("--encoders", nargs="+", default=None)
+    s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
+    s.add_argument("--metric", default="mean_cosine")
+    s.set_defaults(fn=_cmd_run)
+
+    s = sub.add_parser("summarize", help="ladder table from a results .jsonl")
+    s.add_argument("path")
+    s.add_argument("--metric", default="mean_cosine")
+    s.set_defaults(fn=_cmd_summarize)
+
+    s = sub.add_parser("gate1", help="evaluate the Phase-1 gate on a results .jsonl")
+    s.add_argument("path")
+    s.add_argument("--json", default=None)
+    s.set_defaults(fn=_cmd_gate1)
+
+    s = sub.add_parser("phase2", help="run the design-law sweep from a YAML config")
+    s.add_argument("config")
+    s.add_argument("--smoke", action="store_true")
+    s.add_argument("--device", default=None)
+    s.add_argument("--results-dir", dest="results_dir", default=None)
+    s.add_argument("--seeds", type=int, nargs="+", default=None)
+    s.add_argument("--splits", nargs="+", default=None)
+    s.add_argument("--encoders", nargs="+", default=None)
+    s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
+    s.add_argument("--alpha-modes", dest="alpha_modes", nargs="+", default=None)
+    s.set_defaults(fn=_cmd_phase2)
+
+    s = sub.add_parser("gate2", help="evaluate the Phase-2 gate on a results .jsonl")
+    s.add_argument("path")
+    s.add_argument("--json", default=None)
+    s.add_argument(
+        "--oos",
+        default=None,
+        help="endpoint held out of the design-law fit; enables checks 2d-ii and 2d-iii",
+    )
+    s.set_defaults(fn=_cmd_gate2)
+
+    s = sub.add_parser("phase3", help="run the realized-TTT sweep from a YAML config")
+    s.add_argument("config")
+    s.add_argument("--smoke", action="store_true")
+    s.add_argument("--device", default=None)
+    s.add_argument("--results-dir", dest="results_dir", default=None)
+    s.add_argument("--seeds", type=int, nargs="+", default=None)
+    s.add_argument("--splits", nargs="+", default=None)
+    s.add_argument("--encoders", nargs="+", default=None)
+    s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
+    s.set_defaults(fn=_cmd_phase3)
+
+    s = sub.add_parser("gate3", help="evaluate the Phase-3 gate on a results .jsonl")
+    s.add_argument("path")
+    s.add_argument("--json", default=None)
+    s.set_defaults(fn=_cmd_gate3)
+
+    s = sub.add_parser("invalidate", help="drop rows so a re-run refills exactly those cells")
+    s.add_argument("path")
+    s.add_argument("--aux", nargs="+", default=None)
+    s.add_argument("--split", nargs="+", default=None)
+    s.add_argument("--encoder", nargs="+", default=None)
+    s.add_argument("--dry-run", dest="dry_run", action="store_true")
+    s.set_defaults(fn=_cmd_invalidate)
+
+    args = p.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

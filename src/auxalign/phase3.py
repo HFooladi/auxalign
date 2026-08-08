@@ -1,0 +1,388 @@
+"""Phase 3 — realized ΔMAE. The measurement everything else has been a proxy for.
+
+Phases 0–1 measured whether the aux gradient *points* somewhere useful. This one takes the actual
+TTT steps and asks whether the main error goes down. MolTTT measured only Spearman ≈ −0.4 between
+the two, so a positive alignment result is a hypothesis about this number, not a substitute for it.
+
+Each cell trains one trunk, calibrates the aux head, then for each (arm, K) runs adaptation and
+records:
+
+* **the outcome** — ΔMAE, and the benefit/harm tail split, because a coin-flip direction with a
+  heavier harm tail is worse than a clean null and reads identically in the mean;
+* **the proxy** — the per-molecule cosine and the label-free gate on the *same* molecules, so
+  `Spearman(gate, ΔMAE)` is a paired comparison rather than two separate runs;
+* **the deployable verdict** — τ fit on one set of scaffolds and evaluated on the disjoint rest.
+
+Records go to their own JSONL. The shape differs from Phase 1's (an `arm` and `steps` axis, no
+decomposition terms), and this repo keeps differently-shaped records in separate files rather than
+padding one schema to cover both.
+"""
+
+from __future__ import annotations
+
+import math
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .auxtasks import registry
+from .data.loaders import load_endpoint
+from .harness import Checkpoint, results_path
+from .measure.alignment import sample_alignment
+from .measure.decompose import corr_pair
+from .measure.deployable import evaluate_gate, split_by_cluster
+from .measure.grads import eval_mode
+from .models.model import build_model
+from .models.trunks import DEFAULT_CAPACITY
+from .stats.clustered import fold_significance
+from .train import TrainConfig, finalize_aux_tasks, train_model
+from .ttt.adapt import TTTConfig, batch_ttt, instance_ttt
+
+TTT_KEY_FIELDS = [
+    "endpoint",
+    "split",
+    "encoder",
+    "hidden",
+    "aux",
+    "regime",
+    "seed",
+    "arm",
+    "steps",
+    "lr",
+]
+
+TTT_DIM_FIELDS = TTT_KEY_FIELDS + ["tier", "optimizer"]
+
+TTT_MEASURE_FIELDS = [
+    "n",
+    "n_scaffolds",
+    "base_mae",
+    "ttt_mae",
+    "delta_mae",
+    "frac_helped",
+    "benefit_tail",
+    "harm_tail",
+    "mean_abs_pred_shift",
+    "aux_loss_first",
+    "aux_loss_last",
+    "ci_lo",
+    "ci_hi",
+    "p_cluster",
+    "label",
+    "icc",
+    "ess",
+    "mean_cosine",
+    "mean_gate",
+    "spearman_gate_delta",
+    "spearman_cos_delta",
+    "pearson_gate_delta",
+    "gate_tau",
+    "gate_auc",
+    "gate_always",
+    "gate_gated",
+    "gate_frac_on",
+    "gate_beats_both",
+    "aux_informative",
+    "secs",
+]
+
+
+def _clean(v):
+    if isinstance(v, float) and not math.isfinite(v):
+        return None
+    if isinstance(v, (np.floating, np.integer)):
+        return _clean(v.item())
+    return v
+
+
+def ttt_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "") -> dict:
+    measures = measures or {}
+    rec = {k: _clean(dims.get(k)) for k in TTT_DIM_FIELDS}
+    for k in TTT_MEASURE_FIELDS:
+        rec[k] = _clean(measures.get(k, float("nan")))
+    rec["skip_reason"] = skip_reason
+    return rec
+
+
+@dataclass
+class Phase3Spec:
+    """A Phase-3 sweep."""
+
+    name: str = "phase3_ttt"
+    endpoints: list[str] = field(default_factory=lambda: ["aqsoldb"])
+    splits: list[str] = field(default_factory=lambda: ["random", "scaffold", "umap", "mw"])
+    encoders: list[str] = field(default_factory=lambda: ["mlp", "dmpnn"])
+    # Phase-1 survivors + the controls that make the numbers readable. `feat_stat_match` is in
+    # because Phase 1 measured it at −0.071: a reliably NEGATIVE alignment predicts reliable harm,
+    # which is a falsifiable prediction and the only one this ladder makes with a definite sign.
+    aux_tasks: list[str] = field(
+        default_factory=lambda: [
+            "clogp",
+            "atom_count",
+            "denoise_feat",
+            "feat_stat_match",
+            "null_random",
+            "oracle_residual",
+        ]
+    )
+    seeds: list[int] = field(default_factory=lambda: [0, 1, 2])
+    regime: str = "probe"
+    featurizer: str = "morgan"
+    hidden: dict | None = None
+
+    steps: list[int] = field(default_factory=lambda: [1, 3, 10])
+    arms: list[str] = field(default_factory=lambda: ["instance", "batch"])
+    ttt_lr: float = 1e-3
+    ttt_optimizer: str = "sgd"
+
+    # Instance TTT adapts one molecule at a time, so it costs n_molecules x K forward/backward
+    # passes per cell. Capped, with the cap recorded — a silently truncated evaluation reads as a
+    # full one.
+    instance_cap: int = 256
+
+    epochs: int = 60
+    patience: int = 12
+    device: str = "cpu"
+    n_boot: int = 2000
+    results_dir: str | None = None
+    smoke: bool = False
+
+    def hidden_for(self, encoder: str) -> int:
+        if self.hidden and encoder in self.hidden:
+            return int(self.hidden[encoder])
+        return int(DEFAULT_CAPACITY[encoder]["hidden"])
+
+    def checkpoint_path(self) -> str:
+        fname = f"{self.name}{'_smoke' if self.smoke else ''}.jsonl"
+        if self.results_dir:
+            import os
+
+            os.makedirs(self.results_dir, exist_ok=True)
+            return os.path.join(self.results_dir, fname)
+        return results_path(fname)
+
+
+def spec_from_yaml(path: str) -> Phase3Spec:
+    import yaml
+
+    with open(path) as f:
+        cfg = yaml.safe_load(f) or {}
+    known = {f.name for f in Phase3Spec.__dataclass_fields__.values()}
+    unknown = set(cfg) - known
+    if unknown:
+        raise ValueError(f"unknown config keys {sorted(unknown)}; valid are {sorted(known)}")
+    return Phase3Spec(**cfg)
+
+
+def _measure_ttt(model, task, ep, rows, encoder, arm, steps, spec, align_by_row, aux_fit) -> dict:
+    """One (arm, K) cell: adapt, score, and tie the outcome to the label-free gate."""
+    cfg = TTTConfig(steps=steps, lr=spec.ttt_lr, optimizer=spec.ttt_optimizer, device=spec.device)
+    fn = instance_ttt if arm == "instance" else batch_ttt
+    res = fn(model, task, ep, rows, encoder, cfg)
+
+    delta = np.asarray(res["per_molecule_delta"], dtype=np.float64)
+    used = np.asarray(res["rows"], dtype=int)
+    scaffolds = [ep.scaffolds[i] for i in used]
+
+    # The proxy, on exactly the molecules that were adapted — a paired comparison.
+    cos = np.array([align_by_row[i]["cos_full"] for i in used], dtype=np.float64)
+    gate = np.array(
+        [
+            align_by_row[i]["s_aux"] * align_by_row[i]["h"]
+            if np.isfinite(align_by_row[i].get("h", np.nan))
+            else np.nan
+            for i in used
+        ],
+        dtype=np.float64,
+    )
+
+    sig = fold_significance(delta, scaffolds, n_boot=spec.n_boot)
+    g_d = corr_pair(gate, delta)
+    c_d = corr_pair(cos, delta)
+
+    # Fit tau on one set of scaffolds, evaluate on the disjoint rest. A molecule-level split would
+    # put congeneric near-copies on both sides.
+    fit_idx, ev_idx = split_by_cluster(scaffolds, frac=0.5, seed=0)
+    gv = evaluate_gate(gate[fit_idx], delta[fit_idx], gate[ev_idx], delta[ev_idx])
+
+    return {
+        **{
+            k: res[k]
+            for k in (
+                "n",
+                "base_mae",
+                "ttt_mae",
+                "delta_mae",
+                "frac_helped",
+                "benefit_tail",
+                "harm_tail",
+                "mean_abs_pred_shift",
+                "aux_loss_first",
+                "aux_loss_last",
+            )
+        },
+        "n_scaffolds": len(set(scaffolds)),
+        "ci_lo": sig["ci_lo"],
+        "ci_hi": sig["ci_hi"],
+        "p_cluster": sig["p_cluster"],
+        "label": sig["label"],
+        "icc": sig["icc"],
+        "ess": sig["ess"],
+        "mean_cosine": float(np.nanmean(cos)),
+        "mean_gate": float(np.nanmean(gate)) if np.isfinite(gate).any() else float("nan"),
+        "spearman_gate_delta": g_d["spearman"],
+        "pearson_gate_delta": g_d["pearson"],
+        "spearman_cos_delta": c_d["spearman"],
+        "gate_tau": gv["tau"],
+        "gate_auc": gv["auc"],
+        "gate_always": gv["eval_always"],
+        "gate_gated": gv["eval_gated"],
+        "gate_frac_on": gv.get("eval_frac_gated_on"),
+        "gate_beats_both": gv["beats_both"],
+        "aux_informative": aux_fit.get("aux_informative"),
+    }
+
+
+def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
+    if spec.smoke:
+        spec.endpoints, spec.splits, spec.seeds = ["synthetic"], ["mw"], [0]
+        spec.aux_tasks = ["clogp", "null_random"]
+        spec.steps, spec.epochs, spec.patience = [1, 3], 5, 5
+        spec.instance_cap, spec.n_boot = 16, 200
+
+    ckpt = Checkpoint(spec.checkpoint_path(), TTT_KEY_FIELDS)
+    log(f"[{spec.name}] {spec.checkpoint_path()}")
+    log(f"  {len(ckpt.records)} cells already done")
+
+    for ep_name in spec.endpoints:
+        for split in spec.splits:
+            for seed in spec.seeds:
+                ep = None
+                for encoder in spec.encoders:
+                    hidden = spec.hidden_for(encoder)
+                    pending = []
+                    for aux in spec.aux_tasks:
+                        ok, why = registry.compatible(aux, encoder, spec.featurizer)
+                        for arm in spec.arms:
+                            for k in spec.steps:
+                                key = (
+                                    ep_name,
+                                    split,
+                                    encoder,
+                                    hidden,
+                                    aux,
+                                    spec.regime,
+                                    seed,
+                                    arm,
+                                    k,
+                                    spec.ttt_lr,
+                                )
+                                if ckpt.has(*key):
+                                    continue
+                                pending.append((aux, arm, k, ok, why))
+                    if not pending:
+                        continue
+                    if ep is None:
+                        ep = load_endpoint(
+                            ep_name, split=split, seed=seed, featurizer=spec.featurizer
+                        )
+                        log(f"  {ep_name}/{split}/seed{seed}: {len(ep.test)} test molecules")
+                    _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log)
+    return ckpt.records
+
+
+def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
+    cls_of = {a: registry.spec(a) for a, *_ in pending}
+
+    def dims(aux, arm, k):
+        return {
+            "endpoint": ep.name,
+            "split": ep.split,
+            "encoder": encoder,
+            "hidden": hidden,
+            "aux": aux,
+            "regime": spec.regime,
+            "seed": seed,
+            "arm": arm,
+            "steps": k,
+            "lr": spec.ttt_lr,
+            "tier": cls_of[aux].tier,
+            "optimizer": spec.ttt_optimizer,
+        }
+
+    for aux, arm, k, _ok, why in [p for p in pending if not p[3]]:
+        ckpt.append(ttt_record(dims(aux, arm, k), skip_reason=why))
+
+    runnable = sorted({a for a, _, _, ok, _ in pending if ok})
+    if not runnable:
+        return
+
+    tasks = [registry.get(a).fit(ep, encoder) for a in runnable]
+    t0 = time.time()
+    model = build_model(encoder, tasks, in_dim=ep.n_features, hidden=hidden, seed=seed)
+    cfg = TrainConfig(
+        device=spec.device,
+        seed=seed,
+        aux_head_regime=spec.regime,
+        epochs=spec.epochs,
+        patience=spec.patience,
+    )
+    res = train_model(ep, model, tasks, encoder=encoder, cfg=cfg)
+    # prepare() + refit the heads whose targets it changed. Without the refit, `oracle_residual`
+    # keeps the zero head it was given against its placeholder target and adapts nothing.
+    res.aux_fit.update(finalize_aux_tasks(model, tasks, ep, cfg, encoder))
+    train_secs = time.time() - t0
+    log(
+        f"    trained {encoder} h{hidden} seed{seed}: test MAE {res.test['mae']:.4f} "
+        f"({train_secs:.0f}s)"
+    )
+
+    # One capped molecule set, shared by every (aux, arm, K) on this trunk, so the arms and step
+    # counts are compared on identical molecules rather than on independent subsamples.
+    rows = np.asarray(ep.test, dtype=int)
+    if len(rows) > spec.instance_cap:
+        rows = np.sort(np.random.default_rng(12345).choice(rows, spec.instance_cap, replace=False))
+
+    for task in tasks:
+        # The proxy, measured once per aux task on exactly the molecules TTT will adapt — not on the
+        # full test fold. Probing all 998 when only 256 are adapted is 4x the work for rows that are
+        # then discarded, and it would also silently allow a mismatch between the two sets.
+        by_row = {}
+        with eval_mode(model):
+            for i in rows:
+                rec = sample_alignment(model, task, ep, int(i), encoder, spec.device)
+                rec["row"] = int(i)
+                by_row[int(i)] = rec
+        todo = [(arm, k) for aux, arm, k, ok, _ in pending if ok and aux == task.name]
+
+        for arm, k in todo:
+            t1 = time.time()
+            try:
+                m = _measure_ttt(
+                    model,
+                    task,
+                    ep,
+                    rows,
+                    encoder,
+                    arm,
+                    k,
+                    spec,
+                    by_row,
+                    res.aux_fit.get(task.name, {}),
+                )
+            except Exception as exc:
+                log(f"      {task.name:<16s} {arm:<8s} K={k:<2d} ERROR {type(exc).__name__}: {exc}")
+                ckpt.append(
+                    ttt_record(
+                        dims(task.name, arm, k), skip_reason=f"error: {type(exc).__name__}: {exc}"
+                    )
+                )
+                continue
+            m["secs"] = time.time() - t1
+            ckpt.append(ttt_record(dims(task.name, arm, k), m))
+            log(
+                f"      {task.name:<16s} {arm:<8s} K={k:<2d} dMAE={m['delta_mae']:+.4f} "
+                f"[{m['label']}] helped={m['frac_helped']:.2f} "
+                f"rho(gate,d)={m['spearman_gate_delta']:+.3f} shift={m['mean_abs_pred_shift']:.2e}"
+            )
