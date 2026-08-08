@@ -1,6 +1,8 @@
 # Phase 2 — the design law
 
-**Status: IN PROGRESS** (started 2026-08-08, `results/phase2_design.jsonl`)
+**Status: Gate 2 — 4 of 6 checks pass; the mechanism is established and the predictive rule is
+not** (2026-08-09, `results/phase2_design.jsonl`, 3600 rows / 2850 measured cells: 30 aux x 2
+encoders x 5 splits x 3 seeds x 2 alpha-modes x 2 endpoints, 0 errors)
 
 Phases 0–3 answered the project's original question. What they did not answer is the one with
 transfer value: **why does `clogp` align when `tpsa`, `mw` and `hba` do not, and can a candidate aux
@@ -258,6 +260,106 @@ target"* — both predict the same Phase-1 table. If the two endpoints rank the 
 the ladder measures a property of the descriptors and the trunk rather than of the task–label
 relationship, informativeness was never the operative factor, and §5.1's two-factor account needs
 rewriting rather than extending. That is a publishable negative result, not a failed run.
+
+## 7. Results — lipophilicity, out of sample
+
+**Gate 2 complete: 4 of 6 pass** (2850 measured cells, 0 errors; both endpoints).
+
+| | Check | Value | Threshold | |
+|---|---|---|---|---|
+| 2a | identity | 9.4e-08 | ≤ 1e-5 | PASS |
+| 2b | a score form ranks the ladder | **+0.396** | ≥ 0.6 | **FAIL** |
+| 2c | `\|h\|` spread survives matched ridge | 0.763 | ≥ 0.5 | PASS |
+| 2d-i | `probe_embed_orth` collapses `\|cos\|` | 6.0× | ≥ 3 | PASS |
+| 2d-ii | score transfers out of sample | **+0.296** | ≥ 0.5 | **FAIL** |
+| 2d-iii | rankings differ between endpoints | **+0.364** | < 0.8 | PASS |
+
+### 7.1 The confound is broken — the ladder is about the task, not the descriptors
+
+**2d-iii is the result this whole phase existed to obtain.** The two endpoints rank the ladder at
+Spearman **+0.364** over the 11 gate-eligible tasks (+0.589 over all 24, both well under 0.8). The
+ranking is *not* endpoint-invariant, so the alternative reading of Phase 1 — that `clogp` aligns
+because it is an easy, high-variance, well-conditioned regression target rather than because it is
+informative about solubility — **is ruled out**. The ladder measures a property of the task–label
+relationship. Everything Phases 0–3 concluded from n = 1 endpoint survives that test.
+
+The mechanism's sign semantics are confirmed in the sharpest possible way. `corr_train(clogp, y)`
+flips from **−0.632** on AqSolDB to **+0.344** on lipophilicity, and *both* decomposition terms flip
+with it:
+
+| | `cos` | `h` | `rho_sign` |
+|---|---|---|---|
+| `clogp` on AqSolDB | +0.0463 | **−0.199** | **−0.209** |
+| `clogp` on lipophilicity | +0.0220 | **+0.101** | **+0.322** |
+
+Their product stays positive on both. This is `CLAUDE.md`'s "the sign is direction, not quality"
+holding across an endpoint whose target relationship is inverted — and it is why a gate written on
+signed `h` would fail the best task on one endpoint and pass it on the other.
+
+### 7.2 Scoring the pre-registered predictions (committed in `f493ed3`, before the run)
+
+| Prediction | Outcome |
+|---|---|
+| 2d-ii FAIL | **correct** — +0.296 against a 0.5 threshold |
+| 2d-iii PASS, ρ ≈ 0.4–0.7 | **correct in direction, magnitude outside** — +0.364, i.e. the rankings differ *more* than expected |
+| `clogp` stays top deployable on lipophilicity | **correct** (+0.0220, 18/24 cells significant) |
+| `tpsa` rises | correct (#5 → #3) |
+| `hbd` rises | correct (#8 → #5) |
+| `fcsp3` falls | correct (#6 → #8) |
+| `rotb` falls | **wrong** — it rose, #7 → #4 |
+
+Six of seven. Recorded because a pre-registration that is never scored is decoration.
+
+### 7.3 A finding from §5.4 that did NOT replicate
+
+§5.4 reported that `clogp_resid_y` kept `|rho_sign| = 0.313` — the highest of any deployable task —
+with its train-label correlation zeroed, and concluded that **informativeness acts through the
+geometry term rather than the residual-sign term**. On lipophilicity it does not replicate:
+
+| | `cos` | `h` | `rho_sign` |
+|---|---|---|---|
+| `clogp_resid_y` on AqSolDB | +0.0346 | +0.100 | **+0.237** |
+| `clogp_resid_y` on lipophilicity | **+0.0002** | +0.018 | +0.139 |
+
+On the second endpoint, stripping the label information collapses alignment to the floor and both
+terms fall together. **The §5.4 claim is therefore endpoint-specific and is withdrawn as a general
+statement**; what survives is the weaker and still useful one, that removing label information
+removes alignment. Which factor it travels through is not settled by two endpoints.
+
+### 7.4 What replicates cleanly
+
+- **Tier-D harm is the most reproducible effect in the study.** `feat_stat_match` measures −0.0627
+  on AqSolDB and −0.0649 on lipophilicity (10/24 and 11/24 cells significant) — the largest
+  deployable magnitude on *both* endpoints, and negative on both. For the TENT-style family that is
+  a concrete, replicated negative finding.
+- **`clogp` is the top deployable task on both**, at 20/24 and 18/24 significant cells.
+- **`clogp_monotone` ≈ `clogp` on both** (+0.0217 vs +0.0220 on lipophilicity). Monotone
+  reparameterization is a no-op for head geometry, on two endpoints and 48 trunks.
+- **`null_random` carries a large `|h|` and no alignment on both** (−0.322 on lipophilicity),
+  which is the standing demonstration that geometry alone buys nothing.
+
+### 7.5 Where this leaves the deliverable
+
+The a-priori design rule **does not exist at the pre-registered effect size**. Best in-sample
++0.396, out-of-sample +0.296, against a 0.6/0.5 bar fixed before either run.
+
+What does exist, and is now demonstrated causally and replicated across two endpoints, is the
+*decomposition*: alignment requires both a compatible head direction (`h`, label-free, verified to
+1e-7) and residual-sign co-variation (`rho_sign`), neither factor alone suffices, and the ranking
+they produce is a property of the endpoint rather than of the descriptor set. That is a mechanism
+result, not a selection rule — and the honest statement of Phase 2 is that the mechanism is
+understood well enough to explain the ladder after the fact and not well enough to order it in
+advance.
+
+Two concrete follow-ups the data point at, neither of which is this phase's scope:
+
+1. **`h_rep` is degenerate and should be dropped or rank-corrected.** It reads 0.99+ for nearly
+   every task on both endpoints — the near-rank-1 trunk condition `CLAUDE.md` §6 warns about — so
+   `rep_*` score forms are close to `sign(h_rep)·corr_train` in disguise.
+2. **The forms that survive the in-distribution control are not the ones that score highest.**
+   `euclid_partial` scores +0.341 shifted against +0.391 in-distribution; `rep_partial+shift` scores
+   +0.318 against +0.273. Ranking candidate rules by *shifted-minus-ID* rather than by shifted alone
+   is a different and better-posed selection problem than the one 2b asked.
 
 ## Reproduce
 

@@ -58,7 +58,7 @@ well-aligned cLogP task has `h < 0` *and* `rho_sign < 0`, and their product is t
 |---|---|---|
 | 0 | Rig validation on ESOL | ✅ **PASS** — [`docs/01_phase0_results.md`](docs/01_phase0_results.md) |
 | 1 | Ladder screen on AqSolDB (576 cells) | ✅ **PASS** — [`docs/02_phase1_results.md`](docs/02_phase1_results.md) |
-| 2 | Mechanism: is it `rho_sign` or `h`? Per-similarity-bin H3 test | next |
+| 2 | The design law: what makes an aux task align, and can it be scored a priori? | ⚠️ **SPLIT** — mechanism yes, rule no — [`docs/04_phase2_results.md`](docs/04_phase2_results.md) |
 | 3 | Realized ΔMAE from actual TTT steps | ⚠️ **SPLIT** — TTT helps, gate does not predict — [`docs/03_phase3_results.md`](docs/03_phase3_results.md) |
 | 4 | The label-free gate | ❌ **answered by Phase 3**: gate AUC 0.461, below chance |
 | 5 | Controls + transplant spec back to MolTTT/BindTTT | not started |
