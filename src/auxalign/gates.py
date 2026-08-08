@@ -832,26 +832,44 @@ def gate_2(
     max_err = float(max(errs)) if errs else float("nan")
 
     # -- 2b: which score form ranks the ladder ------------------------------
+    # Scored on the SHIFTED splits only. The design law is a claim about the deployment condition,
+    # and H3 predicts ~0 alignment in-distribution — pooling `random` trunks in scores the rule
+    # against a ladder that is mostly measurement noise. It is not a cosmetic choice: with the ID
+    # split pooled in, the winning form flipped from `rep_corr` to `euclid_partial`. The ID value is
+    # computed separately and reported, because a rule that "predicts" alignment where there is none
+    # to predict is a warning sign, not a second success.
+    shifted_val = [r for r in val_rows if r["split"] in SHIFTED_SPLITS]
+    id_val = [r for r in val_rows if r["split"] == ID_SPLIT]
+
+    def _form_corr(rows, form, use_shift):
+        per_trunk = []
+        for grp in _by_trunk(rows, "val").values():
+            elig = [r for r in grp if _law_eligible(r)]
+            if len(elig) < 5:
+                continue
+            sc = [_score(r, form, use_shift) for r in elig]
+            cc = [r.get("mean_cosine") for r in elig]
+            rho = corr_pair(sc, cc)["spearman"]
+            if np.isfinite(rho):
+                per_trunk.append(rho)
+        return per_trunk
+
     forms = []
     for form in SCORE_FORMS:
         for use_shift in (False, True):
-            per_trunk = []
-            for rows in _by_trunk(val_rows, "val").values():
-                elig = [r for r in rows if _law_eligible(r)]
-                if len(elig) < 5:
-                    continue
-                s = [_score(r, form, use_shift) for r in elig]
-                c = [r.get("mean_cosine") for r in elig]
-                rho = corr_pair(s, c)["spearman"]
-                if np.isfinite(rho):
-                    per_trunk.append(rho)
+            per_trunk = _form_corr(shifted_val, form, use_shift)
             if per_trunk:
+                id_trunk = _form_corr(id_val, form, use_shift)
                 forms.append(
                     {
                         "form": form + ("+shift" if use_shift else ""),
                         "median_spearman": float(np.median(per_trunk)),
                         "frac_positive": float(np.mean([x > 0 for x in per_trunk])),
                         "n_trunks": len(per_trunk),
+                        "id_median_spearman": (
+                            float(np.median(id_trunk)) if id_trunk else float("nan")
+                        ),
+                        "id_n_trunks": len(id_trunk),
                     }
                 )
     forms.sort(key=lambda d: -abs(d["median_spearman"]))
@@ -1025,11 +1043,18 @@ def format_gate2(result: dict) -> str:
         lines.append(f"  {flag}  {c['check']:<52s} {c['statistic']} = {vs} (need {c['threshold']})")
 
     if result["score_forms"]:
-        lines += ["", "Candidate score forms, by |median Spearman(score, cos)| per trunk:"]
+        lines += [
+            "",
+            "Candidate score forms, by |median Spearman(score, cos)| per trunk (shifted splits);",
+            f"`id` is the same statistic on the in-distribution `{ID_SPLIT}` split, where H3",
+            "predicts nothing to predict — a large value there means the form is tracking a",
+            "trunk or target artifact rather than the shift mechanism.",
+        ]
         for f in result["score_forms"][:8]:
             lines.append(
                 f"  {f['form']:<24s} rho={f['median_spearman']:+.3f}  "
-                f"frac>0={f['frac_positive']:.2f}  trunks={f['n_trunks']}"
+                f"frac>0={f['frac_positive']:.2f}  trunks={f['n_trunks']}  "
+                f"id={f.get('id_median_spearman', float('nan')):+.3f}"
             )
 
     s = result["h_spread"]
