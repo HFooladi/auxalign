@@ -196,17 +196,68 @@ The SNR ladder interpolates monotonically from the oracle to the floor (1.000 �
 
 ## 6. Pre-registered prediction for lipophilicity
 
-Pending §5. **The predicted ranking is written here and committed before
-`experiments/configs/phase2_lipo_ladder.yaml` is run.** Scoring a form on an endpoint that was
-available while the form was chosen is not an out-of-sample test, and the order of these two runs is
-the only thing enforcing that.
+**Committed before `experiments/configs/phase2_lipo_ladder.yaml` is run** (commit timestamp is the
+record). Scoring a form on an endpoint that was available while choosing it is not an out-of-sample
+test, and the ordering of these two commits is the only thing enforcing that. Everything below uses
+train labels and unlabeled test molecules only — no trained model on lipophilicity exists yet.
 
-Gate 2d-iii is the confound-breaker: the measured lipophilicity ranking must **differ** from
-AqSolDB's. Phase 1 cannot distinguish *"`clogp` aligns because it is informative about solubility"*
-from *"`clogp` is an easy, high-variance, well-conditioned regression target"* — both predict the
-same Phase-1 table. If the two endpoints rank the ladder identically, the ladder measures a property
-of the descriptors and the trunk rather than of the task-label relationship, and informativeness was
-never the operative factor. That is a publishable negative result, not a failed run.
+### 6.1 The label-side structure genuinely differs between the endpoints
+
+`corr_train(t, y)`, averaged over the four shifted splits × 3 seeds:
+
+| descriptor | AqSolDB | lipophilicity |
+|---|---|---|
+| `clogp` | **−0.632** | **+0.344** |
+| `mw` | −0.387 | +0.100 |
+| `aromprop` | −0.257 | +0.181 |
+| `rotb` | −0.222 | −0.015 |
+| `hbd` | +0.197 | −0.201 |
+| `fcsp3` | +0.176 | −0.067 |
+| `tpsa` | +0.114 | −0.171 |
+| `hba` | +0.036 | +0.032 |
+
+Four of eight descriptors **flip sign** (`clogp`, `hbd`, `tpsa`, `fcsp3`) and `rotb` all but
+vanishes. `clogp` remains the single most correlated descriptor on both, but its dominance shrinks:
+it is 1.6× the runner-up on AqSolDB and 1.7× on lipophilicity while falling from 0.63 to 0.34, and
+`hbd`/`aromprop`/`tpsa` bunch together just behind it.
+
+### 6.2 The predicted ranking
+
+By `|partial_corr_train| × tanh(|target_shift|)`, the label-side half of the best-scoring form:
+
+| | task | score |
+|---|---|---|
+| 1 | `clogp_resid_y` | 0.2489 |
+| 2 | `clogp_monotone` | 0.1556 |
+| 3 | `clogp` | 0.1522 |
+| 4 | `hba` | 0.1064 |
+| 5 | `rotb` | 0.0862 |
+| 6 | `tpsa` | 0.0711 |
+| 7 | `aromprop` | 0.0656 |
+| 8 | `mw` | 0.0588 |
+| 9 | `fcsp3` | 0.0355 |
+| 10 | `hbd` | 0.0020 |
+| 11 | `null_random` | 0.0006 |
+
+### 6.3 What I expect to happen, stated so it can be wrong
+
+- **2d-ii (score transfers, ρ ≥ 0.5): predicted FAIL.** The same form reaches only +0.455 in-sample
+  on AqSolDB, and an out-of-sample value should not exceed an in-sample one. Recording this so that
+  a pass would be genuinely surprising rather than retro-fitted.
+- **2d-iii (rankings differ, ρ < 0.8): predicted PASS, but narrowly.** The sign flips and the
+  reshuffled mid-ladder should move the ranking, yet `clogp` is the top-correlated descriptor on
+  *both* endpoints and will likely stay top on both — so the correlation between the two rankings
+  is expected around **0.4–0.7**, driven by agreement at the extremes and disagreement in the
+  middle. A value ≥ 0.8 would mean the ladder ordering is endpoint-invariant.
+- **`clogp` stays the top deployable task on lipophilicity**, with `hbd` and `tpsa` rising and
+  `rotb` and `fcsp3` falling relative to their AqSolDB positions.
+
+Gate 2d-iii is the confound-breaker. Phase 1 cannot distinguish *"`clogp` aligns because it is
+informative about solubility"* from *"`clogp` is an easy, high-variance, well-conditioned regression
+target"* — both predict the same Phase-1 table. If the two endpoints rank the ladder identically,
+the ladder measures a property of the descriptors and the trunk rather than of the task–label
+relationship, informativeness was never the operative factor, and §5.1's two-factor account needs
+rewriting rather than extending. That is a publishable negative result, not a failed run.
 
 ## Reproduce
 
