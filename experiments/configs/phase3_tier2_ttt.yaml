@@ -1,0 +1,47 @@
+# Phase 3, Tier 2 — realized ΔMAE on a second endpoint, and on the direction-matched split.
+#
+# Closes the largest hole in the project. Every level-(c) result — the only level that is not a
+# proxy — came from AqSolDB alone. Phase 2 showed that *alignment* transfers to lipophilicity, but
+# MolTTT measured Spearman(alignment, ΔMAE) ~ -0.4, so alignment transfer does NOT imply benefit
+# transfer. Until this runs, "TTT on clogp works" rests on n=1 endpoint.
+#
+# Two additions to the Phase-3 grid:
+#
+# 1. `lipophilicity` — the endpoint whose descriptor ordering differs (Phase 2 §7, gate 2d-iii at
+#    Spearman +0.364). If clogp's realized benefit survives here, the recommendation generalizes;
+#    if it does not, "predict the endpoint's dominant physicochemical descriptor" was an AqSolDB
+#    fact and the Phase-3 transplant advice needs withdrawing.
+#
+# 2. The `logp` split, on BOTH endpoints — never run at level (c). Phase 2 §9 established that
+#    |rho_sign| tracks shift ALONG the aux target's own axis (Spearman +0.34 / +0.53) far better
+#    than shift magnitude (+0.14 / +0.23). That is an alignment result; whether it predicts realized
+#    benefit is the question, and it is the only way to connect §9 to an outcome.
+#
+# Appends to results/phase3_ttt.jsonl: identical record shape, and `endpoint`/`split` are both in
+# TTT_KEY_FIELDS, so the 864 AqSolDB cells already on disk are skipped and only the ~1300 new cells
+# run. Do not change the task list or the step/arm grid — comparability with those 864 is the point.
+
+name: phase3_ttt
+
+endpoints: [aqsoldb, lipophilicity]
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+aux_tasks: [clogp, atom_count, denoise_feat, feat_stat_match, null_random, oracle_residual]
+seeds: [0, 1, 2]
+regime: probe
+
+steps: [1, 3, 10]
+arms: [instance, batch]
+ttt_lr: 0.001
+ttt_optimizer: sgd
+
+instance_cap: 256
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+device: cuda
+n_boot: 2000
