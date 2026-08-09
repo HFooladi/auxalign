@@ -61,7 +61,8 @@ well-aligned cLogP task has `h < 0` *and* `rho_sign < 0`, and their product is t
 | 2 | The design law: what makes an aux task align, and can it be scored a priori? | ⚠️ **SPLIT** — mechanism yes, rule no — [`docs/04_phase2_results.md`](docs/04_phase2_results.md) |
 | 3 | Realized ΔMAE from actual TTT steps (2 endpoints, 2160 cells) | ⚠️ **SPLIT** — TTT helps but weakens 3.6× on a second endpoint; gate does not predict — [`docs/03_phase3_results.md`](docs/03_phase3_results.md) |
 | 4 | The label-free gate | ❌ **answered by Phase 3**: gate AUC 0.461, below chance |
-| 5 | Controls + transplant spec back to MolTTT/BindTTT | not started |
+| 5 | Controls + transplant spec back to MolTTT/BindTTT | partially answered by Tier 3 — [`docs/05_tier3_results.md`](docs/05_tier3_results.md) |
+| T3 | Third endpoint (cLogP not dominant) + step-size axis | ✅ principle confirmed, **`clogp` recommendation refuted**, SSL nulls shown destructive at larger steps |
 
 Each phase has a falsifiable go/no-go gate. Phase 0 measured `oracle_label` at **cosine +1.0000**,
 `null_random` at **0.0074**, `clogp` at **+0.626** (96.5% of molecules positively aligned, clustered
