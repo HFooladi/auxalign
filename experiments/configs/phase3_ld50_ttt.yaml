@@ -1,0 +1,35 @@
+# Tier 3, item 7 — realized ΔMAE on a third endpoint where cLogP is NOT dominant.
+#
+# Phases 0-3 ran on AqSolDB and lipophilicity. Measured across every regression dataset in the
+# workspace, those are the two where cLogP is *most* dominant: |corr(clogp, y)| = 0.61 and 0.42.
+# Every claim of the form "predict the endpoint's dominant physicochemical descriptor" was drawn
+# where that descriptor is unusually strong, and Tier 2 already showed the recipe degrading — clogp
+# captured 15.9% of the oracle on AqSolDB and only 3.4% on lipophilicity.
+#
+# ld50_zhu (acute oral toxicity) has |corr(clogp, y)| = 0.22 at n=7385 — a third of AqSolDB's, on a
+# dataset large enough to keep fold sizes and clustered statistics comparable. The smaller
+# candidates (clearance_hepatocyte 0.06, vdss_lombardo 0.07) have n~1100, which would put the
+# per-cell resolution above the effects under study.
+#
+# Prediction to beat: if the capture fraction keeps falling with clogp dominance, the transplant
+# recommendation is a physicochemical-endpoint fact, not a general one.
+#
+# Same task list, arms and step grid as the 2160 cells already on disk, so it is comparable.
+
+name: phase3_ttt
+endpoints: [ld50_zhu]
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+aux_tasks: [clogp, atom_count, denoise_feat, feat_stat_match, null_random, oracle_residual]
+seeds: [0, 1, 2]
+regime: probe
+steps: [1, 3, 10]
+arms: [instance, batch]
+ttt_lr: 0.001
+ttt_optimizer: sgd
+instance_cap: 256
+hidden: {mlp: 512, dmpnn: 300}
+epochs: 60
+patience: 12
+device: cuda
+n_boot: 2000

@@ -134,6 +134,9 @@ class Phase3Spec:
     steps: list[int] = field(default_factory=lambda: [1, 3, 10])
     arms: list[str] = field(default_factory=lambda: ["instance", "batch"])
     ttt_lr: float = 1e-3
+    # A null measured at one step size is a weak null. `lr` is already in TTT_KEY_FIELDS, so each
+    # value writes its own rows and the existing 2160 cells at 1e-3 stay valid and comparable.
+    ttt_lrs: list[float] | None = None
     ttt_optimizer: str = "sgd"
 
     # Instance TTT adapts one molecule at a time, so it costs n_molecules x K forward/backward
@@ -147,6 +150,9 @@ class Phase3Spec:
     n_boot: int = 2000
     results_dir: str | None = None
     smoke: bool = False
+
+    def resolved_lrs(self) -> list[float]:
+        return [float(x) for x in (self.ttt_lrs or [self.ttt_lr])]
 
     def hidden_for(self, encoder: str) -> int:
         if self.hidden and encoder in self.hidden:
@@ -175,9 +181,11 @@ def spec_from_yaml(path: str) -> Phase3Spec:
     return Phase3Spec(**cfg)
 
 
-def _measure_ttt(model, task, ep, rows, encoder, arm, steps, spec, align_by_row, aux_fit) -> dict:
-    """One (arm, K) cell: adapt, score, and tie the outcome to the label-free gate."""
-    cfg = TTTConfig(steps=steps, lr=spec.ttt_lr, optimizer=spec.ttt_optimizer, device=spec.device)
+def _measure_ttt(
+    model, task, ep, rows, encoder, arm, steps, lr, spec, align_by_row, aux_fit
+) -> dict:
+    """One (arm, K, lr) cell: adapt, score, and tie the outcome to the label-free gate."""
+    cfg = TTTConfig(steps=steps, lr=lr, optimizer=spec.ttt_optimizer, device=spec.device)
     fn = instance_ttt if arm == "instance" else batch_ttt
     res = fn(model, task, ep, rows, encoder, cfg)
 
@@ -266,21 +274,22 @@ def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
                         ok, why = registry.compatible(aux, encoder, spec.featurizer)
                         for arm in spec.arms:
                             for k in spec.steps:
-                                key = (
-                                    ep_name,
-                                    split,
-                                    encoder,
-                                    hidden,
-                                    aux,
-                                    spec.regime,
-                                    seed,
-                                    arm,
-                                    k,
-                                    spec.ttt_lr,
-                                )
-                                if ckpt.has(*key):
-                                    continue
-                                pending.append((aux, arm, k, ok, why))
+                                for lr in spec.resolved_lrs():
+                                    key = (
+                                        ep_name,
+                                        split,
+                                        encoder,
+                                        hidden,
+                                        aux,
+                                        spec.regime,
+                                        seed,
+                                        arm,
+                                        k,
+                                        lr,
+                                    )
+                                    if ckpt.has(*key):
+                                        continue
+                                    pending.append((aux, arm, k, lr, ok, why))
                     if not pending:
                         continue
                     if ep is None:
@@ -295,7 +304,7 @@ def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
 def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
     cls_of = {a: registry.spec(a) for a, *_ in pending}
 
-    def dims(aux, arm, k):
+    def dims(aux, arm, k, lr):
         return {
             "endpoint": ep.name,
             "split": ep.split,
@@ -306,15 +315,15 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
             "seed": seed,
             "arm": arm,
             "steps": k,
-            "lr": spec.ttt_lr,
+            "lr": lr,
             "tier": cls_of[aux].tier,
             "optimizer": spec.ttt_optimizer,
         }
 
-    for aux, arm, k, _ok, why in [p for p in pending if not p[3]]:
-        ckpt.append(ttt_record(dims(aux, arm, k), skip_reason=why))
+    for aux, arm, k, lr, _ok, why in [p for p in pending if not p[4]]:
+        ckpt.append(ttt_record(dims(aux, arm, k, lr), skip_reason=why))
 
-    runnable = sorted({a for a, _, _, ok, _ in pending if ok})
+    runnable = sorted({a for a, _, _, _, ok, _ in pending if ok})
     if not runnable:
         return
 
@@ -354,9 +363,9 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
                 rec = sample_alignment(model, task, ep, int(i), encoder, spec.device)
                 rec["row"] = int(i)
                 by_row[int(i)] = rec
-        todo = [(arm, k) for aux, arm, k, ok, _ in pending if ok and aux == task.name]
+        todo = [(arm, k, lr) for aux, arm, k, lr, ok, _ in pending if ok and aux == task.name]
 
-        for arm, k in todo:
+        for arm, k, lr in todo:
             t1 = time.time()
             try:
                 m = _measure_ttt(
@@ -367,6 +376,7 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
                     encoder,
                     arm,
                     k,
+                    lr,
                     spec,
                     by_row,
                     res.aux_fit.get(task.name, {}),
@@ -375,14 +385,16 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
                 log(f"      {task.name:<16s} {arm:<8s} K={k:<2d} ERROR {type(exc).__name__}: {exc}")
                 ckpt.append(
                     ttt_record(
-                        dims(task.name, arm, k), skip_reason=f"error: {type(exc).__name__}: {exc}"
+                        dims(task.name, arm, k, lr),
+                        skip_reason=f"error: {type(exc).__name__}: {exc}",
                     )
                 )
                 continue
             m["secs"] = time.time() - t1
-            ckpt.append(ttt_record(dims(task.name, arm, k), m))
+            ckpt.append(ttt_record(dims(task.name, arm, k, lr), m))
             log(
-                f"      {task.name:<16s} {arm:<8s} K={k:<2d} dMAE={m['delta_mae']:+.4f} "
+                f"      {task.name:<16s} {arm:<8s} K={k:<2d} lr={lr:g} "
+                f"dMAE={m['delta_mae']:+.4f} "
                 f"[{m['label']}] helped={m['frac_helped']:.2f} "
                 f"rho(gate,d)={m['spearman_gate_delta']:+.3f} shift={m['mean_abs_pred_shift']:.2e}"
             )
