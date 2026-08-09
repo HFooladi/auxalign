@@ -351,15 +351,81 @@ result, not a selection rule — and the honest statement of Phase 2 is that the
 understood well enough to explain the ladder after the fact and not well enough to order it in
 advance.
 
-Two concrete follow-ups the data point at, neither of which is this phase's scope:
+Two follow-ups the data pointed at are resolved in §8. Both are re-analysis of the same records; no
+new sweep was run, and both are **exploratory** — the pre-registered gate is the one in §7.
 
-1. **`h_rep` is degenerate and should be dropped or rank-corrected.** It reads 0.99+ for nearly
-   every task on both endpoints — the near-rank-1 trunk condition `CLAUDE.md` §6 warns about — so
-   `rep_*` score forms are close to `sign(h_rep)·corr_train` in disguise.
-2. **The forms that survive the in-distribution control are not the ones that score highest.**
-   `euclid_partial` scores +0.341 shifted against +0.391 in-distribution; `rep_partial+shift` scores
-   +0.318 against +0.273. Ranking candidate rules by *shifted-minus-ID* rather than by shifted alone
-   is a different and better-posed selection problem than the one 2b asked.
+## 8. Two follow-ups, resolved — and a third result that matters more than either
+
+### 8.1 `h_rep` is dominated by `h_euclid` and should be dropped, not rank-corrected
+
+`h_rep = cos(Z_cᵀ y_c, Z_cᵀ t_c)` is saturated: over 816 shifted-split cells its median `|h_rep|` is
+**0.933** with 47% above 0.95, against a measured `|h|` median of **0.077**. It is worse on the MLP
+(median 0.969, 60% above 0.95) than on the D-MPNN (0.835, 34%).
+
+That is mis-specification, not noise. `Zᵀt` is the **α → ∞** limit of the ridge solution (Phase 0
+§5), so `h_rep` estimates `h` in a regime the heads never occupy — the validation-selected α has
+median 1e-2. The correctly-specified version of "the head direction implied by this target" *is* the
+ridge solve, which is `h_euclid`.
+
+Ranking is what a design score needs, and `h_euclid` wins there too — Spearman against the measured
+`h`, per trunk across tasks, 48 trunks:
+
+| estimator | vs `\|h\|` | vs `h` (signed) |
+|---|---|---|
+| `h_euclid` | **+0.778** | **+0.855** |
+| `h_rep` | +0.646 | +0.827 |
+
+So `h_rep` is dominated on rank *and* uncalibrated in magnitude, while costing one closed-form ridge
+solve less. **Recommendation: retire the `rep_*` forms.** Its one virtue — needing no head fit — buys
+nothing that a ridge solve does not buy better.
+
+### 8.2 Shifted-minus-ID is *not* a better selection criterion — nothing is
+
+§7.5 conjectured that ranking candidate forms by *shifted-minus-ID* margin, rather than by shifted
+score alone, is better posed. With two endpoints this is testable properly: select on AqSolDB, test
+on lipophilicity, which was never used to select.
+
+| form | AqSolDB shifted | AqSolDB ID | margin | **lipophilicity** |
+|---|---|---|---|---|
+| `rep_partial+shift` | +0.300 | +0.150 | **+0.150** | +0.327 |
+| `rep_corr+shift` | +0.355 | +0.218 | +0.136 | +0.277 |
+| `rep_partial` | +0.282 | +0.245 | +0.036 | +0.341 |
+| `euclid_corr+shift` | +0.382 | +0.373 | +0.009 | +0.464 |
+| `rep_corr` | +0.373 | +0.382 | −0.009 | +0.350 |
+| `euclid_partial+shift` | +0.418 | +0.559 | −0.141 | +0.164 |
+| `euclid_corr` | +0.305 | +0.450 | −0.145 | **+0.477** |
+| `euclid_partial` | **+0.455** | +0.600 | −0.145 | +0.223 |
+
+Margin-selection picks `rep_partial+shift` → +0.327 out of sample; naive selection picks
+`euclid_partial` → +0.223. **That +0.327 vs +0.223 is not evidence that the margin criterion works**,
+and reporting it as such would be reading one draw as a trend. Across all eight forms:
+
+| AqSolDB-side criterion | Spearman vs lipophilicity transfer |
+|---|---|
+| shifted ρ (naive) | **−0.429** |
+| ID ρ | −0.190 |
+| margin (shifted − ID) | **−0.048** |
+
+The margin is **uncorrelated** with transfer. It is not better than the naive criterion in any sense
+that generalizes; it merely fails to be actively harmful, and its single-draw advantage sits well
+inside the noise of a near-zero correlation over eight points. §7.5's conjecture is **withdrawn**.
+
+### 8.3 The result that matters: in-sample fit anti-predicts transfer
+
+The naive criterion is not merely uninformative — it is **negatively** correlated with out-of-sample
+transfer at −0.429. The best-fitting form on AqSolDB (`euclid_partial`, +0.455) is the second-*worst*
+transferring (+0.223), while the best transferring (`euclid_corr`, +0.477) ranks sixth of eight
+in-sample.
+
+This reframes what Gate 2b's failure means. The problem is not that the right functional form has
+yet to be found among these eight; it is that **one endpoint does not contain the information needed
+to tell which form is right.** A search over more candidate forms scored on a single endpoint would
+select *worse* rules on average, not better — which is exactly the trap a larger form-space and a
+tuned threshold would have walked into.
+
+The practical consequence for anyone extending this: a design rule for aux-task selection cannot be
+validated on the endpoint it was fitted on, and two endpoints is the minimum for even a noisy read.
+That is a stronger claim than "no rule was found," and it is what the two-endpoint design bought.
 
 ## Reproduce
 

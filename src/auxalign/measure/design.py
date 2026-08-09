@@ -42,8 +42,17 @@ and the selection happens in the analysis, on the records.
     which are parallel when the targets correlate), so it is the cheapest possible statement of
     "does this target project onto the representation the way the label does".
 
+    **Measured and found wanting — kept for reproducibility, not recommended.** Because it is the
+    α → ∞ limit and the heads actually sit at a validation-selected median α of 1e-2, it is
+    saturated: median ``|h_rep|`` 0.933 with 47% of cells above 0.95, against a measured ``|h|``
+    median of 0.077. It is also beaten on *rank* by `h_euclid` (Spearman against measured `h`:
+    +0.646 vs +0.778 unsigned, +0.827 vs +0.855 signed, 48 trunks). Its one virtue, needing no head
+    fit, buys nothing a closed-form ridge solve does not buy better. See
+    `docs/04_phase2_results.md` §8.1; prefer `h_euclid`.
+
 `h_euclid` and `h_rep` are the candidate design rules. How much of `h` survives dropping `M` is
-exactly the research question.
+exactly the research question — and the answer on two endpoints is "enough to rank, via `h_euclid`;
+not enough to select an aux task a priori" (§7, §8).
 
 Measurement never mutates state: gradients are read with `torch.autograd.grad` via `flat_grad`, and
 the model is restored to its entry mode.
