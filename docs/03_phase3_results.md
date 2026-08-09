@@ -140,3 +140,115 @@ For MolTTT / BindTTT, on this evidence:
 CUDA_VISIBLE_DEVICES=2 uv run auxalign phase3 experiments/configs/phase3_aqsoldb_ttt.yaml
 uv run auxalign gate3 results/phase3_ttt.jsonl
 ```
+
+
+---
+
+# Phase 3, Tier 2 — a second endpoint and the direction-matched split
+
+**Status: the benefit transfers and weakens 3.6×; the §9 direction finding does not reach the
+outcome** (2026-08-09, `results/phase3_ttt.jsonl` grown to 2160 cells / 0 errors: 2 endpoints ×
+5 splits × 2 encoders × 6 aux × 3 seeds × 2 arms × 3 step counts)
+
+Every result above came from AqSolDB alone. Phase 2 showed *alignment* transfers to lipophilicity,
+but MolTTT measured Spearman(alignment, ΔMAE) ≈ −0.4, so that never settled whether the **benefit**
+transfers. It does — and much of what was concluded from one endpoint does not survive intact.
+
+All intervals below are pooled across cells clustering by trunk, with the exclusion bound the
+Tier-1 consolidation requires (`stats/pooled.py`).
+
+## 1. The benefit transfers, and weakens by 3.6×
+
+Instance arm, K = 10, shifted splits:
+
+| endpoint | aux | ΔMAE [CI] | % of baseline | baseline MAE |
+|---|---|---|---|---|
+| AqSolDB | `clogp` | **−0.0208** [−0.0304, −0.0140] | **−1.46%** | 1.428 |
+| lipophilicity | `clogp` | **−0.0033** [−0.0056, −0.0012] | **−0.40%** | 0.824 |
+| AqSolDB | `oracle_residual` | −0.1304 [−0.1887, −0.0759] | −9.13% | |
+| lipophilicity | `oracle_residual` | −0.0975 [−0.1376, −0.0586] | **−11.83%** | |
+| AqSolDB | `null_random` | +0.0009 [+0.0002, +0.0016] | +0.06% | |
+| lipophilicity | `null_random` | +0.0014 [+0.0001, +0.0028] | +0.17% | |
+
+Both `clogp` CIs exclude zero, so the finding replicates. But in units that compare across endpoints
+it is **3.6× smaller** on lipophilicity (0.40% vs 1.46% of baseline).
+
+## 2. The reason is not a smaller ceiling — it is `clogp` capturing less of it
+
+The cheating upper bound is *larger* on lipophilicity in relative terms (11.83% vs 9.13%). So the
+headroom is there and `clogp` is failing to reach it:
+
+| endpoint | `clogp` ΔMAE as a fraction of `oracle_residual` |
+|---|---|
+| AqSolDB | **15.9%** |
+| lipophilicity | **3.4%** |
+
+**This qualifies the Phase-3 transplant recommendation.** "Predict the endpoint's dominant
+physicochemical descriptor" was flagged there as an extrapolation from n = 1 endpoint; on the second
+endpoint the same recipe captures a **4.7× smaller share** of what is available, even though `clogp`
+is still the most label-correlated descriptor (+0.344) and still the top-aligned deployable task
+(Phase 2 §7). Being the dominant descriptor is evidently not sufficient to capture the headroom.
+
+## 3. §9's direction finding does **not** reach the outcome
+
+Phase 2 §9 established that `|rho_sign|` tracks shift *along the aux target's own axis* far better
+than shift magnitude (+0.34 / +0.53 vs +0.14 / +0.23). At the outcome level that ordering breaks:
+
+`clogp`, instance, K = 10, ΔMAE as % of that split's baseline MAE:
+
+| split | AqSolDB | lipophilicity |
+|---|---|---|
+| `random` (ID) | −0.60% | −0.07% |
+| `scaffold` | −0.61% | −0.40% |
+| **`umap`** (most shifted) | **−2.73%** | **+0.18% — harm** |
+| `mw` | −1.57% | **−0.96%** |
+| **`logp`** (direction-matched) | −0.81% | −0.35% |
+
+On AqSolDB the *most shifted* split by similarity gives the largest benefit — i.e. magnitude, not
+direction. On lipophilicity `umap` is the only split where TTT **hurts**, and `mw` wins. The
+direction-matched `logp` split is mid-table on both.
+
+Most directly: on lipophilicity `logp` carries the highest `|rho_sign|` in the study (0.560, §9) and
+delivers −0.35%, while `mw` at `|rho_sign|` = 0.409 delivers −0.96%. **The alignment ordering across
+splits does not predict the benefit ordering.** This is MolTTT's ρ(alignment, ΔMAE) ≈ −0.4 caveat
+biting exactly where it was warned about, and it means §9 is a statement about the mechanism, not a
+deployment heuristic. Anyone tempted to use `target_shift` to choose *when* to adapt should read
+this table first.
+
+## 4. H5 still fails — but not uniformly, which is new
+
+| | AqSolDB | lipophilicity |
+|---|---|---|
+| gate ROC AUC | 0.442 | **0.591** |
+| ρ(gate, ΔMAE) | +0.042 | −0.218 |
+| ρ(cos, ΔMAE) | −0.861 | −0.844 |
+| gate beats always- and never-adapt | **0%** of cells | **21%** of cells |
+
+The label-free gate is below chance on AqSolDB and *above* it on lipophilicity, though still short
+of the 0.65 bar H5 sets. It beats both trivial policies in 21% of lipophilicity cells against 0% on
+AqSolDB. So H5 is **not** rejected uniformly across endpoints, and the blanket "always adapt, do not
+gate" recommendation is an AqSolDB result rather than a general one. The full cosine remains a very
+strong predictor on both (−0.86 / −0.84) and remains unavailable without labels.
+
+## 5. What replicates cleanly
+
+- **Instance ≫ batch on both endpoints**: 7.4× on AqSolDB (−0.0208 vs −0.0028), 3.7× on
+  lipophilicity (−0.0033 vs −0.0009). This remains the single most transferable finding.
+- **The SSL null holds at the outcome level.** `denoise_feat` pooled +0.0005 [−0.0002, +0.0013] —
+  CI includes zero, 10/48 cells surviving BH. BindTTT's own objective does nothing when actually run.
+- **`null_random` is a small but real harm** (+0.0011 [+0.0004, +0.0019]): adapting on an
+  information-free target is not free.
+- **`atom_count`** −0.0066 [−0.0092, −0.0045], 21/48 BH — a second, weaker survivor, as before.
+
+## 6. A caveat the Tier-1 machinery makes visible
+
+The per-cell resolution on ΔMAE is a median clustered CI half-width of **0.0040**. Lipophilicity's
+`clogp` effect is −0.0033 — **below the per-cell floor**. It is real only as a pooled quantity over
+24 cells, and no single lipophilicity cell should be quoted as evidence for it.
+
+## Reproduce
+
+```bash
+CUDA_VISIBLE_DEVICES=0 uv run auxalign phase3 experiments/configs/phase3_tier2_ttt.yaml
+uv run auxalign pooled results/phase3_ttt.jsonl --by aux --metric delta_mae --shifted
+```
