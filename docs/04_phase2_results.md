@@ -487,6 +487,96 @@ unlabeled test molecules, `|target_shift|` is one RDKit pass and a mean.
 deployment situations are favourable, not which molecules to adapt. Whether it supports a
 fold-level "adapt or not" policy is Phase 3b and is untested.
 
+## 10. Consolidation: what the rig can actually resolve, and what the nulls exclude
+
+Three defects in how every table so far has been read, all fixed by `stats/pooled.py` and
+`auxalign pooled`. No new sweep; the same 2850 cells.
+
+### 10.1 The per-cell noise floor
+
+The median clustered CI half-width on a cell's mean cosine is **0.018** (p90 0.080, 684 cells).
+Against that:
+
+| | `\|cos\|` | vs the floor |
+|---|---|---|
+| `clogp`, AqSolDB | 0.046 | 2.6× |
+| `clogp`, lipophilicity | 0.022 | **1.2×** |
+| Tier C | 0.001–0.003 | **6–18× below** |
+
+So a per-cell "CI excludes zero" resolves almost nothing, and the 21–42% significant-cell rates
+reported in §5 and §7 largely measure fold size. **Pooled intervals are the trustworthy object;
+per-cell counts are not.** Every table that quotes an `n/24` should be read as descriptive only.
+
+### 10.2 The exclusion bounds the nulls were missing
+
+`CLAUDE.md` requires a negative result to name the effect size it excludes, and no phase had done
+it. Pooled over cells, clustering by trunk:
+
+| tier | AqSolDB mean [CI] | excl. bound | lipophilicity mean [CI] | excl. bound |
+|---|---|---|---|---|
+| A computable | +0.0125 [+0.0082, +0.0167] | 0.017 | +0.0065 [+0.0045, +0.0088] | 0.009 |
+| B structure | +0.0081 [+0.0023, +0.0146] | 0.015 | −0.0063 [−0.0137, +0.0017] | 0.014 |
+| **C generic SSL** | **+0.0012 [−0.0006, +0.0030]** | **0.0030** | **−0.0028 [−0.0076, +0.0019]** | **0.0076** |
+| D output-space | −0.0239 [−0.0439, −0.0044] | 0.044 | −0.0239 [−0.0430, −0.0049] | 0.043 |
+
+**The headline null is now quotable: generic reconstruction SSL is excluded above |cos| ≈ 0.003
+(AqSolDB) and 0.008 (lipophilicity).** That is the number MolTTT and BindTTT's nulls never carried,
+and it is what makes this a bounded negative rather than an absence of evidence.
+
+Tier D's harm and Tier A's benefit both have pooled CIs excluding zero on both endpoints, so the
+A > B > C > D ordering survives pooling — but note Tier A's advantage over Tier C is ~0.01, i.e.
+*below* the per-cell resolution. It is a real effect visible only in aggregate.
+
+### 10.3 Multiplicity control changes several per-task readings
+
+`bh_qvalues` had been in `stats/clustered.py` since the start and no gate called it. Applying BH
+across the ladder (both endpoints, shifted splits, 48 cells per task):
+
+| task | pooled mean [CI] | CI-sig cells | **BH-sig cells** |
+|---|---|---|---|
+| `feat_stat_match` | −0.0638 [−0.1033, −0.0247] | 21 | 19 |
+| `clogp` | +0.0341 [+0.0232, +0.0493] | 38 | **36** |
+| `delaney4` | +0.0196 [+0.0143, +0.0251] | 32 | 31 |
+| `tpsa` | +0.0044 [−0.0001, +0.0093] | 15 | 6 |
+| `rotb` | +0.0026 [−0.0008, +0.0061] | 13 | 5 |
+| `variance_min` | −0.0063 [−0.0105, −0.0026] | 9 | **0** |
+| `hbd` | +0.0010 [−0.0013, +0.0030] | 9 | **0** |
+| `fcsp3` | +0.0014 [−0.0005, +0.0037] | 8 | **0** |
+| `aromprop` | +0.0044 [+0.0017, +0.0075] | 6 | **0** |
+| `mask_atom` | +0.0033 [+0.0016, +0.0050] | 3 | **0** |
+| `aug_consistency` | −0.0015 [−0.0037, +0.0006] | 3 | **0** |
+
+`clogp`, `delaney4` and `feat_stat_match` are essentially untouched — they were never resting on
+marginal cells. Six tasks drop to **zero** surviving cells. Any statement of the form "task X was
+significant in N cells" for those six should be withdrawn.
+
+### 10.4 H2 needs a more careful statement than "≈ 0"
+
+H2's stated falsifier is *"any masking/denoising/contrastive task with a CI excluding 0"*. Pooled,
+two Tier-C tasks meet it literally — `mask_atom` at **+0.0033 [+0.0016, +0.0050]** and
+`denoise_feat` at **−0.0044 [−0.0089, −0.0003]** — in *opposite* directions, which is why the tier
+mean is indistinguishable from zero on both endpoints.
+
+Neither is a live counterexample in any useful sense: both sit at or below the tier's own exclusion
+bound, both are 5–10× under the per-cell resolution, and **neither has a single BH-surviving cell**
+(0/24 and 10/48). But the literal falsifier as written is met, and the honest repair is to state H2
+in magnitude rather than in significance:
+
+> Generic reconstruction SSL carries alignment bounded by |cos| ≲ 0.008 — two orders of magnitude
+> below the oracle and ~10× below `clogp` — with individual tasks scattering to both signs at that
+> scale.
+
+That is a stronger claim than the original, not a weaker one: it is falsifiable by an effect size
+rather than by a p-value, and it is what a transplant to MolTTT/BindTTT would actually need.
+
+### 10.5 Reproduce
+
+```bash
+uv run auxalign pooled results/phase2_design.jsonl --by tier --shifted --endpoint aqsoldb
+uv run auxalign pooled results/phase2_design.jsonl --by tier --shifted --endpoint lipophilicity
+uv run auxalign pooled results/phase2_design.jsonl --by aux  --shifted
+```
+
 ## Reproduce
 
 ```bash

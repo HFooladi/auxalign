@@ -1,0 +1,124 @@
+"""Pooling, exclusion bounds and multiplicity control.
+
+The statistics here exist because per-cell significance in this project sits near the noise floor —
+median clustered CI half-width ~0.018 on a mean cosine, against Tier-C effects of 0.001-0.003. So
+the pooled interval is the trustworthy object and the per-cell count is not, and these tests pin the
+properties that makes true.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from auxalign.stats.pooled import (
+    TRUNK_KEYS,
+    bh_annotate,
+    by_group,
+    exclusion_bound,
+    pool,
+    resolution,
+    significance_counts,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def _cells(values, n_trunks=6, tier="C_ssl"):
+    """One record per value, spread across `n_trunks` distinct trunks."""
+    out = []
+    for i, v in enumerate(values):
+        out.append(
+            {
+                "endpoint": "e",
+                "split": ["scaffold", "umap", "mw"][i % 3],
+                "encoder": ["mlp", "dmpnn"][i % 2],
+                "seed": i % n_trunks,
+                "tier": tier,
+                "mean_cosine": v,
+                "ci_lo": v - 0.02,
+                "ci_hi": v + 0.02,
+                "p_cluster": 0.5,
+            }
+        )
+    return out
+
+
+def test_pool_clusters_by_trunk_not_by_cell():
+    """Cells on one trunk are not independent, so the interval must not shrink as if they were."""
+    rng = np.random.default_rng(0)
+    # 40 cells, but only 2 trunks, each with a large offset: pooling by cell would report a tight
+    # interval around the average of two very different things.
+    recs = []
+    for t, offset in enumerate((0.10, -0.10)):
+        for _ in range(20):
+            recs.append(
+                {
+                    "endpoint": "e",
+                    "split": "scaffold",
+                    "encoder": "mlp",
+                    "seed": t,
+                    "mean_cosine": offset + 0.001 * rng.standard_normal(),
+                }
+            )
+    p = pool(recs, n_boot=2000)
+    assert p["n_cells"] == 40 and p["n_trunks"] == 2
+    # Between-trunk spread is 0.2; a trunk-clustered interval has to be wide enough to show it.
+    assert (p["ci_hi"] - p["ci_lo"]) > 0.1
+
+
+def test_pool_refuses_a_single_cluster():
+    """One trunk resampled is itself; a zero-width interval would read as certainty."""
+    recs = _cells([0.01] * 10, n_trunks=1)
+    for r in recs:
+        r["split"], r["encoder"], r["seed"] = "scaffold", "mlp", 0
+    p = pool(recs)
+    assert p["n_trunks"] == 1
+    assert not np.isfinite(p["ci_lo"]) and not np.isfinite(p["ci_hi"])
+
+
+def test_exclusion_bound_is_the_larger_interval_endpoint():
+    """The bound answers 'how big an effect could still hide here', not 'is it nonzero'."""
+    recs = _cells(list(np.linspace(-0.002, 0.004, 24)))
+    e = exclusion_bound(recs, n_boot=2000)
+    assert e["exclusion_bound"] == pytest.approx(max(abs(e["ci_lo"]), abs(e["ci_hi"])))
+    assert e["exclusion_bound"] >= abs(e["mean"])
+
+
+def test_a_true_null_excludes_a_small_bound_and_does_not_exclude_zero():
+    """The two questions come apart, which is the whole point of reporting both."""
+    rng = np.random.default_rng(1)
+    recs = _cells(list(0.001 * rng.standard_normal(48)), n_trunks=8)
+    e = exclusion_bound(recs, n_boot=2000)
+    assert not e["excludes_zero"]
+    assert e["exclusion_bound"] < 0.01, "a tight null must quote a tight bound"
+
+
+def test_bh_deflates_significant_counts_and_passes_nan_through():
+    recs = _cells([0.01] * 20)
+    for i, r in enumerate(recs):
+        r["p_cluster"] = 0.001 if i < 2 else 0.4
+    recs[-1]["p_cluster"] = float("nan")
+    annotated = bh_annotate(recs)
+    assert annotated[-1]["q_cluster"] is None
+    counts = significance_counts(recs)
+    assert counts["bh_q_sig"] <= counts["p_cluster_sig"]
+    assert counts["bh_q_sig"] == 2
+
+
+def test_resolution_reports_the_per_cell_noise_floor():
+    recs = _cells([0.0] * 10)  # ci half-width is 0.02 by construction
+    r = resolution(recs)
+    assert r["median_half_width"] == pytest.approx(0.02)
+
+
+def test_by_group_splits_and_sorts_by_magnitude():
+    recs = _cells([0.05] * 12, tier="A") + _cells([0.001] * 12, tier="C")
+    rows = by_group(recs, "tier", n_boot=1000)
+    assert [r["tier"] for r in rows] == ["A", "C"]
+    assert rows[0]["n_cells"] == 12
+
+
+def test_trunk_keys_are_the_documented_ones():
+    """A silent change here would repartition every pooled interval in the project."""
+    assert TRUNK_KEYS == ("endpoint", "split", "encoder", "seed")

@@ -210,6 +210,38 @@ def _cmd_gate2(args) -> int:
     return 0 if result["passed"] else 1
 
 
+def _cmd_pooled(args) -> int:
+    from .harness import load_records
+    from .stats.pooled import by_group, format_pooled, resolution
+
+    records = load_records(args.path)
+    ok = [r for r in records if not r.get("skip_reason")]
+    if args.endpoint:
+        ok = [r for r in ok if r.get("endpoint") == args.endpoint]
+    if args.shifted:
+        ok = [r for r in ok if r.get("split") != "random"]
+    if args.alpha_mode:
+        ok = [r for r in ok if r.get("head_alpha_mode", args.alpha_mode) == args.alpha_mode]
+    if not ok:
+        print(f"no matching records in {args.path}")
+        return 1
+
+    res = resolution(ok)
+    print(f"{len(ok)} cells  |  endpoints: {sorted({r.get('endpoint') for r in ok})}")
+    print(
+        f"per-cell resolution: median clustered CI half-width {res['median_half_width']:.4f} "
+        f"(p90 {res['p90_half_width']:.4f}, n={res['n']})"
+    )
+    print("an effect below that is not resolvable from a single cell, whatever its p-value.\n")
+    rows = by_group(ok, args.by, value_key=args.metric, n_boot=args.n_boot)
+    print(format_pooled(rows, args.by))
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump({"resolution": res, "groups": rows}, f, indent=2)
+        print(f"\nwrote {args.json}")
+    return 0
+
+
 def _cmd_gate3(args) -> int:
     from .gates import format_gate3, gate_3
     from .harness import load_records
@@ -340,6 +372,19 @@ def main(argv=None) -> int:
     s.add_argument("--encoders", nargs="+", default=None)
     s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
     s.set_defaults(fn=_cmd_phase3)
+
+    s = sub.add_parser(
+        "pooled", help="pooled effect sizes, exclusion bounds and BH-controlled counts"
+    )
+    s.add_argument("path")
+    s.add_argument("--by", default="tier", help="group column (tier, aux, split, encoder)")
+    s.add_argument("--metric", default="mean_cosine")
+    s.add_argument("--endpoint", default=None)
+    s.add_argument("--alpha-mode", dest="alpha_mode", default="val")
+    s.add_argument("--shifted", action="store_true", help="drop the in-distribution split")
+    s.add_argument("--n-boot", dest="n_boot", type=int, default=5000)
+    s.add_argument("--json", default=None)
+    s.set_defaults(fn=_cmd_pooled)
 
     s = sub.add_parser("gate3", help="evaluate the Phase-3 gate on a results .jsonl")
     s.add_argument("path")

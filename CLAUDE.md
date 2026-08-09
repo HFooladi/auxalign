@@ -167,6 +167,13 @@ directly, which is not test-time training.
   Different record shapes (per-bin, per-layer) go to **different files**, never one crammed builder.
 - **Skips are recorded, never silent.** An incompatible (encoder, aux) cell writes a `skip_reason`. A
   hole in the ladder table must be visible.
+- **Report a pooled effect size and an exclusion bound, not a count of significant cells.** The
+  per-cell clustered CI half-width on a mean cosine is ~0.018, while the effects under study are
+  0.001-0.05 — so a per-cell "CI excludes zero" is near the noise floor and counting such cells
+  measures fold size. `stats/pooled.py` (`auxalign pooled`) pools across cells clustering by
+  **trunk**, and every null must quote the bound it excludes: generic SSL is excluded above
+  |cos| ~ 0.003 (AqSolDB) / 0.008 (lipophilicity). `bh_qvalues` exists and must be applied — six
+  ladder tasks drop from 3-9 "significant" cells to **zero** under BH.
 - **Cluster by Murcko scaffold for every significance test.** Per-molecule tests are anti-conservative
   here — MolTTT found 30 of 422 folds "significant" per-molecule and **zero** after clustering. The
   naive number is reported alongside only so the inflation stays visible.
