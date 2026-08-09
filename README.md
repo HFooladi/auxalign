@@ -44,7 +44,7 @@ observable aux residual and collapses back to MolTTT's opaque `g`.
 |---|---|---|
 | **H1** | Alignment tracks how the aux gradient's *direction* relates to the label, not how much information the target carries. | A flat ladder: computable-descriptor tasks no more aligned than masking/denoising. |
 | **H2** | Generic reconstruction SSL sits at ≈0 alignment for every encoder and modality. | Any masking/denoising/contrastive task with a CI excluding 0. |
-| **H3** | `\|rho_sign\|` (where `rho_sign := mean(sign(r_main)·sign(r_aux))`) grows **with shift** and is ≈0 **in-distribution**, because shift induces a coherent trunk bias; and `rho_sign` agrees in sign with `h`. | `rho_sign` independent of shift magnitude ⇒ not a covariate-shift mechanism, will not transplant. |
+| **H3** | `\|rho_sign\|` (where `rho_sign := mean(sign(r_main)·sign(r_aux))`) grows **with shift** and is ≈0 **in-distribution**, because shift induces a coherent trunk bias; and `rho_sign` agrees in sign with `h`. **Refined by Phase 2 §9**: it grows with shift *along the aux target's own axis*, and only weakly with shift magnitude. | `rho_sign` independent of shift magnitude ⇒ not a covariate-shift mechanism, will not transplant. |
 | **H4** | The aux-task ranking is preserved across encoders (FP-MLP vs 2D GNN). | Rank correlation < 0.5 ⇒ the finding is architectural, not chemical. |
 | **H5** | The label-free gate `sign(r_aux)·h` predicts the sign of realized ΔMAE. | Gate AUC ≤ 0.65 (MolTTT's best label-free gate reached 0.526 — worse than never adapting). |
 

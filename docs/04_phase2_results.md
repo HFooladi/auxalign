@@ -427,6 +427,66 @@ The practical consequence for anyone extending this: a design rule for aux-task 
 validated on the endpoint it was fitted on, and two endpoints is the minimum for even a noisy read.
 That is a stronger claim than "no rule was found," and it is what the two-endpoint design bought.
 
+## 9. H3 revisited: shift *direction* beats shift *magnitude*
+
+Phase 1 named this and could not test it: *"the operative variable is not how far the test set has
+moved but whether it has moved along a direction the aux task can see"*
+(`docs/02_phase1_results.md` §H3). The `logp` splitter existed and had never been run; it runs here,
+and `target_shift` — the displacement of the aux target's own distribution between train and test,
+in train-fold standard deviations, **computable with no labels at all** — is recorded per cell.
+
+### 9.1 The statistic
+
+Spearman against `|rho_sign|`, over every deployable scalar task on the shifted *and* ID splits
+(n = 330 cells per endpoint). Shift magnitude is proxied by `−test_mean_sim`, so both predictors
+point the same way (larger = more shifted).
+
+| endpoint | magnitude (`−sim_to_train`) | **direction (`\|target_shift\|`)** |
+|---|---|---|
+| AqSolDB | +0.141 | **+0.338** |
+| lipophilicity | +0.232 | **+0.531** |
+
+Direction predicts **~2.3× better than magnitude on both endpoints**. Magnitude is not useless — it
+is a weak positive predictor — but it is not what carries the mechanism.
+
+### 9.2 The split-level case that makes it concrete
+
+`clogp` on lipophilicity (logD7.4), by split:
+
+| split | sim-to-train | `\|rho_sign\|` | `\|cos\|` |
+|---|---|---|---|
+| `random` (ID control) | 0.539 | 0.136 | 0.0129 |
+| **`umap`** — most shifted | **0.280** | **0.131** | **0.0122** |
+| `mw` | 0.293 | 0.409 | 0.0340 |
+| **`logp`** — along the label axis | 0.344 | **0.560** | 0.0257 |
+
+The most-shifted split by similarity sits **at the in-distribution level**, while the `logp` split —
+*less* shifted, but displaced along the axis the endpoint actually measures — carries 4× the
+residual-sign co-variation. The `mw > umap` inversion that Phase 1 spotted on AqSolDB and could not
+explain appears on lipophilicity too, and this is the explanation.
+
+### 9.3 What this does and does not license
+
+It is a statement about **the ladder in aggregate, not about any single task.** Restricted to
+`clogp` alone (n = 30 cells per endpoint) the pattern holds on lipophilicity (direction +0.612 vs
+magnitude +0.251) and **reverses on AqSolDB** (direction +0.116 vs magnitude +0.292). Thirty cells
+is too few to adjudicate, and the honest reading is that the aggregate result is the reliable one.
+
+H3 as originally written — *"`|rho_sign|` grows with shift"* — is therefore **too coarse to be right
+or wrong as stated**. The refinement it needs:
+
+> `|rho_sign|` grows with shift **along the aux target's own axis**, which is label-free and
+> measurable before adaptation, and only weakly with shift magnitude.
+
+This is the most directly actionable design factor the project has produced, because unlike `h` and
+`rho_sign` it needs neither a trained model nor any label: given a candidate aux target and a bag of
+unlabeled test molecules, `|target_shift|` is one RDKit pass and a mean.
+
+**Caveat that keeps it honest:** it does not rescue the deployable gate. Phase 3 killed
+`sign(r_aux)·h` at AUC 0.461, and `target_shift` is a *fold-level* quantity — it says which
+deployment situations are favourable, not which molecules to adapt. Whether it supports a
+fold-level "adapt or not" policy is Phase 3b and is untested.
+
 ## Reproduce
 
 ```bash
