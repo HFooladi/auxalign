@@ -1,29 +1,208 @@
 \section{Experimental detail}
 \label{app:detail}
 
-%% Everything here is outside the page limit. Fill last.
-%% - endpoints: source, n, split construction, standardisation on the train fold only
-%% - trunk/head architecture, optimizer, early stopping
-%% - the closed-form ridge for both heads and why alpha is selected on validation
-%% - full grid: \nCells{} cells = endpoints x splits x encoders x aux x seeds x arms x K x lr
-\emph{[pending]}
+\paragraph{Endpoints.}
+Five public regression endpoints, all read from local copies of the TDC distributions; nothing
+downloads at run time. Sizes are after RDKit parsing, and fold sizes are quoted for the scaffold
+split (the others differ by at most one group).
+
+\begin{center}
+\small
+\begin{tabular}{llrrrr}
+\toprule
+Endpoint & Target & $n$ & train & val & test \\
+\midrule
+AqSolDB              & aqueous solubility, $\log S$        & 9980 & 7984 & 998 & 998 \\
+Lipophilicity (AZ)   & $\log D_{7.4}$                      & 4200 & 3360 & 420 & 420 \\
+Caco-2 (Wang)        & permeability, $\log P_{app}$        &  910 &  728 &  91 &  91 \\
+LD50 (Zhu)           & acute oral toxicity, $\log(1/\text{LD}_{50})$ & 7385 & 5908 & 738 & 739 \\
+Clearance (AZ HLM)   & microsomal $\mathrm{CL}_{int}$, $\log_{10}$ & 1102 &  881 & 110 & 111 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The $\log_{10}$ on clearance is not tuning and is worth stating explicitly, because it is the one
+place a preprocessing choice changes a headline number. TDC ships that target as raw intrinsic
+clearance ($\mu$L/min/mg, range 3--150, skew $+1.61$) --- the only endpoint here that is not already
+a log quantity. Trained on the raw scale the \emph{ceiling control fails}: \texttt{oracle\_residual}
+returns $+0.03\%$ against $-9$ to $-12.6\%$ everywhere else, because an MSE fit to a heavy-tailed
+target is dominated by a handful of large values. A cell whose ceiling control fails is
+uninterpretable, so the endpoint could not have been used untransformed. The transform takes the
+skew to $+0.31$ and makes it commensurate with the other four rather than shifting it toward any
+particular answer.
+
+\paragraph{Splits.}
+Five axes: \texttt{random} (the in-distribution control), \texttt{scaffold} (Bemis--Murcko groups,
+whole groups never split), \texttt{umap} (UMAP over ECFP with Jaccard metric, Ward-clustered into
+10 groups, whole clusters held out), and two property splits, \texttt{mw} and \texttt{logp}, which
+sort by the descriptor and hold out the extreme end. All results in the paper are on the four
+shifted splits; \texttt{random} appears only as the control arm. Fractions are 0.8/0.1/0.1.
+
+Grouped assignment sends each group to whichever fold is furthest short of its quota, rather than
+filling train, then val, then dumping the remainder into test. The sequential form overshoots each
+quota by up to one group and piles every overshoot onto the last fold, which is invisible with
+thousands of singleton scaffolds and fatal with a handful of large clusters: on AqSolDB's UMAP split
+it produced a \textbf{4-molecule test fold} against a quota of 998.
+
+\paragraph{Standardization.}
+Split first, then fit every scaler on the train fold alone --- both the input scaler (dense
+featurizers only) and the target scaler. A leaked scaler manufactures exactly the systematic
+prediction bias this study measures, so the order is not negotiable. Targets are $z$-scored on the
+train fold; all MAEs in the paper are reported as percentages of each cell's own unadapted baseline,
+which makes them invariant to that scaling.
+
+\paragraph{Encoders and heads.}
+Two encoders at opposite ends of the representational-entanglement axis. The fingerprint model is a
+2-layer MLP (width 512, ReLU, dropout 0.25) over 2048-bit Morgan fingerprints. The graph model is a
+D-MPNN (Chemprop architecture: messages on directed bonds, hidden 300, depth 3, mean-pooled over
+atoms). Every head is a single linear layer on the trunk output, so both the main head and each
+auxiliary head have a closed-form ridge optimum.
+
+\paragraph{Training.}
+Adam, learning rate $10^{-3}$, batch size 64, up to 60 epochs with early stopping on validation MAE
+(patience 15), best-epoch weights restored. The trunk sees \emph{only} the main loss --- the
+representation is therefore exactly the one a deployed property model would have, which is what makes
+any alignment measured on it transplantable. The multi-task arm of \S\ref{sec:multitask} is the sole
+exception and is trained identically except that one auxiliary loss is added to the objective.
+
+\paragraph{Head fitting, and why the ridge is selected on validation.}
+After trunk training, both the main head and every auxiliary head are placed at their exact ridge
+optimum on the frozen trunk, $[\mathbf{w};b] = (Z_b^\top Z_b + \lambda I)^{-1} Z_b^\top t$ with
+$Z_b$ the train-fold embeddings plus an intercept column. $\lambda$ is expressed relative to the
+feature scale (multiplied by $\mathrm{tr}(Z_b^\top Z_b)/d$) so the same value means the same
+shrinkage across encoders and widths, and is chosen from a 12-point log grid ($10^{-8}$ to $10^{5}$)
+on validation MSE, recorded per cell.
+
+Two reasons this matters more than it looks. First, an \emph{uncalibrated} auxiliary head reports
+$\approx 0$ alignment for every task, related or not: $\nabla_\theta \hat y = J^\top w_{main}$ and
+$\nabla_\theta \hat z = J^\top w_{aux}$, so two independent random heads are near-orthogonal
+regardless of how the targets relate. The \texttt{oracle\_label} control reads $|h| = 0.12$ at
+initialization and $1.00$ with both heads at their optimum --- the ceiling only reads as a ceiling
+once both are converged. Second, a fixed tiny ridge is a numerical epsilon rather than a regularizer,
+and it fails exactly where the fit matters most: on a 128-molecule fold with a 512-wide trunk, a
+$10^{-6}$ ridge turned a test MAE of 0.51 into 2.49 and made the \texttt{null\_random} \emph{floor}
+control report a cosine of $+0.90$, both heads having been captured by the same blown-up null-space
+directions. Selecting on validation removes the constant entirely at the cost of twelve small linear
+solves.
+
+Because alignment is strongly monotone in this ridge (the same trunk and task give cosine $+0.12$ at
+$\lambda = 10^{-8}$ and $+0.94$ at $10^{4}$), no absolute cosine magnitude is ever thresholded in
+this work, and no alignment number is compared across runs whose head regularization differs.
+
+\paragraph{Test-time training.}
+The trunk adapts and the \textbf{main head is frozen}. Letting the main head move would fit the
+auxiliary objective by shifting the output directly, which is not test-time training. SGD with
+momentum 0.9 and gradient-norm clipping at 1.0; dropout disabled during adaptation. The
+\emph{instance} arm resets the model to its post-training state between molecules, so each result is
+independent of test-set order; the \emph{batch} arm adapts once on the whole set and then predicts.
+Both are scored on one capped set of at most 256 test molecules per trunk, drawn with a fixed seed
+and \emph{shared} across every (auxiliary task, arm, $K$) on that trunk, so those axes are compared
+on identical molecules rather than on independent subsamples.
+
+$K=0$ is bitwise a no-op: $\Delta\text{MAE} = 0.0$ exactly, pinned by a test. This invariant is
+available because these encoders carry no unpinned random buffers, and it is what prevents
+``the predictions changed, therefore adaptation happened'' from being believed.
+
+\paragraph{The grid.}
+\nCells{} records in total. The grid is not a full product --- the step-size sweep runs on fewer
+seeds and splits than the core, so it is given exactly:
+
+\begin{center}
+\small
+\begin{tabular}{llll r}
+\toprule
+Arm & $K$ & lr & Endpoints $\times$ splits $\times$ encoders $\times$ aux $\times$ seeds & Cells \\
+\midrule
+batch    & $1,3,10$      & $10^{-3}$              & $5 \times 5 \times 2 \times 6 \times 5$ & 4500 \\
+instance & $1,3,10$      & $10^{-3}$              & $5 \times 5 \times 2 \times 6 \times 5$ & 4500 \\
+instance & $30$          & $10^{-3}$              & $5 \times 4 \times 2 \times 6 \times 3$ &  720 \\
+instance & $1,3,10,30$   & $10^{-4}, 10^{-2}$     & $5 \times 4 \times 2 \times 6 \times 3$ & 5760 \\
+\midrule
+\multicolumn{4}{l}{Total} & \nCells{} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The headline configuration is the instance arm at $K=10$, lr $10^{-3}$, shifted splits only:
+$5 \times 4 \times 2 \times 6 \times 5 = 1200$ cells, of which \nDivergentDropped{} are removed by
+the divergence rule below. The six auxiliary tasks are cLogP, atom count, feature denoising, feature
+statistic matching, \texttt{null\_random} and \texttt{oracle\_residual}. Records are append-only
+JSONL keyed on a dedup tuple, so re-running a completed configuration appends zero lines;
+incompatible cells write an explicit \texttt{skip\_reason} rather than being silently absent.
 
 \section{Statistics}
 \label{app:stats}
 
-%% - pooling: cells are observations, trunks are clusters, bootstrap resamples trunks
-%% - within a cell, molecules are clustered by Murcko scaffold
-%% - exclusion bounds: every null quotes the effect size it rules out
-%% - BH across the ladder, and the raw-vs-corrected counts side by side
-%% - the divergence rule: delta > baseline means the solver blew up, not that the task failed;
-%%   it removes \nDivergentDropped{} of 1200 headline cells and is applied uniformly
-\emph{[pending]}
+\paragraph{Molecules are not independent; scaffolds are the unit.}
+Within a cell, a congeneric series contributes roughly one observation rather than
+\texttt{len(series)}, so every interval and test clusters molecules by Bemis--Murcko scaffold. The
+inflation this corrects is large and was measured directly in a predecessor project: 30 of 422 folds
+read ``significant'' per molecule and \textbf{zero} survived clustering. Confidence intervals
+resample whole clusters with replacement (5000 draws, percentile method), reproducing each drawn
+cluster at its true size so large series keep their weight in the mean. Fewer than two clusters
+returns a NaN interval rather than a zero-width one, since a single cluster resampled is itself and
+would read as infinite precision.
+
+\paragraph{Pooling across cells clusters by trunk.}
+The per-cell clustered CI half-width has median 0.014 on a mean cosine (90th percentile 0.046) and
+0.0024 on $\Delta$MAE (90th percentile 0.020), while the effects under study run 0.001--0.05. A
+per-cell ``CI excludes zero'' therefore sits at the noise floor and counting such cells largely
+measures fold size. Every number in the paper is instead pooled across cells with the bootstrap
+resampling \textbf{trunks} --- the tuple (endpoint, split, encoder, seed) --- because cells sharing a
+trunk share its geometry and are not independent replicates.
+
+When pooling runs across endpoints whose absolute MAE differs by roughly $2\times$, each cell is
+normalized by its own baseline \emph{before} pooling. Dividing a pooled absolute mean by a pooled
+baseline instead weights the result toward the highest-error endpoint; on the multi-task arm that
+choice alone moved atom count from $-0.89\%$ to $-1.88\%$ and flipped it to ``significant''.
+
+\paragraph{Nulls quote an exclusion bound.}
+``No alignment'' is unfalsifiable. Every null result here reports
+$\max(|\text{CI}_{lo}|, |\text{CI}_{hi}|)$ on the pooled mean --- the effect size the data rule out
+--- alongside whether the interval excludes zero, because the two answer different questions. Pooling
+the self-supervised objectives into one family on the shifted splits, generic self-supervised
+alignment is excluded above $|\cos| = 0.0023$ on AqSolDB, $0.0033$ on LD50 and $0.0067$ on
+lipophilicity --- in each case nearer zero than the \texttt{null\_random} floor measured in the same
+arm (Appendix~\ref{app:controls}), which is the comparison that matters rather than the distance from
+zero. Prior work in this line reported such nulls without a bound.
+
+\paragraph{Multiplicity.}
+Where per-cell counts are reported at all, Benjamini--Hochberg $q$-values are applied across the
+family and the raw and corrected counts are printed side by side, since the gap between them is the
+diagnosis. On the AqSolDB screening ladder the raw count of cells whose interval excludes zero is
+164 of 405 and the BH-controlled count is 117; \textbf{seven} auxiliary tasks --- every
+self-supervised and fingerprint-reconstruction objective in the ladder --- lose \emph{all} of their
+raw-significant cells (1--4 each) and end at zero.
+
+\paragraph{The divergence rule.}
+A cell with $\Delta\text{MAE} > \text{base MAE}$ --- the adapted model more than twice as wrong as
+the unadapted one --- is a solver failure, not a measurement of the auxiliary task, and is excluded.
+It removes \nDivergentDropped{} of the 1200 headline cells. All four are D-MPNN and three of the four
+are \texttt{oracle\_residual}; the largest is Caco-2 / MW-split / seed 3, where $\Delta$MAE is
+$+4.46$ against a baseline of $0.77$.
+
+This rule is emphatically not neutral, which is why it is stated in advance and applied uniformly
+rather than judged per endpoint. Four cells in 1200 move three of the five oracle numbers
+substantially: Caco-2 from $-7.5\%$ to $+12.4\%$ (from ``adaptation on the true residual makes things
+worse'' to the largest ceiling in the study), clearance from $+2.3\%$ to $+8.5\%$, and LD50 from
+$+4.1\%$ to $+9.4\%$. A single diverged cell dominates a 40-cell mean because divergence is
+unbounded above while the effects are a few percent. We report the rule, its count, the identity of
+every cell it removes, and the numbers both ways.
+
+\paragraph{Tail asymmetry.}
+Means hide the shape that matters for deployment, so the fraction of molecules helped and the two
+tail masses are recorded for every cell. A coin-flip direction with a heavier harm tail is a worse
+outcome than a clean null and is indistinguishable from it in the mean; a predecessor project found
+exactly that (49.5\% of molecules improved, harm tail $1.3\times$ heavier).
 
 \section{The multi-task comparison, per endpoint}
 \label{app:multitask}
 
 Section~\ref{sec:multitask} reports this comparison pooled; the per-endpoint breakdown is here
 because it is a negative result about resolution rather than a finding, and the body has five pages.
+The multi-task arm is trained exactly as in Appendix~\ref{app:detail} except that one auxiliary loss
+is added to the training objective, and its MAE is scored on the same capped molecule set as the
+unadapted baseline, so the two columns describe the same molecules.
 
 \begin{table}[h]
   \centering
@@ -41,7 +220,51 @@ because it is a negative result about resolution rather than a finding, and the 
 \section{Controls}
 \label{app:controls}
 
-%% - null_random (floor), oracle_label (ceiling, must give cos = 1), oracle_residual (headroom)
-%% - what each one caught during development, briefly: the floor caught a head-fit blow-up; the
-%%   ceiling only reads as a ceiling once both heads are at their optimum
-\emph{[pending]}
+Three controls bracket the instrument. They are not baselines to beat --- they are what makes a
+middling number mean anything, and each one caught a real defect during development.
+
+\paragraph{\texttt{null\_random} --- the floor.} A fixed standard-normal target derived from a hash
+of the SMILES, so the same molecule gets the same value in every split, seed and process. It carries
+no information, but it is not \emph{noise} that changes under re-measurement, which would confound
+``no alignment'' with ``unstable measurement''. It must read $\approx 0$; if it does not, the
+measurement is manufacturing signal. It is what caught the head-fit blow-up described in
+Appendix~\ref{app:detail} --- reading $+0.90$ where it had to read zero.
+
+\paragraph{\texttt{oracle\_label} --- the ceiling.} The auxiliary target \emph{is} the main label, so
+$r_{aux} \equiv r_{main}$ and $\nabla\hat z \equiv \nabla\hat y$ up to the head, and the identity
+forces a cosine of $+1$. This is the end-to-end check that batching, gradient extraction and the
+decomposition are wired together correctly. It reads $+1$ only when both heads are at their optimum,
+which is how the main-head refit was found to be necessary rather than cosmetic.
+
+\paragraph{\texttt{oracle\_residual} --- the headroom.} The auxiliary target is the trained model's
+own error $\hat y - y$, so it has by construction exactly the information a TTT step needs. No
+computable auxiliary task can beat it under the same arm and step budget, which is what makes the
+capture ratios in \S\ref{sec:ceiling} readable against an achievable maximum rather than against
+zero. Its targets depend on the fitted model, so they are attached after training by an explicit
+hook; before that the head holds a zero placeholder and a flag records that it has not been
+finalized, so a placeholder can never be mistaken for a measurement.
+
+Both oracles require the test label and are barred from every deployable claim. They appear only as
+the ceiling that the computable tasks are measured against.
+
+\paragraph{When the floor moved, and why.} With the head ridge selected per task on validation, the
+alignment floor does \emph{not} sit at zero: \texttt{null\_random} reads $-0.0254$
+$[-0.0371, -0.0139]$ on LD50 and $-0.0106$ $[-0.0193, -0.0026]$ on AqSolDB. The cause is the ridge
+itself, not the trunk. An uninformative target's best validation fit is maximal shrinkage --- the
+median selected $\lambda$ is $10^{2}$ for \texttt{null\_random} against $5.5 \times 10^{-4}$ for
+cLogP on LD50 --- and as $\lambda \to \infty$ the ridge solution tends to $Z^\top t$ while the main
+head tends to $Z^\top y$, which drives $|h|$ up for \emph{any} target. The null's median $|h|$ is
+$0.47$ against a $0.04$--$0.13$ median across tasks, which amplifies a small residual-sign bias into
+a visible cosine. A degenerate trunk, the other candidate explanation, is ruled out by those same
+well-conditioned medians.
+
+The fix is the $\alpha$-matched arm, in which every head is pinned to $\lambda = 1.0$: the floor
+returns to $-0.0025$ $[-0.0066, +0.0012]$ on LD50, $-0.0028$ on AqSolDB and $+0.0016$ on
+lipophilicity, all consistent with zero, and the null's median $|h|$ falls from $0.47$ to $0.086$.
+This is why no absolute cosine magnitude is thresholded anywhere in this work: the quantity being
+compared would be a nuisance parameter. Comparisons are made against the floor measured in the
+\emph{same} arm.
+
+The outcome-level floor was never affected: on LD50 \texttt{null\_random} changes MAE by $-0.0003$
+$[-0.0015, +0.0005]$ against a $0.67$ baseline. Every number in the body is an outcome rather than an
+alignment.

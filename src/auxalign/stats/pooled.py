@@ -172,12 +172,18 @@ def divergent(record, *, base_key: str = "base_mae", delta_key: str = "delta_mae
     +1.40 MAE at lr 1e-2, K=30).
 
     **Stated as a rule and applied uniformly because it is not neutral.** At the headline
-    configuration it removes exactly **one cell out of 720** — `clearance_microsome` / `umap` /
-    `dmpnn` / seed 1, where ΔMAE is +1.178 against a baseline of 0.445 and only 4% of molecules
-    improve — and dropping it moves that endpoint's oracle from +1.59% of baseline to −8.79%, i.e.
-    from "the ceiling control failed" to "in line with the other four". A filter that changes a
-    headline must be a criterion decided in advance, reported with its count, and shown both ways;
-    it must never be a judgement made per endpoint. `divergence_report` produces the count.
+    configuration (5 seeds) it removes **4 cells out of 1200** — all `dmpnn`, three of them
+    `oracle_residual`, the largest being `caco2_wang`/`mw`/seed 3 with ΔMAE +4.46 against a baseline
+    of 0.77. Those four move three of the five oracle numbers substantially: Caco-2 from −7.5% to
+    +12.4% of baseline, clearance from +2.3% to +8.5%, LD50 from +4.1% to +9.4%. One diverged cell
+    dominates a 40-cell mean because divergence is unbounded above while the effects are a few
+    percent. A filter that changes a headline must be a criterion decided in advance, reported with
+    its count, and shown both ways; it must never be a judgement made per endpoint.
+    `divergence_report` produces the count and names the cells.
+
+    (An earlier version of this docstring said "one cell out of 720" with a different set of
+    downstream numbers. That was measured at 3 seeds and was never updated when the headline moved
+    to 5; the figures above are recomputed from the current records.)
     """
     b, d = record.get(base_key), record.get(delta_key)
     if b is None or d is None or not np.isfinite(b) or not np.isfinite(d):
