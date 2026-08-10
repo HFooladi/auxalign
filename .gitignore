@@ -16,7 +16,11 @@ __pycache__/
 
 # Raw datasets. Copied in by `auxalign fetch-data` from sibling repos
 # (../bitdrift/data, ../focalign/data) — never edited here.
-data/
+# LEADING SLASH IS LOAD-BEARING: unanchored `data/` matches a directory named `data` at ANY depth,
+# which silently excluded the whole `src/auxalign/data/` package — endpoints, splits, featurizers —
+# from every commit. The pushed repo was not runnable and nothing in `git status` said so, because
+# an ignored file is not an untracked file.
+/data/
 
 # Experiment output: append-only JSONL run logs, figures, summaries.
 # Reproducible by re-running the config that produced them.
