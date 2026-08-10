@@ -149,3 +149,52 @@ def test_divergence_criterion_is_symmetric_and_counted():
     rep = divergence_report([ok, edge, blown, missing])
     assert rep["n_total"] == 4 and rep["n_divergent"] == 1
     assert rep["cells"][0]["delta_mae"] == pytest.approx(1.178)
+
+
+def test_figures_build_and_match_the_records():
+    """The figures must be regenerated from the JSONLs, never hand-assembled.
+
+    Guards the one failure mode that a rendered image cannot show: a figure whose numbers have
+    quietly drifted from the data it claims to plot.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from auxalign.figures import fig_ceiling, headline_cells
+
+    recs = []
+    for ep, base, d_clogp, d_oracle in [
+        ("aqsoldb", 1.0, -0.10, -0.50),
+        ("ld50_zhu", 1.0, -0.01, -0.50),
+    ]:
+        for seed in range(3):
+            for split in ("scaffold", "umap"):
+                for aux, d in (("clogp", d_clogp), ("oracle_residual", d_oracle)):
+                    recs.append(
+                        {
+                            "endpoint": ep,
+                            "split": split,
+                            "encoder": "mlp",
+                            "seed": seed,
+                            "aux": aux,
+                            "arm": "instance",
+                            "steps": 10,
+                            "lr": 1e-3,
+                            "base_mae": base,
+                            "delta_mae": d,
+                            "skip_reason": "",
+                        }
+                    )
+    cells, dropped = headline_cells(recs)
+    assert dropped == 0 and len(cells) == len(recs)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out = fig_ceiling(recs, Path(tmp))
+    got = {r["endpoint"]: r for r in out["rows"]}
+    # Sign is flipped to "improvement", and capture is clogp/oracle.
+    assert got["aqsoldb"]["clogp"] == pytest.approx(10.0, abs=0.01)
+    assert got["aqsoldb"]["oracle"] == pytest.approx(50.0, abs=0.01)
+    assert got["aqsoldb"]["capture"] == pytest.approx(20.0, abs=0.01)
+    assert got["ld50_zhu"]["capture"] == pytest.approx(2.0, abs=0.01)
+    # Ordered by cLogP dominance, not by effect size.
+    assert [r["endpoint"] for r in out["rows"]] == ["aqsoldb", "ld50_zhu"]

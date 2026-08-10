@@ -1,0 +1,263 @@
+"""The paper's figures, regenerated from the JSONLs. No number is ever typed by hand.
+
+Two figures carry the argument:
+
+**fig_ceiling** — the headline. Available headroom against realized benefit, across five endpoints
+ordered by how strongly the aux target correlates with the label. The oracle line is flat; the
+`clogp` line collapses. Both are plotted on **one axis** in the same units (% of baseline MAE), so
+the widening gap *is* the finding and no dual scale is needed — the capture percentage is annotated
+rather than given a second y-axis.
+
+**fig_overadapt** — the safety result. ΔMAE against step count, one panel per aux task, three lines
+per panel for the learning rate. The learning rate is a *magnitude*, so it takes a sequential ramp
+(one hue, light→dark) rather than categorical hues; task identity is carried by the panel title, not
+by color. That is also what keeps every panel inside the three-slot all-pairs limit.
+
+Conventions inherited from the ported `viz` module: the Okabe-Ito palette, `NEUTRAL` for reference
+lines (a zero-chroma gray reads as "not a series"), figures drawn at their printed width so LaTeX can
+include them at natural size, and Type-42 fonts because NeurIPS rejects Type 3.
+"""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from .stats.pooled import divergent, exclusion_bound
+from .viz import (
+    CATEGORICAL_COLORS,
+    NEUTRAL,
+    apply_publication_style,
+    figure_size,
+    save_publication_figure,
+    style_context,
+)
+
+SHIFTED = ("scaffold", "umap", "mw", "logp")
+
+# |corr(clogp, y)| on the train fold, the axis the whole argument is ordered by. Measured, not
+# assumed — `scripts` recompute these from the endpoints; they are pinned here so a figure cannot
+# silently reorder itself if a loader changes.
+CLOGP_DOMINANCE = {
+    "aqsoldb": 0.609,
+    "lipophilicity": 0.416,
+    "caco2_wang": 0.354,
+    "ld50_zhu": 0.221,
+    "clearance_microsome": 0.090,
+}
+
+PRETTY = {
+    "aqsoldb": "AqSolDB\n(logS)",
+    "lipophilicity": "Lipophilicity\n(logD)",
+    "caco2_wang": "Caco-2\n(log Papp)",
+    "ld50_zhu": "LD50\n(toxicity)",
+    "clearance_microsome": "Microsomal\nclearance",
+}
+
+
+def load(path: str | Path) -> list[dict]:
+    return [json.loads(line) for line in open(path) if line.strip()]
+
+
+def headline_cells(records, *, arm="instance", steps=10, lr=1e-3, drop_divergent=True):
+    """The headline configuration, with the divergence rule applied and counted."""
+    out = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("arm") == arm
+        and r.get("steps") == steps
+        and r.get("lr") == lr
+        and r.get("split") in SHIFTED
+    ]
+    n_before = len(out)
+    if drop_divergent:
+        out = [r for r in out if not divergent(r)]
+    return out, n_before - len(out)
+
+
+def fig_ceiling(records, outdir: Path, *, context: str = "workshop"):
+    """Flat ceiling, collapsing capture — the paper's central claim in one panel."""
+    cells, n_dropped = headline_cells(records)
+
+    rows = []
+    for ep, dom in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
+        clogp = [r for r in cells if r["endpoint"] == ep and r["aux"] == "clogp"]
+        oracle = [r for r in cells if r["endpoint"] == ep and r["aux"] == "oracle_residual"]
+        if not clogp or not oracle:
+            continue
+        base = float(np.mean([r["base_mae"] for r in clogp]))
+        ec = exclusion_bound(clogp, value_key="delta_mae", n_boot=2000)
+        eo = exclusion_bound(oracle, value_key="delta_mae", n_boot=2000)
+        rows.append(
+            {
+                "endpoint": ep,
+                "dom": dom,
+                # Sign flipped to "improvement", so up is better and the reader does not have to
+                # hold a negative-is-good convention in their head for the whole figure.
+                "clogp": -100 * ec["mean"] / base,
+                "clogp_lo": -100 * ec["ci_hi"] / base,
+                "clogp_hi": -100 * ec["ci_lo"] / base,
+                "oracle": -100 * eo["mean"] / base,
+                "oracle_lo": -100 * eo["ci_hi"] / base,
+                "oracle_hi": -100 * eo["ci_lo"] / base,
+                "capture": 100 * ec["mean"] / eo["mean"] if eo["mean"] < 0 else float("nan"),
+            }
+        )
+
+    with style_context(context):
+        import matplotlib.pyplot as plt
+
+        fig, ax = plt.subplots(figsize=figure_size(context, width="text", aspect=0.46))
+        x = np.arange(len(rows))
+        oracle_c, clogp_c = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+
+        for key, color, label, marker in (
+            ("oracle", oracle_c, "Oracle (adapts on the true residual)", "o"),
+            ("clogp", clogp_c, "cLogP (computable at test time)", "s"),
+        ):
+            y = [r[key] for r in rows]
+            lo = [r[key] - r[f"{key}_lo"] for r in rows]
+            hi = [r[f"{key}_hi"] - r[key] for r in rows]
+            ax.errorbar(
+                x,
+                y,
+                yerr=[lo, hi],
+                color=color,
+                marker=marker,
+                markersize=5,
+                linewidth=2,
+                capsize=2.5,
+                elinewidth=1.0,
+                label=label,
+                zorder=3,
+            )
+
+        # The gap between the lines is the finding, so shade it rather than leaving the reader to
+        # measure it.
+        ax.fill_between(
+            x,
+            [r["clogp"] for r in rows],
+            [r["oracle"] for r in rows],
+            color=NEUTRAL,
+            alpha=0.10,
+            zorder=1,
+            linewidth=0,
+        )
+        for i, (xi, r) in enumerate(zip(x, rows, strict=True)):
+            if np.isfinite(r["capture"]):
+                # The bare percentage is ambiguous on its own, so the first one carries the noun
+                # and the rest inherit it.
+                label = f"{r['capture']:.0f}% of ceiling" if i == 0 else f"{r['capture']:.0f}%"
+                ax.annotate(
+                    label,
+                    (xi, r["clogp"] + 0.34 * (r["oracle"] - r["clogp"])),
+                    ha="center",
+                    va="center",
+                    fontsize=7,
+                    color=NEUTRAL,
+                    bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85),
+                    zorder=4,
+                )
+
+        ax.axhline(0.0, color=NEUTRAL, linewidth=0.8, linestyle=":", zorder=0)
+        ax.set_xticks(x)
+        ax.set_xticklabels(
+            [f"{PRETTY[r['endpoint']]}\n|r| = {r['dom']:.2f}" for r in rows], fontsize=7
+        )
+        ax.set_ylabel("MAE reduction (% of baseline)")
+        ax.set_xlabel("Endpoint, ordered by |corr(cLogP, label)| on the training fold")
+        # Upper left: the only region with no marks in it. `center left` put the box on top of the
+        # oracle line and hid the first capture label, which is the one that defines what the
+        # labels mean.
+        ax.legend(loc="upper left", frameon=True)
+        ax.margins(x=0.06)
+        fig.tight_layout()
+        paths = save_publication_figure(fig, outdir / "fig_ceiling")
+        plt.close(fig)
+
+    return {"rows": rows, "n_divergent_dropped": n_dropped, "paths": [str(p) for p in paths]}
+
+
+def fig_overadapt(records, outdir: Path, *, context: str = "workshop"):
+    """The safety result: cLogP has a helpful regime; the nulls have none and eventually destroy."""
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    tasks = ["clogp", "denoise_feat", "feat_stat_match", "null_random"]
+    titles = {
+        "clogp": "cLogP",
+        "denoise_feat": "Denoising (SSL)",
+        "feat_stat_match": "Feature-stat matching",
+        "null_random": "Random target (floor)",
+    }
+    lrs = [1e-4, 1e-3, 1e-2]
+    # lr is a MAGNITUDE, so it gets a sequential ramp, not categorical hues.
+    ramp = plt.get_cmap("Blues")([0.42, 0.62, 0.88])
+
+    ok = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("arm") == "instance"
+        and r.get("split") in SHIFTED
+        and not divergent(r)
+    ]
+
+    with style_context(context):
+        fig, axes = plt.subplots(
+            1, len(tasks), figsize=figure_size(context, width="text", aspect=0.30), sharey=True
+        )
+        for ax, task in zip(axes, tasks, strict=True):
+            for color, lr in zip(ramp, lrs, strict=True):
+                pts = defaultdict(list)
+                for r in ok:
+                    if r["aux"] == task and r["lr"] == lr and r.get("base_mae"):
+                        pts[r["steps"]].append(100 * r["delta_mae"] / r["base_mae"])
+                ks = sorted(pts)
+                if not ks:
+                    continue
+                ax.plot(
+                    ks,
+                    [np.mean(pts[k]) for k in ks],
+                    color=color,
+                    marker="o",
+                    markersize=3.5,
+                    linewidth=1.8,
+                    label=f"{lr:g}",
+                    zorder=3,
+                )
+            ax.axhline(0.0, color=NEUTRAL, linewidth=0.8, linestyle=":", zorder=0)
+            ax.set_xscale("log")
+            ax.set_xticks([1, 3, 10, 30])
+            ax.set_xticklabels(["1", "3", "10", "30"])
+            ax.set_title(titles[task], fontsize=8)
+            ax.set_xlabel("TTT steps $K$")
+        axes[0].set_ylabel("ΔMAE (% of baseline)\nnegative = TTT helped")
+        # Symlog: the destructive tail spans two orders of magnitude and a linear axis would flatten
+        # every helpful regime into the zero line.
+        axes[0].set_yscale("symlog", linthresh=1.0)
+        handles = [Line2D([], [], color=c, marker="o", markersize=3.5, lw=1.8) for c in ramp]
+        # First panel, not last: in the `null_random` panel the lr 1e-2 line climbs straight
+        # through where the box was. cLogP's panel is the one with empty space at the top.
+        axes[0].legend(
+            handles, [f"lr {lr:g}" for lr in lrs], loc="upper left", frameon=True, fontsize=6.5
+        )
+        fig.tight_layout()
+        paths = save_publication_figure(fig, outdir / "fig_overadapt")
+        plt.close(fig)
+    return {"paths": [str(p) for p in paths]}
+
+
+def build_all(ttt_path="results/phase3_ttt.jsonl", outdir="paper/figures/generated") -> dict:
+    apply_publication_style(context="workshop")
+    out = Path(outdir)
+    records = load(ttt_path)
+    return {
+        "n_records": len(records),
+        "ceiling": fig_ceiling(records, out),
+        "overadapt": fig_overadapt(records, out),
+    }
