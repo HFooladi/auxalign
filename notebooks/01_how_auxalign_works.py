@@ -124,15 +124,28 @@ for s, ep in eps.items():
 # distribution rather than the mean:
 
 # %%
-fig, ax = plt.subplots(figsize=figure_size("notebook", width=0.72, aspect=0.5))
-for color, s in zip(CATEGORICAL_COLORS, SPLITS):
-    sim = eps[s].sim_to_train[eps[s].test]
-    ax.hist(sim, bins=28, histtype="step", linewidth=2, color=color,
-            label=f"{s}  (mean {sim.mean():.2f})", density=True)
-ax.set_xlabel("Tanimoto similarity of a test molecule to its 5 nearest training molecules")
-ax.set_ylabel("density")
-ax.set_title("What 'distribution shift' means here", loc="left")
-ax.legend(frameon=True)
+fig, axes = plt.subplots(1, 2, figsize=figure_size("notebook", width=1.0, aspect=0.40))
+for color, sp in zip(CATEGORICAL_COLORS, SPLITS):
+    sim = np.sort(eps[sp].sim_to_train[eps[sp].test])
+    axes[0].hist(sim, bins=28, histtype="step", linewidth=2, color=color,
+                 label=f"{sp}  (mean {sim.mean():.2f})", density=True)
+    # Empirical CDF of the same random variable: F(x) = P(similarity <= x).
+    axes[1].step(sim, np.arange(1, sim.size + 1) / sim.size, where="post",
+                 color=color, linewidth=2, label=sp)
+
+axes[0].set_ylabel("density")
+axes[0].set_title("Density", loc="left")
+axes[0].legend(frameon=True, fontsize=7.5)
+
+axes[1].axhline(0.5, color=NEUTRAL, lw=0.8, ls=":")
+axes[1].set_ylabel(r"$P(\mathrm{similarity} \leq x)$")
+axes[1].set_title("Empirical CDF", loc="left")
+axes[1].set_ylim(0, 1.02)
+axes[1].legend(frameon=True, fontsize=7.5, loc="lower right")
+fig.suptitle("What 'distribution shift' means here", x=0.005, ha="left", fontsize=11)
+# One shared x label: the full phrase under each panel collides in the middle.
+fig.supxlabel("Tanimoto similarity of a test molecule to its 5 nearest training molecules",
+              fontsize=9)
 fig.tight_layout()
 
 # %% [markdown]
@@ -140,6 +153,32 @@ fig.tight_layout()
 # `mw` are shifted left — genuinely different chemistry. Every headline number in the project is
 # computed on the **shifted** splits, with `random` kept as the control where the theory predicts
 # nothing should happen.
+#
+# The CDF is the easier of the two to read, and it corrects something the means quietly imply.
+# Reading a height off it gives the fraction of test molecules with no close analogue in training —
+# $P(\text{sim} \leq 0.35)$ is 0.21 for `random` and 0.99 for `umap` — which is the population TTT is
+# supposed to help.
+#
+# But the four splits are **not** simply ordered. Checking every pair for stochastic dominance
+# (does $F_A(x) \geq F_B(x)$ hold at *every* $x$?) on this endpoint:
+#
+# ```
+# umap ≥ scaffold : always        scaffold vs mw     : CROSSES
+# umap ≥ random   : always        scaffold vs random : CROSSES
+# mw   ≥ random   : always        umap vs mw         : CROSSES
+# ```
+#
+# So `umap` really is uniformly the most shifted and `random` the least, but `scaffold` and `mw`
+# **cross** — neither is uniformly more shifted than the other, even though their means differ
+# (0.32 vs 0.30). They shift chemical space in different *ways*, not by different *amounts*: `mw`
+# has a far-OOD tail that `scaffold` lacks (1.8% of its test molecules sit below 0.05 similarity,
+# where `scaffold` has none), while `scaffold` has no near-duplicates at the top end.
+#
+# This is worth internalising before reading any result: a single summary statistic like
+# `test_mean_sim` orders the splits, but the underlying distributions are not ordered, so "more
+# shifted" is not a total order. The project later finds exactly this biting — the split that is
+# most shifted *by similarity* is not the one where adaptation helps most, because what matters is
+# whether the shift runs along an axis the auxiliary target can see.
 
 # %% [markdown]
 # ## 3. The model: one trunk, two kinds of head
