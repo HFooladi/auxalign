@@ -130,6 +130,59 @@ affected. The problem is confined to the alignment measurement on this endpoint,
 (the trunk's conditioning on `ld50_zhu`, per `CLAUDE.md` §6's near-rank-1 warning) is the obvious
 follow-up.
 
+## 7. The `ld50_zhu` alignment floor — resolved, not excluded
+
+§6 flagged that `null_random` reads −0.0254 alignment on `ld50_zhu` instead of ~0, and said the
+endpoint's alignment ladder could not be used until that was diagnosed. It now is, and the endpoint
+is usable.
+
+**Not a near-rank-1 trunk.** `CLAUDE.md` §6's warning is that a degenerate Jacobian forces |h| → 1
+for every task. Median |h| across tasks is 0.039–0.133 on all three endpoints, so the trunks are
+well conditioned and that is not the cause.
+
+**It is the head ridge — the nuisance Phase 0 §5 identified.** An uninformative target's best
+validation fit is maximal shrinkage, and Phase 0 §5 established that |h| → 1 as α → ∞ because the
+ridge solution tends to `Zᵀt` and the main head to `Zᵀy`. The selected ridges are four to six orders
+of magnitude apart:
+
+| endpoint | `null_random` median α | `clogp` median α |
+|---|---|---|
+| AqSolDB | 5.5e+01 | 1.0e−02 |
+| lipophilicity | 1.0e+01 | 1.0e−04 |
+| `ld50_zhu` | 1.0e+02 | 5.5e−04 |
+
+So `null_random` acquires an inflated |h| (0.30–0.47 against a 0.04–0.13 median) which amplifies any
+small residual-sign bias into a visible cosine. The α-matched arm — already in the sweep, every head
+pinned to α = 1.0 — confirms it:
+
+| endpoint | \|h\| val → fixed | cos val → fixed |
+|---|---|---|
+| AqSolDB | 0.297 → 0.138 | −0.0106 → −0.0028 |
+| lipophilicity | 0.376 → 0.097 | +0.0020 → +0.0016 |
+| **`ld50_zhu`** | **0.474 → 0.086** | **−0.0254 → −0.0025** |
+
+**Resolution: report `ld50_zhu`'s ladder from the α-matched arm**, where the floor sits at −0.0025.
+No exclusion is needed and none is made. This is `CLAUDE.md`'s own reading rule applied — never
+threshold an absolute cosine, compare against the floor measured in the same run — and the α-matched
+arm exists precisely so the floor can be put back where it belongs.
+
+### 7.1 The α-matched ladder, and what it says about the design rule
+
+| task | cos | corr(t, y) |
+|---|---|---|
+| `atom_count` | **+0.0898** | — |
+| **`mw`** | **+0.0870** | **+0.351** |
+| `delaney4` | +0.0731 | — |
+| `clogp` | +0.0601 | +0.248 |
+| `hba` | +0.0373 | +0.266 |
+| `tpsa` | +0.0048 | +0.113 |
+| `null_random` | −0.0025 | — |
+
+The two size descriptors top the ladder and `clogp` is fourth, on the endpoint where `mw` is the
+most label-correlated descriptor. And `atom_count` — the top of this alignment ladder — is exactly
+the task that won at the **outcome** level on `ld50_zhu` (−0.0033 against `clogp`'s −0.0006, §2).
+Alignment picked the outcome winner on the one endpoint where that prediction was non-trivial.
+
 ## Reproduce
 
 ```bash
