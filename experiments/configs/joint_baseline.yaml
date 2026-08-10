@@ -1,0 +1,32 @@
+# The multi-task control — the objection every TTT result faces.
+#
+# If descending a cLogP loss at test time lowers error, why not put that loss in the TRAINING
+# objective and pay nothing at inference? The project could not answer this: every one of the 10,512
+# records was regime=probe.
+#
+# Its own file, and the reason is worth recording. Adding `joint_mae` as a column on the Phase-3
+# record produced ZERO rows — the cells it would have filled already existed under the same dedup
+# key, so the checkpoint correctly skipped them. Forcing it would have meant invalidating and
+# recomputing 6696 TTT cells, including CUDA-nondeterministic graph-encoder ones, silently shifting
+# numbers already reported. This is a training-time measurement, not a TTT cell.
+#
+# `probe_mae` here must equal `base_mae` in results/phase3_ttt.jsonl cell for cell (MLP exactly;
+# graph encoders are nondeterministic and reported separately) — that is what makes
+# no-adaptation / multi-task / TTT a paired three-way comparison rather than three unrelated
+# numbers. Run with --check-against to enforce it.
+#
+# Two trainings per cell (probe + joint) x 5 endpoints x 4 shifted splits x 2 encoders x 2 aux x
+# 3 seeds = 480 trainings. Scoped to the two deployable survivors; not run for the whole ladder.
+
+name: joint_baseline
+endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome]
+splits: [scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+aux_tasks: [clogp, atom_count]
+seeds: [0, 1, 2]
+aux_weights: [1.0]
+instance_cap: 256
+hidden: {mlp: 512, dmpnn: 300}
+epochs: 60
+patience: 12
+device: cuda

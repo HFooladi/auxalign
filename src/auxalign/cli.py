@@ -210,6 +210,38 @@ def _cmd_gate2(args) -> int:
     return 0 if result["passed"] else 1
 
 
+def _cmd_joint(args) -> int:
+    from .joint import consistency_report, run_joint, spec_from_yaml
+
+    spec = spec_from_yaml(args.config)
+    for name in ("device", "results_dir"):
+        if getattr(args, name) is not None:
+            setattr(spec, name, getattr(args, name))
+    for name in ("seeds", "splits", "encoders", "aux_tasks", "endpoints"):
+        if getattr(args, name):
+            setattr(spec, name, getattr(args, name))
+    if args.smoke:
+        spec.smoke = True
+    records = run_joint(spec)
+
+    if args.check_against:
+        from .harness import load_records
+
+        rep = consistency_report(records, load_records(args.check_against))
+        print(
+            f"\nprobe_mae vs base_mae: {rep['matched']} matched, "
+            f"{len(rep['mismatched_mlp'])} MLP mismatches, "
+            f"{rep['mismatched_graph']} graph mismatches (CUDA-nondeterministic, expected), "
+            f"{rep['unmatched']} without a counterpart"
+        )
+        for k, a, b in rep["mismatched_mlp"][:5]:
+            print(f"  MISMATCH {k}: base_mae={a:.6f} probe_mae={b:.6f}")
+        if rep["mismatched_mlp"]:
+            print("  MLP cells must agree exactly; the two files describe different molecule sets.")
+            return 1
+    return 0
+
+
 def _cmd_pooled(args) -> int:
     from .harness import load_records
     from .stats.pooled import by_group, format_pooled, resolution
@@ -372,6 +404,24 @@ def main(argv=None) -> int:
     s.add_argument("--encoders", nargs="+", default=None)
     s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
     s.set_defaults(fn=_cmd_phase3)
+
+    s = sub.add_parser("joint", help="multi-task training baseline (its own record shape)")
+    s.add_argument("config")
+    s.add_argument("--smoke", action="store_true")
+    s.add_argument("--device", default=None)
+    s.add_argument("--results-dir", dest="results_dir", default=None)
+    s.add_argument("--seeds", type=int, nargs="+", default=None)
+    s.add_argument("--splits", nargs="+", default=None)
+    s.add_argument("--endpoints", nargs="+", default=None)
+    s.add_argument("--encoders", nargs="+", default=None)
+    s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
+    s.add_argument(
+        "--check-against",
+        dest="check_against",
+        default=None,
+        help="Phase-3 jsonl; verifies probe_mae == base_mae so the two files are comparable",
+    )
+    s.set_defaults(fn=_cmd_joint)
 
     s = sub.add_parser(
         "pooled", help="pooled effect sizes, exclusion bounds and BH-controlled counts"

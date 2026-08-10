@@ -60,8 +60,6 @@ TTT_MEASURE_FIELDS = [
     "base_mae",
     "ttt_mae",
     "delta_mae",
-    "joint_mae",
-    "joint_delta_mae",
     "frac_helped",
     "benefit_tail",
     "harm_tail",
@@ -140,11 +138,6 @@ class Phase3Spec:
     # value writes its own rows and the existing 2160 cells at 1e-3 stay valid and comparable.
     ttt_lrs: list[float] | None = None
     ttt_optimizer: str = "sgd"
-    # Aux tasks to also train a MULTI-TASK baseline for. Empty = skip it. Each entry costs one extra
-    # full training run per (endpoint, split, encoder, seed), so it is opt-in and scoped by config
-    # rather than run for the whole ladder.
-    joint_aux: list[str] = field(default_factory=list)
-    joint_aux_weight: float = 1.0
 
     # Instance TTT adapts one molecule at a time, so it costs n_molecules x K forward/backward
     # passes per cell. Capped, with the cap recorded — a silently truncated evaluation reads as a
@@ -259,44 +252,6 @@ def _measure_ttt(
     }
 
 
-def _joint_baseline_mae(spec, ep, encoder, hidden, seed, aux_name, rows, log) -> float:
-    """Test MAE of a trunk trained on ``L_main + w*L_aux`` for **one** aux task, scored on `rows`.
-
-    The control every TTT paper is asked for and this one could not previously answer: if predicting
-    cLogP helps, is test-time adaptation doing anything that multi-task training does not already do?
-
-    A separate model, because `joint` means the aux loss shapes the trunk — the shared trunk the rest
-    of `_run_trunk` reuses is main-task-only by construction and must stay that way. One task per
-    model, because `train_model` under `joint` adds **every** task in the list to the trunk
-    objective; passing the whole ladder would train against six aux losses at once and measure
-    something nobody asked about.
-
-    Scored in raw units on the same capped `rows` as `base_mae`, via the same `inverse_y` path, so
-    the three numbers (no adaptation / multi-task / TTT) are paired on identical molecules.
-    """
-    from .train import predict
-
-    task = registry.get(aux_name).fit(ep, encoder)
-    model = build_model(encoder, [task], in_dim=ep.n_features, hidden=hidden, seed=seed)
-    cfg = TrainConfig(
-        device=spec.device,
-        seed=seed,
-        aux_head_regime="joint",
-        aux_weight=spec.joint_aux_weight,
-        epochs=spec.epochs,
-        patience=spec.patience,
-    )
-    t0 = time.time()
-    train_model(ep, model, [task], encoder=encoder, cfg=cfg)
-    pred = ep.inverse_y(predict(model, ep, "test", encoder, spec.device))
-    true = ep.inverse_y(ep.y[ep.test])
-    pos = {int(r): i for i, r in enumerate(np.asarray(ep.test, dtype=int))}
-    sel = [pos[int(r)] for r in rows]
-    mae = float(np.abs(pred[sel] - true[sel]).mean())
-    log(f"    joint[{aux_name}] test MAE {mae:.4f} on {len(sel)} rows ({time.time() - t0:.0f}s)")
-    return mae
-
-
 def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
     if spec.smoke:
         spec.endpoints, spec.splits, spec.seeds = ["synthetic"], ["mw"], [0]
@@ -398,15 +353,6 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
     if len(rows) > spec.instance_cap:
         rows = np.sort(np.random.default_rng(12345).choice(rows, spec.instance_cap, replace=False))
 
-    # The multi-task control: does adapting at test time beat simply training on the aux task?
-    # Scored on the SAME molecules as `base_mae` and `ttt_mae`, because an unpaired comparison
-    # against a different subsample would be measuring the subsample.
-    joint_mae = {
-        aux: _joint_baseline_mae(spec, ep, encoder, hidden, seed, aux, rows, log)
-        for aux in spec.joint_aux
-        if aux in runnable
-    }
-
     for task in tasks:
         # The proxy, measured once per aux task on exactly the molecules TTT will adapt — not on the
         # full test fold. Probing all 998 when only 256 are adapted is 4x the work for rows that are
@@ -444,9 +390,6 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
                     )
                 )
                 continue
-            if task.name in joint_mae:
-                m["joint_mae"] = joint_mae[task.name]
-                m["joint_delta_mae"] = joint_mae[task.name] - m["base_mae"]
             m["secs"] = time.time() - t1
             ckpt.append(ttt_record(dims(task.name, arm, k, lr), m))
             log(
