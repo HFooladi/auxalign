@@ -191,3 +191,24 @@ CUDA_VISIBLE_DEVICES=0 uv run auxalign phase2 experiments/configs/phase2_ld50_la
 CUDA_VISIBLE_DEVICES=0 uv run auxalign phase3 experiments/configs/phase3_lrk_sweep.yaml
 uv run auxalign pooled results/phase3_ttt.jsonl --by aux --metric delta_mae --shifted
 ```
+
+
+---
+
+## 8. Correction: what five seeds did to the trend
+
+An earlier reading of the merged sweep (commit `535e83d`) claimed that going from three seeds to
+five **broke** the monotone capture trend. That is backwards, and the record is corrected here.
+
+| seeds | capture across `|corr|` 0.61 → 0.09 | monotone non-increasing? |
+|---|---|---|
+| 3 | 16.0 / 3.4 / 3.0 / 0.9 / **1.8** | **no** — it rises at the last step |
+| 5 | 13.6 / 5.9 / 1.7 / 1.6 / **−3.0** | **yes** |
+
+More seeds **strengthened** the ordering. The three-seed table was the non-monotone one.
+
+What does remain true, and is the reason not to lean on the ordering: **two of the five intervals
+span zero** (Caco-2 at [−1.19, +1.24], clearance at [−1.01, +0.24]). So the defensible claim is the
+two extremes plus a floor — capture is ~14% where cLogP dominates and indistinguishable from zero
+once |corr| ≤ 0.35 — not a five-point law. A tidy monotone sequence whose middle points are
+individually unresolvable is exactly the kind of thing that reads as stronger evidence than it is.
