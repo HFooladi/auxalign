@@ -1,0 +1,14 @@
+%% Packages for the workshop submission.
+%% Deliberately NOT shared with paper/preamble/packages.tex: sn-jnl preloads a
+%% different set, and the two classes disagree about several of them.
+
+\usepackage{booktabs}     % generated tables use \toprule/\midrule/\bottomrule
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}         % figure1_ttt_overview body is \input, not included
+\usepackage{xcolor}
+
+%% Kept deliberately small and close to paper/preamble/packages.tex. Every
+%% extra package is a way for a co-author's TeX install to fail to build this
+%% three days before the deadline -- neurips_2026.sty already needs environ +
+%% trimspaces beyond a basic scheme.

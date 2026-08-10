@@ -26,3 +26,12 @@ __pycache__/
 # Reproducible by re-running the config that produced them.
 results/
 outputs/
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.log
+paper/*.out
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
+paper/submission/

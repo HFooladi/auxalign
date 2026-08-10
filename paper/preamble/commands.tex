@@ -1,0 +1,24 @@
+%% Class-specific plumbing for the NeurIPS tree.
+%%
+%% Intentionally NOT shared with paper/preamble/commands.tex: that file uses
+%% sn-jnl's custom theorem styles (thmstyleone/two/three), which do not exist
+%% outside that class. Project *notation* lives in preamble/macros.tex, which
+%% is class-agnostic -- see there for the split.
+
+\usepackage{array}   % for the P{} column type below
+\usepackage{amsthm}
+
+%% Ragged-right fixed-width column, for generated booktabs tables with prose
+%% cells. Same name and behaviour as the journal tree's definition.
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\theoremstyle{plain}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{example}{Example}
+
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}
