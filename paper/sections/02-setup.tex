@@ -1,5 +1,39 @@
-%% 02-setup -- skeleton. Prose pending; every statistic must come from numbers.tex.
 \section{Setup}
-\label{sec:02-setup}
+\label{sec:setup}
 
+\paragraph{Task and model.}
+%% One short paragraph: shared trunk + two linear heads; MLP on Morgan and a D-MPNN; the aux head
+%% is ridge-fitted on the frozen trunk after main-task training. Say WHY linear: it is what makes
+%% the decomposition below exact, not a convenience.
+\emph{[pending]}
+
+\paragraph{The quantity being measured.}
+For an MSE main loss the alignment between the two gradients factorises exactly,
+\begin{equation}
+  \cos(\gradmain, \gradaux) \;\equiv\; \operatorname{sign}(\rmain)\cdot\operatorname{sign}(\raux)\cdot \hgeom,
+  \qquad \hgeom := \cos(\nabla_\theta \hat y,\, \nabla_\theta \hat z),
+  \label{eq:decomp}
+\end{equation}
+%% Two sentences: h and sign(r_aux) are computable at test time, sign(r_main) is not; this is where
+%% the obstruction lives and it is why the gate in Sec 3.4 cannot work.
+\emph{[pending]}
+
+\paragraph{Endpoints and shift.}
+%% One paragraph + the endpoint list. Five regression endpoints spanning |corr(cLogP, y)| from 0.61
+%% to 0.09; four shift types (scaffold, UMAP-cluster, molecular-weight, logP) plus a random control.
+%% Note explicitly that the two datasets the field usually benchmarks on are the two where cLogP is
+%% MOST dominant -- that is the confound this paper is built to break.
+\emph{[pending]}
+
+\paragraph{The oracle, and what it licenses.}
+%% Define oracle_residual: aux target is the model's own error, so it needs the test label and can
+%% never be deployed. It bounds what any auxiliary task could recover under the same arm, step
+%% budget and learning rate -- an EMPIRICAL ceiling, not a theoretical maximum. Say that plainly.
+\emph{[pending]}
+
+\paragraph{Statistics.}
+%% Short. Pooled across cells clustering by trunk; molecules clustered by Murcko scaffold within a
+%% cell; every null quotes the effect size it excludes rather than a count of significant cells; a
+%% pre-stated divergence rule drops \nDivergentDropped{} of 1200 headline cells. Point at the
+%% appendix for the rest.
 \emph{[pending]}

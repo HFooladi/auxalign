@@ -1,5 +1,34 @@
-%% 01-introduction -- skeleton. Prose pending; every statistic must come from numbers.tex.
 \section{Introduction}
-\label{sec:01-introduction}
+\label{sec:intro}
 
-\emph{[pending]}
+%% ~3 short paragraphs. Do not write them yet; the beats are:
+%%
+%% P1  The premise. TTT adapts on an unlabeled test input by descending an auxiliary loss; under
+%%     chemical-space shift this looks ideal, because a shifted test set is exactly the regime
+%%     TTT was designed for. Cite \citep{sun2020ttt, wang2021tent}.
+%%
+%% P2  The gap. Reported TTT results fix one endpoint, one auxiliary task and one step size, and
+%%     report a mean improvement. None of the three quantities that would let a reader predict
+%%     whether it works on THEIR endpoint is measured: how much benefit was available at all, how
+%%     that changes across endpoints, and what property of the auxiliary task governs it.
+%%
+%% P3  What we do, and the one-sentence answer. State the flat ceiling / collapsing capture result
+%%     with \capAqsoldb{} and \capClearance{}, and say plainly that the limit is a property of the
+%%     auxiliary target rather than of the method.
+
+\emph{[intro pending]}
+
+\paragraph{Contributions.}
+%% Keep to four, each one sentence, each pointing at its figure or table.
+\begin{itemize}
+  \setlength{\itemsep}{0pt}
+  \item An \emph{oracle-referenced} measurement of TTT: benefit is reported as a fraction of what
+        adapting on the true residual achieves, so a small number is interpretable
+        (\S\ref{sec:setup}, Table~\ref{tab:headline}).
+  \item Across \nEndpoints{} endpoints the available headroom is flat while the realized benefit
+        collapses with auxiliary--label correlation (\S\ref{sec:ceiling}, Figure~\ref{fig:ceiling}).
+  \item Auxiliary objectives that look harmless at one step size are shown to be \emph{never}
+        helpful and eventually destructive (\S\ref{sec:overadapt}, Figure~\ref{fig:overadapt}).
+  \item A stated limitation rather than a claim: at practical seed counts TTT cannot be
+        distinguished from multi-task training (\S\ref{sec:multitask}, Table~\ref{tab:multitask}).
+\end{itemize}

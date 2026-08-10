@@ -1,5 +1,110 @@
-%% 03-results -- skeleton. Prose pending; every statistic must come from numbers.tex.
 \section{Results}
-\label{sec:03-results}
+\label{sec:results}
 
+\subsection{The ceiling is flat; the capture is not}
+\label{sec:ceiling}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics{figures/generated/fig_ceiling.pdf}
+  \caption{\textbf{The available benefit does not change across endpoints; the realized benefit
+  collapses.} Each point is an endpoint, ordered by $|r| = |\mathrm{corr}(\text{cLogP}, y)|$ on the
+  training fold. \emph{Oracle} adapts on the true residual and therefore bounds what any auxiliary
+  task could recover under the same arm, step budget and learning rate; \emph{cLogP} is the same
+  procedure on a target computable for an unlabeled molecule. Both are MAE reduction as a percentage
+  of the unadapted baseline, on the same molecules, with 95\% intervals bootstrapped over trunks.
+  The shaded gap is annotated with the fraction of the ceiling captured. The oracle line is flat at
+  \oraclePctClearance{}--\oraclePctCaco{}; capture falls from \capAqsoldb{} to \capClearance{}. The
+  two rightmost endpoints are small ($n<1200$), which is why their intervals are visibly wider.}
+  \label{fig:ceiling}
+\end{figure}
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{Oracle-referenced TTT across \nEndpoints{} endpoints}, instance arm, $K=10$,
+  shifted splits only, five seeds. $\Delta$ is MAE reduction as a percentage of the unadapted
+  baseline (larger is better); intervals are 95\% bootstrap over trunks. \emph{Capture} is
+  cLogP$/$oracle. Two endpoints have intervals spanning zero, and are reported rather than dropped.}
+  \label{tab:headline}
+  \small
+  \input{tables/generated/tab_headline}
+\end{table}
+
+%% ~2 paragraphs.
+%% P1  Read the table: the oracle row barely moves across a sevenfold range in |r|, so "harder
+%%     endpoints have less to gain" is false -- they have the SAME to gain. What moves is capture.
+%% P2  The honest shape. It is a collapse with a floor, not a monotone line: the top point is
+%%     \capAqsoldb{} and everything with |r| <= 0.35 is at or below ~2\% with two of five intervals
+%%     spanning zero. Say that the three-seed version of this table was monotone and that five seeds
+%%     removed the monotonicity -- it is the kind of detail a reader can check and should be told.
+\emph{[pending]}
+
+\subsection{The rule picks a different task when the endpoint demands one}
+\label{sec:rule}
+
+%% ~1 paragraph + the small inline numbers. On LD50 the dominant descriptor is molecular weight
+%% (+0.35) not cLogP (+0.25), and both the alignment ladder and the realized outcome follow it:
+%% atom_count delivers 5x cLogP's benefit there. This is the only endpoint where the rule predicts
+%% something OTHER than cLogP, which is what makes it a test rather than a restatement.
+%% Caveat in the same paragraph: on lipophilicity a Tier-D objective edges out cLogP with
+%% overlapping intervals, so the rule is not a clean sweep.
+\emph{[pending]}
+
+\subsection{Auxiliary objectives that never help, and eventually destroy}
+\label{sec:overadapt}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics{figures/generated/fig_overadapt.pdf}
+  \caption{\textbf{``Harmless'' is an artifact of measuring at one step size.} $\Delta$MAE against
+  step count $K$, one panel per auxiliary task, one line per learning rate (sequential shading:
+  $10^{-4}$ light to $10^{-2}$ dark), instance arm, shifted splits, both physicochemical endpoints.
+  Negative is better; the axis is symmetric-log because the destructive tail spans two orders of
+  magnitude. cLogP has a wide regime in which it helps and reaches its best value at
+  $(\text{lr}=10^{-2}, K=3)$ --- better than the setting usually reported. The self-supervised and
+  output-space objectives have \emph{no} such regime: they sit at zero for small steps and do severe
+  damage at large ones, up to \worstCaseNull{} of baseline error for an information-free target.}
+  \label{fig:overadapt}
+\end{figure}
+
+%% ~2 paragraphs.
+%% P1  The nulls are one-setting nulls. At the commonly reported setting all three look like clean
+%%     zeros; turn the step size up and they destroy the model. cLogP over-adapts eventually too --
+%%     the distinction is that it HAS a helpful regime and they have none.
+%% P2  Consequence for practice and for reading prior work: a null reported at a single (lr, K) is
+%%     weak evidence, and the safety claim ("SSL aux tasks are at worst neutral") is false.
+\emph{[pending]}
+
+\subsection{The alignment cannot be detected without labels}
+\label{sec:gate}
+
+%% ~1 paragraph. From Eq.\ref{eq:decomp}, gate = sign(r_aux)*h is computable at test time and the
+%% full cosine is not. The full cosine predicts the outcome strongly; its label-free half predicts
+%% essentially nothing and the gate's AUC lands at/below chance. All the predictive power sits in
+%% sign(r_main). Consequence: adapt always with a well-chosen task, never gate per molecule.
+%% Note this reproduces a prior obstruction with a different task family and a larger effect.
+\emph{[pending]}
+
+\subsection{What we cannot claim: TTT versus multi-task training}
+\label{sec:multitask}
+
+\begin{table}[t]
+  \centering
+  \caption{\textbf{The comparison a TTT result is usually asked for, and why it is unresolved.}
+  Multi-task training puts the same auxiliary loss in the \emph{training} objective and pays nothing
+  at inference. Both columns are MAE change as a percentage of their own unadapted baseline, scored
+  on identical molecules; $^{*}$ marks an interval excluding zero. Multi-task point estimates are
+  frequently larger, but its intervals are 4--10$\times$ wider because it is a \emph{between-model}
+  difference while TTT is a \emph{within-model paired} one.}
+  \label{tab:multitask}
+  \small
+  \input{tables/generated/tab_multitask}
+\end{table}
+
+%% ~1 paragraph. State it as a limitation, not a result: at three seeds the comparison cannot be
+%% resolved in either direction, and resolving it needs roughly an order of magnitude more training
+%% runs since between-run variance falls as 1/sqrt(n). Then the methodological point that
+%% generalises: comparing TTT to NO adaptation is cheap because paired; comparing it to any
+%% retraining baseline is not, and a paper that reports the first and asserts the second is
+%% over-claiming.
 \emph{[pending]}

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -108,6 +109,114 @@ def collect_numbers(ttt_path: Path) -> dict[str, tuple[str, str]]:
     return out
 
 
+_TEX_NAME = {
+    "aqsoldb": "AqSolDB (logS)",
+    "lipophilicity": "Lipophilicity (logD)",
+    "caco2_wang": "Caco-2 (log $P_{app}$)",
+    "ld50_zhu": "LD50 (acute tox.)",
+    "clearance_microsome": "Microsomal clearance",
+}
+
+
+def _tabular(rows, header, align, note=None) -> str:
+    """A booktabs body. No \\begin{table} wrapper: placement belongs to the section that uses it."""
+    out = [f"\\begin{{tabular}}{{{align}}}", "\\toprule", " & ".join(header) + " \\\\", "\\midrule"]
+    out += [" & ".join(r) + " \\\\" for r in rows]
+    out += ["\\bottomrule", "\\end{tabular}"]
+    if note:
+        out.append("")
+    return "\n".join(out)
+
+
+def write_tables(ttt_path: Path, joint_path: Path, outdir: Path) -> list[str]:
+    """The two tables the paper needs, straight from the records."""
+    records = load(ttt_path)
+    cells, _ = headline_cells(records)
+    written = []
+
+    # --- Table 1: the headline. One row per endpoint, ordered by cLogP dominance. ---
+    rows = []
+    for ep, dom in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
+        c = [r for r in cells if r["endpoint"] == ep and r["aux"] == "clogp"]
+        o = [r for r in cells if r["endpoint"] == ep and r["aux"] == "oracle_residual"]
+        if not c or not o:
+            continue
+        base = float(np.mean([r["base_mae"] for r in c]))
+        ec = exclusion_bound(c, value_key="delta_mae", n_boot=4000)
+        eo = exclusion_bound(o, value_key="delta_mae", n_boot=4000)
+
+        # Sign flipped to "improvement", so the table reads larger = better.
+        def pct(v, _b=base):
+            return -100 * v / _b
+
+        rows.append(
+            [
+                _TEX_NAME[ep],
+                f"{dom:.2f}",
+                f"{base:.3f}",
+                f"{pct(ec['mean']):.2f} [{pct(ec['ci_hi']):.2f}, {pct(ec['ci_lo']):.2f}]",
+                f"{pct(eo['mean']):.2f}",
+                f"\\textbf{{{100 * ec['mean'] / eo['mean']:.1f}}}" if eo["mean"] < 0 else "---",
+            ]
+        )
+    t1 = _tabular(
+        rows,
+        [
+            "Endpoint",
+            "$|r|$",
+            "MAE",
+            "cLogP $\\Delta$ (\\%) [95\\% CI]",
+            "Oracle (\\%)",
+            "Capture (\\%)",
+        ],
+        "lccccc",
+    )
+    (outdir / "tab_headline.tex").write_text(t1 + "\n")
+    written.append("tab_headline")
+
+    # --- Table 2: the multi-task control. Wide intervals are the point, so they are shown. ---
+    if joint_path.exists():
+        J = [json.loads(x) for x in open(joint_path) if x.strip()]
+        rows2 = []
+        for ep, _ in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
+            for aux in ("clogp", "atom_count"):
+                j = [
+                    x
+                    for x in J
+                    if not x.get("skip_reason")
+                    and x["endpoint"] == ep
+                    and x["aux"] == aux
+                    and x["split"] in SHIFTED
+                ]
+                t = [x for x in cells if x["endpoint"] == ep and x["aux"] == aux]
+                if not j or not t:
+                    continue
+                jb = float(np.mean([x["probe_mae"] for x in j]))
+                tb = float(np.mean([x["base_mae"] for x in t]))
+                ej = exclusion_bound(j, value_key="joint_delta_mae", n_boot=4000)
+                et = exclusion_bound(t, value_key="delta_mae", n_boot=4000)
+
+                def star(e):
+                    return "$^{*}$" if e["excludes_zero"] else ""
+
+                rows2.append(
+                    [
+                        _TEX_NAME[ep] if aux == "clogp" else "",
+                        aux.replace("_", "\\_"),
+                        f"{100 * ej['mean'] / jb:+.2f} [{100 * ej['ci_lo'] / jb:+.2f}, {100 * ej['ci_hi'] / jb:+.2f}]{star(ej)}",
+                        f"{100 * et['mean'] / tb:+.2f} [{100 * et['ci_lo'] / tb:+.2f}, {100 * et['ci_hi'] / tb:+.2f}]{star(et)}",
+                    ]
+                )
+        t2 = _tabular(
+            rows2,
+            ["Endpoint", "Aux.", "Multi-task $\\Delta$ (\\%)", "TTT $\\Delta$ (\\%)"],
+            "llrr",
+        )
+        (outdir / "tab_multitask.tex").write_text(t2 + "\n")
+        written.append("tab_multitask")
+    return written
+
+
 def write_numbers(numbers, out_path: Path, inputs) -> None:
     stamp = datetime.now(UTC).strftime("%Y-%m-%d")
     try:
@@ -164,7 +273,11 @@ def main() -> int:
         return 0
 
     art = build_all(ttt_path=args.ttt, outdir=str(paper / "figures/generated"))
+    tabs = write_tables(
+        Path(args.ttt), REPO / "results/joint_baseline.jsonl", paper / "tables/generated"
+    )
     write_numbers(numbers, target, [args.ttt])
+    print(f"tables: {', '.join(tabs)}")
     print(f"figures: {len(art['ceiling']['paths']) + len(art['overadapt']['paths'])} files")
     print(f"numbers: {len(numbers)} macros -> {target}")
     print(f"divergent cells dropped: {art['ceiling']['n_divergent_dropped']}")

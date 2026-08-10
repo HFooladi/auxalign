@@ -21,7 +21,7 @@ REPO = ..
 PYTHON = $(REPO)/.venv/bin/python
 PAGE_LIMIT = 5
 
-.PHONY: all main artifacts figures tables check-numbers pages blind-check check-overfull \
+.PHONY: all main artifacts figures tables check-numbers pages blind-check check-fresh check-overfull \
         verify submission watch clean distclean help
 
 all: main
@@ -74,6 +74,21 @@ blind-check: $(MAIN).pdf
 	   echo "LEAK: identifying string embedded in the PDF"; exit 1; fi
 	@echo "  OK -- no identifying strings found"
 
+# A failed build leaves the PREVIOUS main.pdf in place, and every gate below takes $(MAIN).pdf as
+# a prerequisite -- so `make verify` will happily certify a stale artifact. It did: a malformed
+# .bib aborted the build after pass one, cross-references never resolved, and verify still said OK
+# because it was inspecting a PDF from an earlier run. This checks the log the build actually left.
+.PHONY: check-fresh
+check-fresh: $(MAIN).pdf
+	@if [ ! -f $(MAIN).log ]; then \
+	  echo "  no $(MAIN).log -- main.pdf was not produced by this build"; exit 1; fi
+	@if [ $(MAIN).log -ot $(MAIN).tex ]; then \
+	  echo "  $(MAIN).log is older than $(MAIN).tex -- the build did not complete"; exit 1; fi
+	@n=$$(grep -cE '^LaTeX Warning: (Reference|Citation)' $(MAIN).log); n=$${n:-0}; \
+	if [ "$$n" -eq 0 ]; then echo "  cross-references resolved"; else \
+	  echo "  $$n undefined reference(s)/citation(s) -- the build stopped before converging:"; \
+	  grep -E '^LaTeX Warning: (Reference|Citation)' $(MAIN).log | sort -u | head -5; exit 1; fi
+
 # LaTeX has already measured overflow exactly; the answer is in the log.
 check-overfull: $(MAIN).pdf
 	@n=$$(grep -c 'Overfull \\hbox' $(MAIN).log 2>/dev/null); n=$${n:-0}; \
@@ -81,7 +96,7 @@ check-overfull: $(MAIN).pdf
 	  echo "  $$n overfull box(es) -- something runs into the margin:"; \
 	  grep -A1 'Overfull \\hbox' $(MAIN).log | head -20; fi
 
-verify: $(MAIN).pdf check-numbers pages blind-check check-overfull
+verify: $(MAIN).pdf check-fresh check-numbers pages blind-check check-overfull
 	@echo "verify: OK"
 
 submission: $(MAIN).pdf pages blind-check check-numbers

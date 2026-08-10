@@ -1,5 +1,30 @@
-%% 04-discussion -- skeleton. Prose pending; every statistic must come from numbers.tex.
 \section{Discussion}
-\label{sec:04-discussion}
+\label{sec:discussion}
 
-\emph{[pending]}
+%% ~2 short paragraphs + an explicit limitations list. Do not pad.
+%%
+%% P1  What the flat ceiling means for practice: before running TTT, compute corr(aux, y) on your
+%%     training fold. It costs one RDKit pass and it bounds what you can expect. The method is not
+%%     the lever; the auxiliary target is.
+%%
+%% P2  What this says about reading the TTT literature: single-endpoint, single-step-size,
+%%     unreferenced improvements are not portable, and the three measurements that would make them
+%%     portable are cheap.
+
+\emph{[discussion pending]}
+
+\paragraph{Limitations.}
+%% Keep these in the body, not the appendix. Each one sentence.
+\begin{itemize}
+  \setlength{\itemsep}{0pt}
+  \item TTT versus multi-task training is unresolved at these seed counts (\S\ref{sec:multitask});
+        we report point estimates that often favour multi-task and intervals that do not separate.
+  \item Two of \nEndpoints{} endpoints have $n<1200$; their intervals are correspondingly wide and
+        two of five capture estimates span zero.
+  \item All endpoints are regression tasks with computable physicochemical descriptors; a
+        bioactivity endpoint, where no such descriptor exists, is untested and is the obvious
+        next experiment.
+  \item The oracle is an \emph{empirical} ceiling under one arm and step budget, not a bound on
+        what any adaptation procedure could achieve.
+  \item Two encoders, one architecture family each.
+\end{itemize}

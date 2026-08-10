@@ -1,5 +1,28 @@
-%% appendix -- skeleton. Prose pending; every statistic must come from numbers.tex.
-\section{Appendix}
-\label{sec:appendix}
+\section{Experimental detail}
+\label{app:detail}
 
+%% Everything here is outside the page limit. Fill last.
+%% - endpoints: source, n, split construction, standardisation on the train fold only
+%% - trunk/head architecture, optimizer, early stopping
+%% - the closed-form ridge for both heads and why alpha is selected on validation
+%% - full grid: \nCells{} cells = endpoints x splits x encoders x aux x seeds x arms x K x lr
+\emph{[pending]}
+
+\section{Statistics}
+\label{app:stats}
+
+%% - pooling: cells are observations, trunks are clusters, bootstrap resamples trunks
+%% - within a cell, molecules are clustered by Murcko scaffold
+%% - exclusion bounds: every null quotes the effect size it rules out
+%% - BH across the ladder, and the raw-vs-corrected counts side by side
+%% - the divergence rule: delta > baseline means the solver blew up, not that the task failed;
+%%   it removes \nDivergentDropped{} of 1200 headline cells and is applied uniformly
+\emph{[pending]}
+
+\section{Controls}
+\label{app:controls}
+
+%% - null_random (floor), oracle_label (ceiling, must give cos = 1), oracle_residual (headroom)
+%% - what each one caught during development, briefly: the floor caught a head-fit blow-up; the
+%%   ceiling only reads as a ceiling once both heads are at their optimum
 \emph{[pending]}
