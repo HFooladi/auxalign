@@ -210,6 +210,54 @@ def _cmd_gate2(args) -> int:
     return 0 if result["passed"] else 1
 
 
+def _cmd_merge(args) -> int:
+    """Fold parallel sweep shards back into one file, deduplicating on the record key.
+
+    Concurrent sweeps must write to separate files — two processes appending to one JSONL interleave
+    writes and neither sees the other's rows for dedup — so they are run with `--results-dir` and
+    merged here. Conflicts (same key, different measurements) are REPORTED, never silently resolved:
+    on the graph encoders `index_select`/`index_add_` are CUDA-nondeterministic, so a shard that
+    recomputed a cell will legitimately disagree with the original, and which copy is kept has to be
+    a visible decision rather than a function of file order.
+    """
+    import json
+
+    from .phase3 import TTT_KEY_FIELDS
+
+    key_fields = {"phase3": TTT_KEY_FIELDS}[args.schema]
+    seen, out, conflicts, dupes = {}, [], [], 0
+    for path in args.inputs:
+        for line in open(path):
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            k = tuple(r.get(f) for f in key_fields)
+            if k in seen:
+                dupes += 1
+                prev = seen[k]
+                if prev.get("delta_mae") != r.get("delta_mae"):
+                    conflicts.append((k, prev.get("delta_mae"), r.get("delta_mae")))
+                continue
+            seen[k] = r
+            out.append(r)
+
+    print(f"{len(args.inputs)} inputs -> {len(out)} unique rows ({dupes} duplicate keys skipped)")
+    if conflicts:
+        print(f"  {len(conflicts)} keys disagree between shards; keeping the FIRST occurrence:")
+        for k, a, b in conflicts[:5]:
+            print(f"    {k}: {a} vs {b}")
+        graph = sum(1 for k, _, _ in conflicts if "dmpnn" in [str(x) for x in k])
+        print(f"    ({graph} of them on a graph encoder, where nondeterminism is expected)")
+    if args.dry_run:
+        print("(dry run — nothing written)")
+        return 0
+    with open(args.out, "w") as f:
+        for r in out:
+            f.write(json.dumps(r) + "\n")
+    print(f"wrote {args.out}")
+    return 0
+
+
 def _cmd_joint(args) -> int:
     from .joint import consistency_report, run_joint, spec_from_yaml
 
@@ -404,6 +452,13 @@ def main(argv=None) -> int:
     s.add_argument("--encoders", nargs="+", default=None)
     s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
     s.set_defaults(fn=_cmd_phase3)
+
+    s = sub.add_parser("merge", help="fold parallel sweep shards into one file, deduplicated")
+    s.add_argument("out")
+    s.add_argument("inputs", nargs="+")
+    s.add_argument("--schema", default="phase3", choices=["phase3"])
+    s.add_argument("--dry-run", dest="dry_run", action="store_true")
+    s.set_defaults(fn=_cmd_merge)
 
     s = sub.add_parser("joint", help="multi-task training baseline (its own record shape)")
     s.add_argument("config")

@@ -1,0 +1,33 @@
+# Paper stage 4 — the lr/K grid on every endpoint.
+#
+# The existing sweep covers only 2 endpoints x 2 splits and already showed the reported setting is
+# not optimal: clogp reaches -0.0221 at (lr 1e-2, K 3) against -0.0172 at (1e-3, K 10). It also
+# showed the "harmless" nulls become destructive at aggressive settings (null_random +1.40 MAE at
+# 1e-2, K=30). Both statements currently rest on two endpoints.
+#
+# Running it everywhere lets the paper report a TUNED number rather than a lower bound, and locates
+# the over-adaptation cliff per endpoint — which matters because the cliff is where the safety
+# claim lives.
+#
+# Instance arm only: Tier 2 measured instance >> batch by 7.4x / 3.7x, so batch is not where the
+# effect is and doubling the grid for it would buy nothing. Shifted splits only.
+#
+# Separate --results-dir from the concurrent 5-seed sweep; see phase3_seeds5.yaml.
+
+name: phase3_ttt
+endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome]
+splits: [scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+aux_tasks: [clogp, atom_count, denoise_feat, feat_stat_match, null_random, oracle_residual]
+seeds: [0, 1, 2]
+regime: probe
+steps: [1, 3, 10, 30]
+arms: [instance]
+ttt_lrs: [0.0001, 0.001, 0.01]
+ttt_optimizer: sgd
+instance_cap: 256
+hidden: {mlp: 512, dmpnn: 300}
+epochs: 60
+patience: 12
+device: cuda
+n_boot: 2000
