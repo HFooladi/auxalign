@@ -37,6 +37,12 @@ dev = [
     "pre-commit>=4",
     "jupytext>=1.16",
     "nbstripout>=0.7",
+    # The walkthrough notebook must actually RUN for a reader who has just cloned the repo.
+    # Without ipykernel in this environment, `jupyter` falls back to a global kernel that has no
+    # `auxalign` on its path, and every cell fails at the first import — which is exactly the
+    # experience a new collaborator would have had.
+    "ipykernel>=6.29",
+    "nbconvert>=7.16",
 ]
 
 [build-system]

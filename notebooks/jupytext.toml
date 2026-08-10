@@ -1,0 +1,4 @@
+# Every .ipynb here is paired with a sibling .py:percent file.
+# The .py is the diff-friendly reference; the .ipynb is the runnable one.
+# Keep them in sync with: uv run jupytext --sync notebooks/*.py
+formats = "ipynb,py:percent"
