@@ -11,11 +11,25 @@ invalidating and recomputing 6696 TTT cells — including the CUDA-nondeterminis
 which would have silently shifted numbers already reported. This is a *training-time* measurement,
 not a TTT cell, and the repo's rule is that differently-shaped records go to different files.
 
-**What makes the comparison paired.** All three numbers are scored on the same molecules:
-`_capped_rows` reproduces Phase 3's subsample exactly (same RNG seed, same cap, same endpoint/split/
-seed), so `probe_mae` here must equal `base_mae` there. That equality is checked by
-:func:`consistency_report` and by a test — if it drifts, the two files are describing different
-molecule sets and no comparison between them means anything.
+**What makes the comparison paired**, and a trap that broke it on the first attempt. All three
+numbers are scored on the same molecules: `capped_rows` reproduces Phase 3's subsample exactly, so
+`probe_mae` here must equal `base_mae` there.
+
+It did not — 0 of 240 cells matched — and the cause is worth stating because it is a live footgun
+for anything that compares two runs. `build_model` creates the aux heads **before**
+`AuxAlignModel.__init__` creates `main_head`, and creating a head consumes RNG. So the main head's
+initialization depends on *which aux tasks are in the list*, the trunk is trained jointly with that
+head, and a "main-task-only" model is therefore not reproducible across different task lists. The
+trunk init is identical; the main head is not. Probe MAE differed between `clogp` and `atom_count`
+runs that were both pure main-task training.
+
+The fix here is to hold the head set constant and vary only the **objective**: every model is built
+with the same `head_tasks` (Phase 3's six), and what separates probe from joint is which tasks are
+handed to `train_model` — none for probe, exactly one for joint. `build_model` and `train_model`
+take the task list separately, so this costs nothing but a few unused heads.
+
+Fixing the ordering inside `build_model` would be the deeper repair, but it would change trunk
+training for every one of the ~12,000 cells already on disk. Recorded in `CLAUDE.md` instead.
 """
 
 from __future__ import annotations
@@ -73,6 +87,20 @@ class JointSpec:
     splits: list[str] = field(default_factory=lambda: ["scaffold", "umap", "mw", "logp"])
     encoders: list[str] = field(default_factory=lambda: ["mlp", "dmpnn"])
     aux_tasks: list[str] = field(default_factory=lambda: ["clogp", "atom_count"])
+    # The head set every model is built with — NOT the training objective. Must match the Phase-3
+    # sweep's `aux_tasks` or `probe_mae` will not equal its `base_mae`: head creation consumes RNG
+    # before the main head is built, so a different list gives a different main-head init and a
+    # different trunk. See the module docstring.
+    head_tasks: list[str] = field(
+        default_factory=lambda: [
+            "clogp",
+            "atom_count",
+            "denoise_feat",
+            "feat_stat_match",
+            "null_random",
+            "oracle_residual",
+        ]
+    )
     seeds: list[int] = field(default_factory=lambda: [0, 1, 2])
     featurizer: str = "morgan"
     hidden: dict | None = None
@@ -134,8 +162,30 @@ def _mae_on_rows(model, ep, encoder: str, device: str, rows) -> tuple[float, flo
     return float(np.abs(pred[sel] - true[sel]).mean()), float(np.abs(pred - true).mean())
 
 
-def _train(ep, encoder, hidden, seed, tasks, regime, weight, spec):
-    model = build_model(encoder, tasks, in_dim=ep.n_features, hidden=hidden, seed=seed)
+def _head_set(spec, ep, encoder: str):
+    """Freshly-fitted instances of every head the model should carry, in a fixed order.
+
+    Order and membership both matter: head creation consumes RNG before `main_head` is built, so a
+    different list — or a different order — gives a different main-head init and a different trunk.
+    Incompatible tasks are dropped here exactly as the Phase-3 sweep drops them, so the two runs
+    build the same heads on the same encoder.
+    """
+    return [
+        registry.get(t).fit(ep, encoder)
+        for t in spec.head_tasks
+        if registry.compatible(t, encoder, spec.featurizer)[0]
+    ]
+
+
+def _train(ep, encoder, hidden, seed, head_tasks, objective_tasks, regime, weight, spec):
+    """Build with `head_tasks`, train against `objective_tasks`.
+
+    The two lists are deliberately separate. Holding the head set constant keeps the main-head
+    initialization — and therefore the trunk trajectory — identical between the probe and joint arms
+    and identical to Phase 3's, so the three MAEs are comparable. Passing `[]` as the objective under
+    `joint` adds no aux loss, which is exactly main-task-only training.
+    """
+    model = build_model(encoder, head_tasks, in_dim=ep.n_features, hidden=hidden, seed=seed)
     cfg = TrainConfig(
         device=spec.device,
         seed=seed,
@@ -144,7 +194,7 @@ def _train(ep, encoder, hidden, seed, tasks, regime, weight, spec):
         epochs=spec.epochs,
         patience=spec.patience,
     )
-    train_model(ep, model, tasks, encoder=encoder, cfg=cfg)
+    train_model(ep, model, objective_tasks, encoder=encoder, cfg=cfg)
     return model
 
 
@@ -181,15 +231,21 @@ def run_joint(spec: JointSpec, *, log=print) -> list[dict]:
                             rows = capped_rows(ep, spec.instance_cap)
                             t0 = time.time()
                             try:
-                                task_p = registry.get(aux).fit(ep, encoder)
+                                # Probe: the full head set, NO aux loss on the trunk objective.
+                                # That is exactly Phase 3's `base_mae` model.
+                                heads_p = _head_set(spec, ep, encoder)
                                 probe = _train(
-                                    ep, encoder, hidden, seed, [task_p], "probe", w, spec
+                                    ep, encoder, hidden, seed, heads_p, [], "probe", w, spec
                                 )
                                 p_rows, p_full = _mae_on_rows(probe, ep, encoder, spec.device, rows)
 
-                                task_j = registry.get(aux).fit(ep, encoder)
+                                # Joint: the same head set, exactly one aux loss. Holding the heads
+                                # fixed is what keeps the two trunks comparable — see the module
+                                # docstring on build_model's RNG ordering.
+                                heads_j = _head_set(spec, ep, encoder)
+                                one = [t for t in heads_j if t.name == aux]
                                 joint = _train(
-                                    ep, encoder, hidden, seed, [task_j], "joint", w, spec
+                                    ep, encoder, hidden, seed, heads_j, one, "joint", w, spec
                                 )
                                 j_rows, j_full = _mae_on_rows(joint, ep, encoder, spec.device, rows)
                             except Exception as exc:

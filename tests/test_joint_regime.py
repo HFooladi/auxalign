@@ -95,7 +95,7 @@ def test_aux_weight_actually_reaches_the_trunk():
 
     def mae(weight, regime="joint"):
         task = registry.get("clogp").fit(ep, "mlp")
-        m = _train(ep, "mlp", 16, 0, [task], regime, weight, spec)
+        m = _train(ep, "mlp", 16, 0, [task], [task], regime, weight, spec)
         return _mae_on_rows(m, ep, "mlp", "cpu", rows)[0]
 
     assert mae(1.0) != pytest.approx(mae(50.0), rel=1e-6), "aux_weight had no effect on the trunk"
