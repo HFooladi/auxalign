@@ -1,0 +1,37 @@
+# Paper stage 2 — the multi-task control.
+#
+# The objection every TTT result faces: if predicting cLogP at test time lowers error, wouldn't
+# multi-task training on cLogP have done the same thing for free, without any test-time compute?
+# The project could not answer this — all 10,512 records were regime=probe — and the machinery to
+# answer it had a trap: `train_model` under `joint` adds EVERY task in its list to the trunk
+# objective, and phase3 builds one model carrying the whole ladder, so a naive joint run would have
+# trained against six aux losses at once and labelled it the cLogP baseline. `_joint_baseline_mae`
+# trains one model per aux task and scores it on the same capped rows as base_mae/ttt_mae, so the
+# three numbers (no adaptation / multi-task / TTT) are paired on identical molecules.
+#
+# Scoped to the two deployable survivors on the shifted splits. Each entry costs a full extra
+# training run per (endpoint, split, encoder, seed), so this is 2 x 5 x 4 x 2 x 3 = 240 extra trains
+# and is deliberately not run for the whole ladder.
+#
+# Reads out as `joint_mae` and `joint_delta_mae` (= joint_mae - base_mae) on every row for those aux
+# tasks. The paper's comparison is joint_delta_mae vs delta_mae at the headline configuration.
+
+name: phase3_ttt
+endpoints: [aqsoldb, lipophilicity, ld50_zhu, caco2_wang, clearance_microsome]
+splits: [scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+aux_tasks: [clogp, atom_count]
+seeds: [0, 1, 2]
+regime: probe
+steps: [10]
+arms: [instance]
+ttt_lr: 0.001
+ttt_optimizer: sgd
+joint_aux: [clogp, atom_count]
+joint_aux_weight: 1.0
+instance_cap: 256
+hidden: {mlp: 512, dmpnn: 300}
+epochs: 60
+patience: 12
+device: cuda
+n_boot: 2000
