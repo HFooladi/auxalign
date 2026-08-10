@@ -100,6 +100,81 @@ print(f"{len(registry.available())} aux tasks registered")
 # The first two multiply to `gate = sign(r_aux)·h`, which is computable at test time. If the gate
 # predicted whether adaptation helps, you would have a deployable rule. Section 8 shows it does not.
 
+# %%
+# A picture of the two paragraphs above: where the gradients come from, and what the cosine
+# between them decomposes into.
+fig = plt.figure(figsize=figure_size("notebook", width=1.0, aspect=0.42))
+gs = fig.add_gridspec(1, 2, width_ratios=[1.35, 1.0], wspace=0.22)
+axL, axR = fig.add_subplot(gs[0]), fig.add_subplot(gs[1])
+
+# --- left: the model, and the two gradients it produces ---
+axL.set_xlim(-0.35, 10.6); axL.set_ylim(0, 6); axL.axis("off")
+box = dict(boxstyle="round,pad=0.34", linewidth=1.4)
+axL.text(1.15, 3.0, "molecule", ha="center", va="center", fontsize=8.5,
+         bbox=dict(**box, fc="white", ec=NEUTRAL))
+axL.text(3.5, 3.0, "trunk\n$z = f_\\theta(x)$", ha="center", va="center", fontsize=8.5,
+         bbox=dict(**box, fc="#eeeeee", ec=NEUTRAL))
+axL.text(6.6, 4.4, "main head\n$\\hat y = w_{main}^\\top z$", ha="center", va="center", fontsize=8.5,
+         bbox=dict(**box, fc="white", ec=CATEGORICAL_COLORS[0]))
+axL.text(6.6, 1.6, "aux head\n$\\hat z = w_{aux}^\\top z$", ha="center", va="center", fontsize=8.5,
+         bbox=dict(**box, fc="white", ec=CATEGORICAL_COLORS[1]))
+for y0, y1, c in ((3.0, 4.4, CATEGORICAL_COLORS[0]), (3.0, 1.6, CATEGORICAL_COLORS[1])):
+    axL.annotate("", xy=(5.5, y1), xytext=(4.6, y0),
+                 arrowprops=dict(arrowstyle="-|>", color=c, lw=1.6))
+axL.annotate("", xy=(2.4, 3.0), xytext=(1.9, 3.0),
+             arrowprops=dict(arrowstyle="-|>", color=NEUTRAL, lw=1.6))
+axL.text(9.15, 4.4, r"$\nabla_\theta \mathcal{L}_{main}$", ha="center", va="center",
+         fontsize=9, color=CATEGORICAL_COLORS[0])
+axL.text(9.15, 1.6, r"$\nabla_\theta \mathcal{L}_{aux}$", ha="center", va="center",
+         fontsize=9, color=CATEGORICAL_COLORS[1])
+for y, c in ((4.4, CATEGORICAL_COLORS[0]), (1.6, CATEGORICAL_COLORS[1])):
+    axL.annotate("", xy=(8.3, y), xytext=(7.7, y),
+                 arrowprops=dict(arrowstyle="-|>", color=c, lw=1.6))
+axL.annotate("", xy=(9.15, 2.15), xytext=(9.15, 3.85),
+             arrowprops=dict(arrowstyle="<|-|>", color=NEUTRAL, lw=1.2, ls=":"))
+axL.text(9.62, 3.0, "cosine", rotation=90, ha="center", va="center", fontsize=8, color=NEUTRAL)
+axL.text(3.5, 1.35, "gradients are taken\nw.r.t. the TRUNK only", ha="center", va="center",
+         fontsize=7.2, color=NEUTRAL, style="italic")
+axL.set_title("Where the two gradients come from", loc="left", fontsize=10)
+
+# --- right: the same cosine, as an angle, and what the two sign factors do to it ---
+axR.set_aspect("equal"); axR.axis("off")
+axR.set_xlim(-1.35, 1.45); axR.set_ylim(-1.25, 1.35)
+th = np.deg2rad(np.linspace(0, 360, 361))
+axR.plot(np.cos(th), np.sin(th), color="0.85", lw=1.0)
+a_main, a_aux = np.deg2rad(68), np.deg2rad(20)
+axR.annotate("", xy=(np.cos(a_main), np.sin(a_main)), xytext=(0, 0),
+             arrowprops=dict(arrowstyle="-|>", color=CATEGORICAL_COLORS[0], lw=2.2))
+axR.annotate("", xy=(np.cos(a_aux), np.sin(a_aux)), xytext=(0, 0),
+             arrowprops=dict(arrowstyle="-|>", color=CATEGORICAL_COLORS[1], lw=2.2))
+arc = np.linspace(a_aux, a_main, 60)
+axR.plot(0.42 * np.cos(arc), 0.42 * np.sin(arc), color=NEUTRAL, lw=1.2)
+axR.text(0.56 * np.cos((a_aux + a_main) / 2), 0.56 * np.sin((a_aux + a_main) / 2),
+         r"$h$", fontsize=11, color=NEUTRAL, ha="center", va="center")
+axR.text(np.cos(a_main) + 0.04, np.sin(a_main) + 0.10, r"$\nabla_\theta \hat y$",
+         color=CATEGORICAL_COLORS[0], fontsize=9)
+axR.text(np.cos(a_aux) + 0.06, np.sin(a_aux) - 0.02, r"$\nabla_\theta \hat z$",
+         color=CATEGORICAL_COLORS[1], fontsize=9)
+# the flipped copies the two sign factors produce
+for ang, c in ((a_main + np.pi, CATEGORICAL_COLORS[0]), (a_aux + np.pi, CATEGORICAL_COLORS[1])):
+    axR.annotate("", xy=(np.cos(ang), np.sin(ang)), xytext=(0, 0),
+                 arrowprops=dict(arrowstyle="-|>", color=c, lw=1.4, ls=(0, (3, 3)), alpha=0.65))
+axR.text(0, -1.16,
+         "dashed = the same vector after a sign flip.\n"
+         r"$r_{main}<0$ flips one, $r_{aux}<0$ flips the other;"
+         "\nneither can rotate, only reverse.",
+         ha="center", va="center", fontsize=7.2, color=NEUTRAL)
+axR.set_title(r"$\cos = \mathrm{sign}(r_{main})\cdot\mathrm{sign}(r_{aux})\cdot h$",
+              loc="left", fontsize=10)
+fig.tight_layout()
+
+# %% [markdown]
+# The right panel is the whole trick. The two scalar residuals multiply their gradients, and a
+# scalar can only **stretch or reverse** a vector — never rotate it. So the *angle* between the two
+# gradients is fixed by geometry alone ($h$), and the residual signs can only decide whether the
+# cosine comes out positive or negative. That is why $h$ is label-free and why the obstruction is
+# isolated in a single sign.
+
 # %% [markdown]
 # ## 2. Data: one endpoint, several kinds of shift
 #
@@ -356,18 +431,26 @@ axes[0].set_title("Alignment, per molecule", loc="left")
 axes[0].legend(frameon=True, fontsize=7.5, loc="upper left")
 axes[0].set_ylim(top=axes[0].get_ylim()[1] * 1.28)  # headroom for the annotation
 
-y = np.arange(len(order))
-axes[1].barh(y - 0.2, [abs(s[n]["mean_h"]) for n in order], height=0.38,
-             color=CATEGORICAL_COLORS[0], label=r"$|h|$  geometry (label-free)")
-axes[1].barh(y + 0.2, [abs(s[n]["rho_sign"]) for n in order], height=0.38,
-             color=CATEGORICAL_COLORS[1], label=r"$|\rho_{sign}|$  residual-sign co-variation")
-axes[1].set_yticks(y); axes[1].set_yticklabels(order)
-axes[1].set_xlim(0, 1.34)
-axes[1].set_xlabel("magnitude")
-axes[1].set_title("The two factors, separately", loc="left")
-# Upper right: the two short rows (null_random |rho|, tpsa |h|) leave that corner empty.
-axes[1].legend(frameon=True, fontsize=7.5, loc="upper right")
-axes[1].grid(axis="y", visible=False)
+# The claim "you need BOTH factors" is a statement about a PRODUCT, so it is drawn on the plane
+# whose axes are the two factors. Curves of constant |cos| are hyperbolae; a task is only aligned
+# if it sits far from BOTH axes.
+gx = np.linspace(0.02, 1.05, 260)
+for level in (0.05, 0.15, 0.3, 0.6):
+    axes[1].plot(gx, np.clip(level / gx, 0, 1.08), color="0.82", lw=0.9, zorder=0)
+    if level / 1.0 < 1.0:
+        axes[1].annotate(f"{level:g}", xy=(1.27, level / 1.27), fontsize=6.5,
+                         color="0.55", ha="left", va="center", zorder=0)
+for color, n in zip(CATEGORICAL_COLORS, order):
+    hx, ry = abs(s[n]["mean_h"]), abs(s[n]["rho_sign"])
+    axes[1].scatter([hx], [ry], s=64, color=color, zorder=3, edgecolor="white", linewidth=1.2)
+    axes[1].annotate(n, (hx, ry), textcoords="offset points", xytext=(7, 5),
+                     fontsize=7.5, color=color, zorder=4)
+axes[1].set_xlim(0, 1.30); axes[1].set_ylim(0, 1.22)
+axes[1].set_xlabel(r"$|h|$  (geometry, label-free)")
+axes[1].set_ylabel(r"$|\rho_{sign}|$   — residual-sign co-variation")
+axes[1].set_title("Both factors, or neither", loc="left")
+axes[1].annotate("aligned\ncorner", xy=(0.93, 0.93), fontsize=7.5, color=NEUTRAL,
+                 ha="center", va="center")
 fig.tight_layout()
 
 # %% [markdown]
@@ -431,16 +514,62 @@ for name in ("clogp", "null_random"):
 # the sibling projects found exactly that shape and nearly missed it.
 
 # %%
-fig, ax = plt.subplots(figsize=figure_size("notebook", width=0.66, aspect=0.5))
+# A histogram of ΔMAE throws away the pairing: every molecule has a BEFORE and an AFTER, and the
+# interesting object is the trajectory between them. So: the actual adaptation, step by step.
+#
+# NOTE: this calls `instance_ttt` itself with K = 0, 1, ... rather than reimplementing the inner
+# loop. A hand-rolled version of this plot was wrong — it silently dropped `disable_dropout=True`,
+# `momentum=0.9` and `grad_clip=1.0` from TTTConfig, and the resulting "trajectories" were dropout
+# noise rather than adaptation. Reuse the code path you are trying to illustrate.
+
+
+def error_curve(task, row, ks=range(0, 11), lr=1e-3):
+    """|prediction error| in raw units after K real TTT steps, for one molecule."""
+    out = []
+    for k in ks:
+        r = instance_ttt(model, task, ep, [int(row)], "mlp",
+                         TTTConfig(steps=int(k), lr=lr, optimizer="sgd", device=DEV))
+        out.append(r["base_mae"] if k == 0 else r["ttt_mae"])
+    return np.array(out)
+
+
+rng = np.random.default_rng(12345)
+show = [int(r) for r in rng.choice(rows, size=6, replace=False)]  # an unbiased handful
+ks = list(range(0, 11))
+
+fig, axes = plt.subplots(1, 3, figsize=figure_size("notebook", width=1.0, aspect=0.34),
+                         gridspec_kw={"width_ratios": [1, 1, 1.15]})
+curves = {}
+for ax, task, name, color in ((axes[0], t_clogp := [x for x in tasks if x.name == "clogp"][0],
+                              "clogp", CATEGORICAL_COLORS[0]),
+                             (axes[1], t_null := [x for x in tasks if x.name == "null_random"][0],
+                              "null_random", CATEGORICAL_COLORS[1])):
+    cs = np.array([error_curve(task, r, ks) for r in show])
+    curves[name] = cs
+    for c in cs:
+        ax.plot(ks, c, color=color, lw=1.5, alpha=0.7, marker="o", markersize=2.5)
+    ax.plot(ks, cs.mean(0), color=color, lw=3.0)  # thick line = mean over these molecules
+    ax.set_xlabel("TTT step $K$")
+    down = int((cs[:, -1] < cs[:, 0]).sum())
+    # The takeaway goes in the title. Floated over the curves it collided with the data, which is
+    # how the previous version of this panel ended up unreadable.
+    pct = 100 * (cs[:, -1].mean() / cs[:, 0].mean() - 1)
+    ax.set_title(f"adapting on {name}\n{down}/{len(cs)} end lower · mean {pct:+.1f}%",
+                 loc="left", fontsize=8.5)
+axes[0].set_ylabel("absolute error $|\\hat y - y|$\n(raw units, lower is better)")
+lo = min(curves[n].min() for n in curves); hi = max(curves[n].max() for n in curves)
+for ax in axes[:2]:
+    ax.set_ylim(lo - 0.05 * (hi - lo), hi + 0.16 * (hi - lo))
+# The population view, as an ECDF so the two shapes are comparable (null_random is a spike).
 for color, name in zip(CATEGORICAL_COLORS, ("clogp", "null_random")):
-    d_ = np.asarray(out[name]["per_molecule_delta"])
-    ax.hist(d_, bins=34, histtype="step", linewidth=2, color=color,
-            label=f"{name}  (mean {d_.mean():+.4f})")
-ax.axvline(0, color=NEUTRAL, lw=0.8, ls=":")
-ax.set_xlabel("per-molecule ΔMAE after 10 TTT steps   (negative = adaptation helped)")
-ax.set_ylabel("molecules")
-ax.set_title("Realized effect of adaptation", loc="left")
-ax.legend(frameon=True)
+    d_ = np.sort(np.asarray(out[name]["per_molecule_delta"]))
+    axes[2].step(d_, np.arange(1, d_.size + 1) / d_.size, where="post", color=color, lw=2,
+                 label=f"{name}  ({100 * (d_ < 0).mean():.0f}% helped)")
+axes[2].axvline(0, color=NEUTRAL, lw=0.8, ls=":")
+axes[2].set_xlabel("per-molecule ΔMAE after 10 steps")
+axes[2].set_ylabel(r"$P(\Delta\mathrm{MAE} \leq x)$")
+axes[2].set_title("all molecules\n(thick line above = mean of the six)", loc="left", fontsize=8.5)
+axes[2].legend(frameon=True, fontsize=7, loc="lower right")
 fig.tight_layout()
 
 # %% [markdown]
@@ -481,13 +610,14 @@ ttt = [json.loads(x) for x in open(REPO / "results/phase3_ttt.jsonl")]
 print(f"{len(ttt):,} TTT cells")
 print("endpoints:", sorted({r['endpoint'] for r in ttt if not r.get('skip_reason')}))
 
+# Displayed natively rather than through imshow: re-rasterising an already-raster PNG into a
+# matplotlib axes resamples it at the notebook's DPI and visibly softens the type.
+from IPython.display import Image, display  # noqa: E402
+
 for name in ("fig_ceiling", "fig_overadapt"):
-    p = REPO / f"paper/figures/generated/{name}.png"
-    if p.exists():
-        img = plt.imread(p)
-        fig, ax = plt.subplots(figsize=(11, 11 * img.shape[0] / img.shape[1]))
-        ax.imshow(img); ax.axis("off")
-        fig.tight_layout()
+    f = REPO / f"paper/figures/generated/{name}.png"
+    if f.exists():
+        display(Image(filename=str(f), width=920))
 
 # %% [markdown]
 # **Top figure — the headline.** The *oracle* line is what adaptation could achieve if it knew the
