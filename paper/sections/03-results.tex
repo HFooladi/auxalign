@@ -12,10 +12,10 @@
   training fold. \emph{Oracle} adapts on the true residual and therefore bounds what any auxiliary
   task could recover under the same arm, step budget and learning rate; \emph{cLogP} is the same
   procedure on a target computable for an unlabeled molecule. Both are MAE reduction as a percentage
-  of the unadapted baseline, on the same molecules, with 95\% intervals bootstrapped over trunks.
-  The shaded gap is annotated with the fraction of the ceiling captured. The oracle line is flat at
-  \oraclePctClearance{}--\oraclePctCaco{}; capture falls from \capAqsoldb{} to \capClearance{}. The
-  two rightmost endpoints are small ($n<1200$), which is why their intervals are visibly wider.}
+  of the unadapted baseline, on the same molecules, 95\% intervals bootstrapped over trunks; the
+  shaded gap is annotated with the fraction captured. The oracle line is flat at
+  \oraclePctClearance{}--\oraclePctCaco{} while capture falls from \capAqsoldb{} to \capClearance{}.
+  The two rightmost endpoints are small ($n<1200$), hence their wider intervals.}
   \label{fig:ceiling}
 \end{figure}
 
@@ -30,28 +30,36 @@
   \input{tables/generated/tab_headline}
 \end{table}
 
-%% ~2 paragraphs.
-%% P1  Read the table: the oracle row barely moves across a sevenfold range in |r|, so "harder
-%%     endpoints have less to gain" is false -- they have the SAME to gain. What moves is capture.
-%% P2  The shape, stated exactly. Capture IS monotone non-increasing across the five endpoints
-%%     (13.6 / 5.9 / 1.7 / 1.6 / -3.0) -- and note that it was NOT at three seeds (16.0 / 3.4 / 3.0
-%%     / 0.9 / 1.8, which rises at the last step). More seeds strengthened the ordering rather than
-%%     breaking it; say so, because the opposite is the reader's default assumption about a trend
-%%     that looks this tidy.
-%%     But do NOT lean on the ordering: two of five intervals span zero (Caco-2, clearance), so the
-%%     defensible claim is the pair of endpoints at the extremes plus a floor, not a five-point law.
-\emph{[pending]}
+The oracle column of Table~\ref{tab:headline} barely moves. Across a sevenfold range in $|r|$ it
+spans \oraclePctClearance{}--\oraclePctCaco{} of baseline error, with no trend in $|r|$: whatever
+makes an endpoint hard for the base model does not make it less adaptable. The common intuition that
+difficult endpoints simply offer less to gain is therefore wrong here --- they offer the same, and
+the computable auxiliary task fails to collect it. Capture falls from \capAqsoldb{} to
+\capClearance{}.
+
+Capture is monotone non-increasing across the five endpoints, and became so with \emph{more} data: at
+three seeds the ordering was $16.0/3.4/3.0/0.9/1.8$, which rises at the last step; at five it is
+$13.6/5.9/1.7/1.6/-3.0$. Seeds tidied the trend rather than breaking it, which is the opposite of the
+usual outcome. The ordering should still not carry the argument, since two of the five intervals span
+zero (Table~\ref{tab:headline}). The defensible claim is the pair of extremes and a floor --- capture
+is near \capAqsoldb{} where cLogP dominates the label and is indistinguishable from zero once
+$|r| \leq \domCaco{}$ --- not a five-point law.
 
 \subsection{The rule picks a different task when the endpoint demands one}
 \label{sec:rule}
 
-%% ~1 paragraph + the small inline numbers. On LD50 the dominant descriptor is molecular weight
-%% (+0.35) not cLogP (+0.25), and both the alignment ladder and the realized outcome follow it:
-%% atom_count delivers 5x cLogP's benefit there. This is the only endpoint where the rule predicts
-%% something OTHER than cLogP, which is what makes it a test rather than a restatement.
-%% Caveat in the same paragraph: on lipophilicity a Tier-D objective edges out cLogP with
-%% overlapping intervals, so the rule is not a clean sweep.
-\emph{[pending]}
+If capture is governed by auxiliary--label correlation, the implied rule is to pick the computable
+descriptor most correlated with the label on the training fold --- which for four of our five
+endpoints is cLogP, and is therefore untestable on them. Acute toxicity is the exception: there
+molecular weight leads at $+0.35$ against cLogP's $+0.25$, and the rule predicts a \emph{different}
+task. It holds. Molecular weight and atom count top the alignment ladder there ($+0.090$ and $+0.087$
+against cLogP's $+0.060$), and at the outcome level atom-count adaptation delivers roughly five times
+cLogP's benefit. This is the only endpoint on which the rule makes a non-trivial prediction, so it is
+the only one that tests it rather than restating it.
+
+The rule is not a clean sweep. On lipophilicity a feature-statistic-matching objective edges out
+cLogP with heavily overlapping intervals, so ``most correlated descriptor'' identifies a good
+auxiliary task rather than provably the best one.
 
 \subsection{Auxiliary objectives that never help, and eventually destroy}
 \label{sec:overadapt}
@@ -70,44 +78,59 @@
   \label{fig:overadapt}
 \end{figure}
 
-%% ~2 paragraphs.
-%% P1  The nulls are one-setting nulls. At the commonly reported setting all three look like clean
-%%     zeros; turn the step size up and they destroy the model. cLogP over-adapts eventually too --
-%%     the distinction is that it HAS a helpful regime and they have none.
-%% P2  Consequence for practice and for reading prior work: a null reported at a single (lr, K) is
-%%     weak evidence, and the safety claim ("SSL aux tasks are at worst neutral") is false.
-\emph{[pending]}
+Auxiliary objectives are routinely reported as neutral when they fail to help --- harmless to try.
+At the single setting these results are usually measured at, ours agree: denoising, feature-statistic
+matching and an information-free random target all sit at zero. Figure~\ref{fig:overadapt} shows
+that this is an artifact of the step size. Raising the learning rate to $10^{-2}$ and the step count
+to $30$, the same three objectives do severe damage, up to \worstCaseNull{} of baseline error for
+the random target. cLogP over-adapts eventually as well; the distinction is that it has a wide regime
+in which it helps and they have none.
+
+Two consequences. A null reported at one $(\text{lr}, K)$ is weak evidence about an auxiliary task,
+because the interesting behaviour is elsewhere in the grid --- our own best cLogP setting,
+$(10^{-2}, K{=}3)$, is not the one usually reported. And the safety claim that a poorly chosen
+auxiliary task is at worst neutral is false: it is neutral only where the step size is too small for
+anything to happen.
 
 \subsection{The alignment cannot be detected without labels}
 \label{sec:gate}
 
-%% ~1 paragraph. From Eq.\ref{eq:decomp}, gate = sign(r_aux)*h is computable at test time and the
-%% full cosine is not. The full cosine predicts the outcome strongly; its label-free half predicts
-%% essentially nothing and the gate's AUC lands at/below chance. All the predictive power sits in
-%% sign(r_main). Consequence: adapt always with a well-chosen task, never gate per molecule.
-%% Note this reproduces a prior obstruction with a different task family and a larger effect.
-\emph{[pending]}
+Equation~\ref{eq:decomp} suggests a deployable rule. The quantity
+$\operatorname{sign}(\raux)\cdot\hgeom$ is computable at test time, so if it predicted whether
+adaptation helps a given molecule, one could adapt selectively. It does not. The full cosine predicts
+the realized outcome strongly, but its label-free half predicts essentially nothing and the induced
+gate's ROC AUC lands at or below chance on both physicochemical endpoints. All of the predictive
+power sits in $\operatorname{sign}(\rmain)$ --- the sign of the model's own error, which is exactly
+what is unavailable. The practical consequence is that adaptation should be applied uniformly with a
+well-chosen auxiliary task rather than gated per molecule.
 
 \subsection{What we cannot claim: TTT versus multi-task training}
 \label{sec:multitask}
 
-\begin{table}[t]
-  \centering
-  \caption{\textbf{The comparison a TTT result is usually asked for, and why it is unresolved.}
-  Multi-task training puts the same auxiliary loss in the \emph{training} objective and pays nothing
-  at inference. Both columns are MAE change as a percentage of their own unadapted baseline, scored
-  on identical molecules; $^{*}$ marks an interval excluding zero. Multi-task point estimates are
-  frequently larger, but its intervals are 4--10$\times$ wider because it is a \emph{between-model}
-  difference while TTT is a \emph{within-model paired} one.}
-  \label{tab:multitask}
-  \small
-  \input{tables/generated/tab_multitask}
-\end{table}
+Any test-time result invites one question: if descending a cLogP loss at inference lowers error, why
+not put that loss in the training objective and pay nothing at test time? We ran that comparison on
+all \nEndpoints{} endpoints (Appendix~\ref{app:multitask}) and it answers the question only as far as
+the data allow, which is not far. Multi-task's point estimates are frequently the larger of the two
+--- pooled across endpoints, \jointClogp{} \jointClogpCI{} for cLogP and \jointAtom{} \jointAtomCI{}
+for atom count --- but only \nStarMulti{} of \nRowsMulti{} intervals exclude zero against
+\nStarTTT{} for TTT, and the multi-task intervals are \ciWidthMin--\ciWidthMax$\times$ wider
+(median \ciWidthMed$\times$).
 
-%% ~1 paragraph. State it as a limitation, not a result: at three seeds the comparison cannot be
-%% resolved in either direction, and resolving it needs roughly an order of magnitude more training
-%% runs since between-run variance falls as 1/sqrt(n). Then the methodological point that
-%% generalises: comparing TTT to NO adaptation is cheap because paired; comparing it to any
-%% retraining baseline is not, and a paper that reports the first and asserts the second is
-%% over-claiming.
-\emph{[pending]}
+The width gap is structural. TTT's $\Delta$ is \emph{within-model and paired} --- one trained model
+scored before and after adaptation on the same molecules, so initialization, batch order and early
+stopping cancel --- while multi-task's is a \emph{between-model} difference carrying the full
+variance of a training run, which here exceeds every effect in the study except the oracle's.
+Since that variance falls as $1/\sqrt{n}$, separating the two needs orders of magnitude more training
+runs: a different experiment, not a longer version of this one.
+
+A third arm does settle one thing. Training jointly on an information-free random target moves error
+by \jointNull{} \jointNullCI{} --- not at all --- so the estimates above are not the regularization
+any second objective would supply; paired within each cell against that null, the descriptor arms sit
+at \vsNullClogp{} \vsNullClogpCI{} and \vsNullAtom{} \vsNullAtomCI{}. The direction is the
+descriptor's and the magnitude is unresolved; on lipophilicity the random objective is significantly
+\emph{harmful} (\jointNullLipo{} \jointNullLipoCI{}), the training-time echo of
+Section~\ref{sec:overadapt}. We therefore cannot recommend TTT over multi-task training, and report
+that rather than omitting the comparison. The methodological point generalizes: measuring TTT against
+\emph{no adaptation} is cheap because it is paired, and against \emph{any retraining baseline} it is
+not --- a paper reporting the first and asserting the second is over-claiming, by roughly the
+interval widths above.

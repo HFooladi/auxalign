@@ -58,6 +58,102 @@ def _fmt(v, nd=2, pct=False):
     return f"{v:.{nd}f}" + ("\\%" if pct else "")
 
 
+def _joint_numbers(joint_path: Path, cells) -> dict[str, tuple[str, str]]:
+    """The multi-task control and its null arm.
+
+    Two contrasts, and the difference between them is the whole point of the section. Each auxiliary
+    task against *no* auxiliary loss answers "does multi-task training help"; the descriptor against
+    `null_random` answers "does the descriptor help, or would any second objective do". The second is
+    the one that separates a chemical signal from a regularizer, and it is why the null arm was run.
+    """
+    out: dict[str, tuple[str, str]] = {}
+    if not joint_path.exists():
+        return out
+    J = [json.loads(x) for x in open(joint_path) if x.strip()]
+    J = [x for x in J if not x.get("skip_reason") and x["split"] in SHIFTED]
+    if not J:
+        return out
+
+    # Pooling runs ACROSS endpoints whose absolute MAE differs by ~2x, so each cell is normalized by
+    # its own baseline before pooling. Dividing a pooled absolute mean by a pooled baseline instead
+    # would silently weight the comparison toward whichever endpoint has the largest raw error.
+    for x in J:
+        x["rel_delta"] = 100.0 * x["joint_delta_mae"] / x["probe_mae"]
+
+    def _ci(v, key):
+        # Signed, unlike the headline macros: these are deltas that can fall on either side, and a
+        # bare "0.38\%" for a *harmful* change would read as an improvement.
+        e = exclusion_bound(v, value_key=key, n_boot=4000)
+        return f"{e['mean']:+.2f}\\%", f"[{e['ci_lo']:+.2f}, {e['ci_hi']:+.2f}]"
+
+    for aux, name in (("clogp", "Clogp"), ("atom_count", "Atom"), ("null_random", "Null")):
+        v = [x for x in J if x["aux"] == aux]
+        if not v:
+            continue
+        m, ci = _ci(v, "rel_delta")
+        out[f"joint{name}"] = (m, "joint - probe, pooled over endpoints")
+        out[f"joint{name}CI"] = (ci, "trunk-clustered")
+
+    # The paired contrast. Both arms start from the same initialization at the same seed and share a
+    # probe baseline, so this differences out everything except which loss was added.
+    cell = lambda x: (x["endpoint"], x["split"], x["encoder"], x["seed"])  # noqa: E731
+    null_by_cell = {cell(x): x for x in J if x["aux"] == "null_random"}
+    for aux, name in (("clogp", "Clogp"), ("atom_count", "Atom")):
+        paired = []
+        for x in J:
+            if x["aux"] != aux or cell(x) not in null_by_cell:
+                continue
+            r = dict(x)
+            r["vs_null"] = (
+                100.0 * (x["joint_mae"] - null_by_cell[cell(x)]["joint_mae"]) / x["probe_mae"]
+            )
+            paired.append(r)
+        if not paired:
+            continue
+        m, ci = _ci(paired, "vs_null")
+        out[f"vsNull{name}"] = (m, "joint aux - joint null, same cell")
+        out[f"vsNull{name}CI"] = (ci, "trunk-clustered")
+
+    # The one cell where an information-free training objective is *significantly* harmful — the
+    # training-time echo of the over-adaptation result in Section 3.3.
+    v = [x for x in J if x["aux"] == "null_random" and x["endpoint"] == "lipophilicity"]
+    if v:
+        m, ci = _ci(v, "rel_delta")
+        out["jointNullLipo"] = (m, "lipophilicity only")
+        out["jointNullLipoCI"] = (ci, "trunk-clustered")
+
+    # The row-by-row comparison the prose makes about Table 2: how many intervals exclude zero on
+    # each side, and how much wider the between-model intervals are. Derived from the same
+    # per-endpoint bounds the table prints, so the sentence and the table cannot drift apart.
+    n_star = {"joint": 0, "ttt": 0, "rows": 0}
+    ratios = []
+    for ep in CLOGP_DOMINANCE:
+        for aux in ("clogp", "atom_count"):
+            j = [x for x in J if x["endpoint"] == ep and x["aux"] == aux]
+            t = [x for x in cells if x["endpoint"] == ep and x["aux"] == aux]
+            if not j or not t:
+                continue
+            jb = float(np.mean([x["probe_mae"] for x in j]))
+            tb = float(np.mean([x["base_mae"] for x in t]))
+            ej = exclusion_bound(j, value_key="joint_delta_mae", n_boot=4000)
+            et = exclusion_bound(t, value_key="delta_mae", n_boot=4000)
+            n_star["rows"] += 1
+            n_star["joint"] += bool(ej["excludes_zero"])
+            n_star["ttt"] += bool(et["excludes_zero"])
+            wj = (ej["ci_hi"] - ej["ci_lo"]) / jb
+            wt = (et["ci_hi"] - et["ci_lo"]) / tb
+            if wt > 0:
+                ratios.append(wj / wt)
+    if ratios:
+        out["nRowsMulti"] = (str(n_star["rows"]), "endpoint x aux rows in Table 2")
+        out["nStarMulti"] = (str(n_star["joint"]), "multi-task intervals excluding zero")
+        out["nStarTTT"] = (str(n_star["ttt"]), "TTT intervals excluding zero")
+        out["ciWidthMin"] = (f"{min(ratios):.0f}", "CI width ratio, multi-task / TTT")
+        out["ciWidthMax"] = (f"{max(ratios):.0f}", "CI width ratio, multi-task / TTT")
+        out["ciWidthMed"] = (f"{float(np.median(ratios)):.0f}", "CI width ratio, multi-task / TTT")
+    return out
+
+
 def collect_numbers(ttt_path: Path) -> dict[str, tuple[str, str]]:
     """{macro_name: (value, provenance)} — every statistic the prose is allowed to quote."""
     records = load(ttt_path)
@@ -106,6 +202,7 @@ def collect_numbers(ttt_path: Path) -> dict[str, tuple[str, str]]:
                 ),
                 "lr 1e-2, K=30",
             )
+    out.update(_joint_numbers(REPO / "results/joint_baseline.jsonl", cells))
     return out
 
 
@@ -276,7 +373,10 @@ def main() -> int:
     tabs = write_tables(
         Path(args.ttt), REPO / "results/joint_baseline.jsonl", paper / "tables/generated"
     )
-    write_numbers(numbers, target, [args.ttt])
+    # Both files feed macros now, so both must feed the digest — otherwise a re-run of the joint
+    # sweep would change the numbers without changing the provenance that is supposed to detect it.
+    joint = REPO / "results/joint_baseline.jsonl"
+    write_numbers(numbers, target, [args.ttt] + ([str(joint)] if joint.exists() else []))
     print(f"tables: {', '.join(tabs)}")
     print(f"figures: {len(art['ceiling']['paths']) + len(art['overadapt']['paths'])} files")
     print(f"numbers: {len(numbers)} macros -> {target}")

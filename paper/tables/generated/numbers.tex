@@ -1,7 +1,7 @@
 %% GENERATED FILE -- do not edit by hand.
 %% Regenerate with: make -C paper artifacts
-%% Built 2026-08-10 from commit 535e83d
-%% Input digest: 402266118895  (phase3_ttt.jsonl)
+%% Built 2026-08-10 from commit 18a8262
+%% Input digest: 1f7dd22b0e07  (phase3_ttt.jsonl, joint_baseline.jsonl)
 %%
 %% results/ is NOT version controlled, so the digest above is the provenance: it changes
 %% whenever the underlying records change, which is what makes a stale numbers.tex
@@ -20,6 +20,9 @@
 \newcommand{\capClearance}{-3.0\%}  % clogp / oracle
 \newcommand{\capLdfifty}{1.6\%}  % clogp / oracle
 \newcommand{\capLipo}{5.9\%}  % clogp / oracle
+\newcommand{\ciWidthMax}{28}  % CI width ratio, multi-task / TTT
+\newcommand{\ciWidthMed}{6}  % CI width ratio, multi-task / TTT
+\newcommand{\ciWidthMin}{3}  % CI width ratio, multi-task / TTT
 \newcommand{\clogpPctAqsoldb}{1.26\%}  % instance K=10
 \newcommand{\clogpPctCaco}{0.21\%}  % instance K=10
 \newcommand{\clogpPctClearance}{-0.26\%}  % instance K=10
@@ -30,13 +33,28 @@
 \newcommand{\domClearance}{0.09}  % corr_train(clogp, y)
 \newcommand{\domLdfifty}{0.22}  % corr_train(clogp, y)
 \newcommand{\domLipo}{0.42}  % corr_train(clogp, y)
+\newcommand{\jointAtom}{-0.89\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointAtomCI}{[-2.30, +0.80]}  % trunk-clustered
+\newcommand{\jointClogp}{-0.98\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointClogpCI}{[-2.40, +0.48]}  % trunk-clustered
+\newcommand{\jointNull}{+0.38\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointNullCI}{[-0.55, +1.29]}  % trunk-clustered
+\newcommand{\jointNullLipo}{+2.00\%}  % lipophilicity only
+\newcommand{\jointNullLipoCI}{[+0.52, +3.57]}  % trunk-clustered
 \newcommand{\nCells}{15480}  % phase3_ttt.jsonl
 \newcommand{\nDivergentDropped}{4}  % divergence rule
 \newcommand{\nEndpoints}{5}  % headline cells
+\newcommand{\nRowsMulti}{10}  % endpoint x aux rows in Table 2
+\newcommand{\nStarMulti}{2}  % multi-task intervals excluding zero
+\newcommand{\nStarTTT}{6}  % TTT intervals excluding zero
 \newcommand{\oraclePctAqsoldb}{9.25\%}  % instance K=10
 \newcommand{\oraclePctCaco}{12.44\%}  % instance K=10
 \newcommand{\oraclePctClearance}{8.54\%}  % instance K=10
 \newcommand{\oraclePctLdfifty}{9.39\%}  % instance K=10
 \newcommand{\oraclePctLipo}{11.06\%}  % instance K=10
+\newcommand{\vsNullAtom}{-1.33\%}  % joint aux - joint null, same cell
+\newcommand{\vsNullAtomCI}{[-2.57, +0.07]}  % trunk-clustered
+\newcommand{\vsNullClogp}{-1.15\%}  % joint aux - joint null, same cell
+\newcommand{\vsNullClogpCI}{[-2.62, +0.25]}  % trunk-clustered
 \newcommand{\worstCaseClogp}{0.9\%}  % lr 1e-2, K=30
 \newcommand{\worstCaseNull}{63.8\%}  % lr 1e-2, K=30

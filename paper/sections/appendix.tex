@@ -19,6 +19,25 @@
 %%   it removes \nDivergentDropped{} of 1200 headline cells and is applied uniformly
 \emph{[pending]}
 
+\section{The multi-task comparison, per endpoint}
+\label{app:multitask}
+
+Section~\ref{sec:multitask} reports this comparison pooled; the per-endpoint breakdown is here
+because it is a negative result about resolution rather than a finding, and the body has five pages.
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{Multi-task training against test-time training.} Multi-task puts the same
+  auxiliary loss in the \emph{training} objective and pays nothing at inference. Both columns are MAE
+  change as a percentage of their own unadapted baseline, scored on identical molecules; $^{*}$ marks
+  an interval excluding zero. Multi-task point estimates are frequently larger, but its intervals are
+  \ciWidthMin--\ciWidthMax$\times$ wider because it is a \emph{between-model} difference while TTT is
+  a \emph{within-model paired} one. Multi-task is three seeds, TTT five.}
+  \label{tab:multitask}
+  \small
+  \input{tables/generated/tab_multitask}
+\end{table}
+
 \section{Controls}
 \label{app:controls}
 

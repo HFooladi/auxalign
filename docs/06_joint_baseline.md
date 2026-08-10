@@ -1,8 +1,9 @@
 # The multi-task control — and why it does not settle the question
 
-**Status: the comparison is UNRESOLVED at this sample size, and that is the finding**
-(2026-08-10, `results/joint_baseline.jsonl`, 240 cells: 5 endpoints × 4 shifted splits × 2 encoders
-× 2 aux × 3 seeds, 0 errors)
+**Status: the comparison is UNRESOLVED at this sample size, and that is the finding. The null arm
+does resolve one sub-question: the effect is not regularization.**
+(2026-08-11, `results/joint_baseline.jsonl`, 360 cells: 5 endpoints × 4 shifted splits × 2 encoders
+× 3 aux × 3 seeds, 0 errors)
 
 Every TTT result faces one objection: if descending a cLogP loss at test time lowers error, why not
 put that loss in the *training* objective and pay nothing at inference? The project could not answer
@@ -29,23 +30,30 @@ separately because `index_select`/`index_add_` are CUDA-nondeterministic and can
 ## 2. Point estimates favour multi-task; intervals refuse to confirm it
 
 Instance arm, K = 10, shifted splits, both as % of their own unadapted baseline, trunk-clustered
-CIs, `*` = excludes zero:
+CIs, `*` = excludes zero. The TTT column is the 5-seed headline; the multi-task column is 3 seeds.
 
 | endpoint | aux | multi-task | TTT |
 |---|---|---|---|
-| AqSolDB | `clogp` | −0.23% [−2.17, +1.63] | **−1.46% [−2.14, −0.98]\*** |
-| AqSolDB | `atom_count` | **−3.76% [−7.74, −0.28]\*** | −0.73% [−1.01, −0.48]\* |
-| lipophilicity | `clogp` | −1.25% [−2.96, +0.25] | −0.40% [−0.70, −0.15]\* |
-| lipophilicity | `atom_count` | −0.92% [−3.29, +1.09] | −0.34% [−0.52, −0.16]\* |
-| Caco-2 | `clogp` | **−4.83% [−9.06, −0.99]\*** | −0.37% [−0.83, +0.00] |
-| Caco-2 | `atom_count` | −3.25% [−6.74, +0.10] | −0.71% [−1.12, −0.28]\* |
-| LD50 | `clogp` | +0.79% [−1.56, +3.59] | −0.09% [−0.16, −0.02]\* |
-| LD50 | `atom_count` | −0.54% [−2.54, +1.31] | −0.51% [−0.81, −0.27]\* |
-| clearance | `clogp` | −0.40% [−4.99, +4.48] | −0.16% [−0.48, +0.05] |
-| clearance | `atom_count` | +1.84% [−1.75, +7.52] | −0.11% [−0.49, +0.15] |
+| AqSolDB | `clogp` | −0.23% [−2.17, +1.63] | **−1.26% [−1.71, −0.88]\*** |
+| AqSolDB | `atom_count` | **−3.76% [−7.74, −0.28]\*** | −0.69% [−0.96, −0.44]\* |
+| AqSolDB | `null_random` | −0.56% [−1.79, +0.67] | +0.06% [+0.01, +0.10]\* |
+| lipophilicity | `clogp` | −1.25% [−2.96, +0.25] | −0.65% [−0.99, −0.35]\* |
+| lipophilicity | `atom_count` | −0.92% [−3.29, +1.09] | −0.34% [−0.48, −0.20]\* |
+| lipophilicity | `null_random` | **+1.96% [+0.50, +3.58]\*** | +0.09% [−0.01, +0.21] |
+| Caco-2 | `clogp` | **−4.83% [−9.06, −0.99]\*** | −0.21% [−1.24, +1.19] |
+| Caco-2 | `atom_count` | −3.25% [−6.74, +0.10] | −1.20% [−2.00, −0.59]\* |
+| Caco-2 | `null_random` | −2.66% [−6.66, +0.91] | +0.08% [+0.02, +0.15]\* |
+| LD50 | `clogp` | +0.79% [−1.56, +3.59] | −0.15% [−0.25, −0.07]\* |
+| LD50 | `atom_count` | −0.54% [−2.54, +1.31] | −0.22% [−0.70, +0.50] |
+| LD50 | `null_random` | +1.35% [−0.53, +3.42] | −0.05% [−0.23, +0.07] |
+| clearance | `clogp` | −0.40% [−4.99, +4.48] | +0.26% [−0.24, +1.01] |
+| clearance | `atom_count` | +1.84% [−1.75, +7.52] | +0.12% [−0.24, +0.52] |
+| clearance | `null_random` | +0.11% [−1.38, +1.59] | +0.21% [+0.04, +0.42]\* |
 
-**Multi-task wins 7 of 10 on the point estimate and only 2 of 10 CIs exclude zero. TTT wins 3 of 10
-on the point estimate and 8 of 10 CIs exclude zero.** The multi-task intervals are 4–10× wider.
+Counting only the descriptor rows: **multi-task wins 7 of 10 on the point estimate with 2 of 10 CIs
+excluding zero; TTT wins 3 of 10 with 6 of 10 excluding zero.** The multi-task intervals are 3–28×
+wider (median 6×). An earlier version of this file said 8 of 10 for TTT and 4–10× on the widths;
+both were computed against the 3-seed TTT column and are corrected above.
 
 ## 3. The width gap is structural, not bad luck
 
@@ -66,6 +74,40 @@ So the honest statement is **not** "multi-task training beats TTT". It is:
 Resolving it needs roughly an order of magnitude more training runs, because between-run variance
 falls as 1/√n. That is a different experiment, not a bigger version of this one.
 
+## 3b. The null arm: it is the descriptor, not the second objective
+
+Multi-task training's point estimates being negative is not by itself evidence that cLogP carries
+chemical information into the trunk. Adding *any* second objective changes the optimization — it is a
+regularizer, it perturbs the effective learning rate, it changes what early stopping sees. So the
+`null_random` arm asks the counterfactual directly: train jointly on a target that is pure noise.
+
+Pooled across all five endpoints, each cell normalized by its own probe baseline:
+
+| training objective | joint − probe | paired vs `null_random` |
+|---|---|---|
+| `clogp` | −0.98% [−2.40, +0.48] | −1.15% [−2.62, +0.25] |
+| `atom_count` | −0.89% [−2.30, +0.80] | −1.33% [−2.57, +0.07] |
+| `null_random` | **+0.38% [−0.55, +1.29]** | — |
+
+**An information-free training target does nothing** — its interval is the tightest of the three and
+sits on zero. So the descriptor arms' negative point estimates are not the regularization any second
+objective would supply. The paired contrast (same endpoint, split, encoder and seed; both joint
+models start from the same initialization, so the difference is only which loss was added) puts the
+descriptors ~1.2% below the null, in the right direction, with intervals that still touch zero.
+
+Two things follow. The multi-task effect, whatever its size, is **attributable to the descriptor**
+rather than to having a second head — which is the same conclusion the TTT arm reaches by a
+completely different route. And on lipophilicity the null objective is significantly *harmful*
+(+2.00% [+0.52, +3.57]; the §2 table reads +1.96% because it normalizes by the endpoint's mean
+baseline rather than per cell), the training-time echo of the over-adaptation result in
+`docs/05_tier3_results.md`: a meaningless auxiliary objective is not free at training time either.
+
+**Caveat on normalization.** Pooling across endpoints whose absolute MAE differs ~2× requires
+normalizing each cell by its own baseline first. Dividing a pooled absolute mean by a pooled baseline
+instead moves `atom_count` from −0.89% [−2.30, +0.80] to −1.88% [−3.67, −0.23] and flips it to
+"significant" — an artifact of weighting toward the highest-error endpoint, not a finding.
+`scripts/paper/build_artifacts.py::_joint_numbers` does the per-cell normalization.
+
 ## 4. What this does and does not do to the paper's claim
 
 **Does not touch the headline.** The central result — the oracle ceiling is flat across endpoints
@@ -78,6 +120,11 @@ reliably measurable, and bounded by a quantity computable in advance — and tha
 alternative is *unresolved at practical sample sizes*, which is itself a reason to be sceptical of
 any TTT paper that reports a multi-task baseline from three seeds without an interval.
 
+**Does strengthen the central mechanism.** §3b shows the multi-task effect tracks the *descriptor*
+and not the presence of a second objective. The TTT arm reaches the same conclusion via the
+oracle-referenced capture law. Two independent routes to "the auxiliary target is the lever, not the
+adaptation machinery" is worth more than either alone.
+
 **Adds a methodological note worth a paragraph.** Comparing TTT to *no adaptation* is cheap because
 it is paired. Comparing TTT to *any retraining baseline* is expensive because it is not. A field that
 reports the first and asserts the second is over-claiming, and the arithmetic above says by how much.
@@ -87,4 +134,7 @@ reports the first and asserts the second is over-claiming, and the arithmetic ab
 ```bash
 CUDA_VISIBLE_DEVICES=0 uv run auxalign joint experiments/configs/joint_baseline.yaml \
     --check-against results/phase3_ttt.jsonl
+CUDA_VISIBLE_DEVICES=0 uv run auxalign joint experiments/configs/joint_null_control.yaml \
+    --check-against results/phase3_ttt.jsonl        # the null arm; appends to the same file
+uv run python scripts/paper/build_artifacts.py      # regenerates every number quoted above
 ```

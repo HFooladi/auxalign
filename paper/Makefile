@@ -56,11 +56,19 @@ check-numbers:
 	@$(PYTHON) $(REPO)/scripts/paper/build_artifacts.py --check-numbers
 
 # The limit is 5 pages EXCLUDING references and appendix, so this is an upper bound.
+# The limit is on the BODY, so a total-page count either fails a compliant paper (refs and appendix
+# push it over) or passes a non-compliant one. What matters is the page the bibliography starts on:
+# everything before it is body, and that page is shared, so body pages = that page number.
 pages: $(MAIN).pdf
 	@n=$$(pdfinfo $(MAIN).pdf | awk '/^Pages:/{print $$2}'); \
-	echo "$(MAIN).pdf: $$n pages total (limit $(PAGE_LIMIT) excl. refs + appendix)"; \
-	if [ "$$n" -le "$(PAGE_LIMIT)" ]; then echo "  OK"; \
-	else echo "  over the limit once refs/appendix are subtracted -- check by eye"; fi
+	ref=$$(for p in $$(seq 1 $$n); do \
+	        if pdftotext -f $$p -l $$p $(MAIN).pdf - 2>/dev/null | grep -q '^References'; \
+	        then echo $$p; break; fi; done); \
+	echo "$(MAIN).pdf: $$n pages total, body ends p$${ref:-?} (limit $(PAGE_LIMIT) excl. refs + appendix)"; \
+	if [ -z "$$ref" ]; then \
+	  echo "  no bibliography found -- cannot separate body from refs"; exit 1; \
+	elif [ "$$ref" -le "$(PAGE_LIMIT)" ]; then echo "  OK -- body within the limit"; \
+	else echo "  OVER: body runs to p$$ref"; exit 1; fi
 
 # Double-blind is not just an empty author block. LaTeX embeds \jobname paths, matplotlib can bake
 # filesystem paths into figure PDFs, and a repo URL pasted from a README sails through

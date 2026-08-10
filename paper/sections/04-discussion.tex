@@ -1,30 +1,25 @@
 \section{Discussion}
 \label{sec:discussion}
 
-%% ~2 short paragraphs + an explicit limitations list. Do not pad.
-%%
-%% P1  What the flat ceiling means for practice: before running TTT, compute corr(aux, y) on your
-%%     training fold. It costs one RDKit pass and it bounds what you can expect. The method is not
-%%     the lever; the auxiliary target is.
-%%
-%% P2  What this says about reading the TTT literature: single-endpoint, single-step-size,
-%%     unreferenced improvements are not portable, and the three measurements that would make them
-%%     portable are cheap.
+The practical reading is short. Before running test-time training on a new endpoint, compute the
+correlation between each candidate auxiliary target and the label on the training fold. It costs one
+descriptor pass, it identifies the auxiliary task worth trying, and it bounds what that task can
+deliver: around a seventh of the available headroom where the correlation is strong, and nothing
+measurable once it is weak. The method is not the lever; the auxiliary target is.
 
-\emph{[discussion pending]}
+The same argument applies to reading results in this area. An improvement reported on one endpoint,
+at one step size, without a ceiling to divide by, is not portable --- not because it is wrong, but
+because none of the three quantities that would let a reader transfer it has been measured. All three
+are cheap. An oracle that adapts on the true residual costs one extra run per cell; a step-size grid
+costs a few more; and the correlation that predicts the outcome costs nothing at all.
 
 \paragraph{Limitations.}
-%% Keep these in the body, not the appendix. Each one sentence.
-\begin{itemize}
-  \setlength{\itemsep}{0pt}
-  \item TTT versus multi-task training is unresolved at these seed counts (\S\ref{sec:multitask});
-        we report point estimates that often favour multi-task and intervals that do not separate.
-  \item Two of \nEndpoints{} endpoints have $n<1200$; their intervals are correspondingly wide and
-        two of five capture estimates span zero.
-  \item All endpoints are regression tasks with computable physicochemical descriptors; a
-        bioactivity endpoint, where no such descriptor exists, is untested and is the obvious
-        next experiment.
-  \item The oracle is an \emph{empirical} ceiling under one arm and step budget, not a bound on
-        what any adaptation procedure could achieve.
-  \item Two encoders, one architecture family each.
-\end{itemize}
+%% Kept in the body, not the appendix: a reader deciding whether to act on this needs them here.
+%% Compressed to a run-in list because the body must fit five pages; the content is unchanged.
+TTT versus multi-task training is unresolved at these seed counts
+(\S\ref{sec:multitask}). Two of \nEndpoints{} endpoints have $n<1200$, and two of five capture
+estimates span zero. The oracle is an \emph{empirical} ceiling under one arm and step budget, not a
+bound on what any adaptation procedure could achieve. We use two encoders, one architecture family
+each. Every endpoint is a regression task for which a correlated physicochemical descriptor
+exists --- a bioactivity endpoint, where none does, is untested and is the experiment this result
+most obviously demands next.

@@ -1,0 +1,30 @@
+# The control the multi-task baseline was missing.
+#
+# joint_baseline.yaml measured clogp and atom_count and found multi-task point estimates often
+# LARGER than TTT's (Caco-2/clogp: -4.83% against -0.37%) with intervals 4-10x wider. That result
+# admits two readings and the run could not separate them:
+#
+#   (a) the auxiliary TARGET helps — the descriptor carries information the trunk can use, or
+#   (b) ANY extra loss term helps — it is regularisation, and the descriptor is irrelevant.
+#
+# Training jointly on `null_random` — a hashed, deterministic, information-free target — separates
+# them. If (b), this run lands at the same -3 to -5% and the whole multi-task comparison is
+# confounded. If (a), it lands at zero and the clogp/atom_count numbers are plausibly real, merely
+# unresolvable at three seeds.
+#
+# `aux` is in JOINT_KEY_FIELDS, so the 240 existing rows are skipped and only the 120 new cells run.
+# head_tasks is unchanged: the head SET must stay fixed across every arm or probe_mae stops matching
+# Phase 3's base_mae (see the joint.py module docstring).
+
+name: joint_baseline
+endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome]
+splits: [scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+aux_tasks: [null_random]
+seeds: [0, 1, 2]
+aux_weights: [1.0]
+instance_cap: 256
+hidden: {mlp: 512, dmpnn: 300}
+epochs: 60
+patience: 12
+device: cuda

@@ -1,25 +1,31 @@
 \section{Introduction}
 \label{sec:intro}
 
-%% ~3 short paragraphs. Do not write them yet; the beats are:
-%%
-%% P1  The premise. TTT adapts on an unlabeled test input by descending an auxiliary loss; under
-%%     chemical-space shift this looks ideal, because a shifted test set is exactly the regime
-%%     TTT was designed for. Cite \citep{sun2020ttt, wang2021tent}.
-%%
-%% P2  The gap. Reported TTT results fix one endpoint, one auxiliary task and one step size, and
-%%     report a mean improvement. None of the three quantities that would let a reader predict
-%%     whether it works on THEIR endpoint is measured: how much benefit was available at all, how
-%%     that changes across endpoints, and what property of the auxiliary task governs it.
-%%
-%% P3  What we do, and the one-sentence answer. State the flat ceiling / collapsing capture result
-%%     with \capAqsoldb{} and \capClearance{}, and say plainly that the limit is a property of the
-%%     auxiliary target rather than of the method.
+Test-time training adapts a model to each unlabeled test input by descending an auxiliary loss before
+predicting \citep{sun2020ttt, wang2021tent}. Molecular property prediction under chemical-space shift
+looks like an ideal application: a held-out scaffold series or a new chemical cluster is exactly the
+regime the method was designed for, and useful auxiliary targets --- physicochemical descriptors ---
+are computable for any molecule without a label.
 
-\emph{[intro pending]}
+Reported results, however, are hard to act on. A typical experiment fixes one endpoint, one auxiliary
+task and one step size, and reports a mean improvement. That number does not tell a reader whether
+the method will work on \emph{their} endpoint, because three quantities go unmeasured: how much
+benefit was available at all, how that availability changes across endpoints, and what property of
+the auxiliary task governs how much of it is realised. Without the first, a small improvement cannot
+be distinguished from a small \emph{opportunity}; without the third, there is no way to choose an
+auxiliary task except by trying it.
+
+We measure all three. Against an oracle that adapts on the true residual --- and therefore bounds
+what any auxiliary task could recover --- the available headroom turns out to be essentially constant
+across \nEndpoints{} endpoints, at \oraclePctClearance{}--\oraclePctCaco{} of baseline error. What
+collapses is how much of it a computable auxiliary task reaches: from \capAqsoldb{} on aqueous
+solubility, where cLogP is the dominant descriptor, to \capClearance{} on microsomal clearance, where
+it is not. Harder endpoints do not have less to gain; they have the same to gain, and the auxiliary
+task fails to reach it. The limit on test-time training here is therefore a property of the auxiliary
+target rather than of the method --- and it is measurable from the training fold, before any model is
+adapted.
 
 \paragraph{Contributions.}
-%% Keep to four, each one sentence, each pointing at its figure or table.
 \begin{itemize}
   \setlength{\itemsep}{0pt}
   \item An \emph{oracle-referenced} measurement of TTT: benefit is reported as a fraction of what
