@@ -122,3 +122,30 @@ def test_by_group_splits_and_sorts_by_magnitude():
 def test_trunk_keys_are_the_documented_ones():
     """A silent change here would repartition every pooled interval in the project."""
     assert TRUNK_KEYS == ("endpoint", "split", "encoder", "seed")
+
+
+def test_divergence_criterion_is_symmetric_and_counted():
+    """The rule must not be a judgement call, and an exclusion must never be silent.
+
+    It removes exactly one cell of 720 at the headline configuration and moves an endpoint's oracle
+    from +1.59% of baseline to -8.79%, so it is decided by a criterion rather than per endpoint.
+    """
+    from auxalign.stats.pooled import divergence_report, divergent
+
+    ok = {"base_mae": 1.0, "delta_mae": -0.2}
+    edge = {"base_mae": 1.0, "delta_mae": 1.0}  # exactly doubled: not yet divergent
+    blown = {"base_mae": 0.445, "delta_mae": 1.178}  # the real one
+    missing = {"base_mae": None, "delta_mae": 0.5}
+
+    assert not divergent(ok)
+    assert not divergent(edge), "the criterion is strictly greater, not >="
+    assert divergent(blown)
+    assert not divergent(missing), "an absent baseline is not evidence of divergence"
+
+    # A large IMPROVEMENT must never be filtered — the rule is about blow-up, not about outliers
+    # in the direction that suits the story.
+    assert not divergent({"base_mae": 0.5, "delta_mae": -5.0})
+
+    rep = divergence_report([ok, edge, blown, missing])
+    assert rep["n_total"] == 4 and rep["n_divergent"] == 1
+    assert rep["cells"][0]["delta_mae"] == pytest.approx(1.178)

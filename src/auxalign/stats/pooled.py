@@ -163,6 +163,44 @@ def significance_counts(records, *, alpha: float = 0.05) -> dict:
     }
 
 
+def divergent(record, *, base_key: str = "base_mae", delta_key: str = "delta_mae") -> bool:
+    """Did adaptation diverge in this cell, rather than adapt?
+
+    Criterion: ``delta_mae > base_mae`` — the adapted model is more than twice as wrong as the
+    unadapted one. That is a solver failure, not a measurement of the aux task, and it is the same
+    phenomenon the lr/K sweep documents deliberately at aggressive step sizes (`null_random` costs
+    +1.40 MAE at lr 1e-2, K=30).
+
+    **Stated as a rule and applied uniformly because it is not neutral.** At the headline
+    configuration it removes exactly **one cell out of 720** — `clearance_microsome` / `umap` /
+    `dmpnn` / seed 1, where ΔMAE is +1.178 against a baseline of 0.445 and only 4% of molecules
+    improve — and dropping it moves that endpoint's oracle from +1.59% of baseline to −8.79%, i.e.
+    from "the ceiling control failed" to "in line with the other four". A filter that changes a
+    headline must be a criterion decided in advance, reported with its count, and shown both ways;
+    it must never be a judgement made per endpoint. `divergence_report` produces the count.
+    """
+    b, d = record.get(base_key), record.get(delta_key)
+    if b is None or d is None or not np.isfinite(b) or not np.isfinite(d):
+        return False
+    return bool(d > b)
+
+
+def divergence_report(records, **kw) -> dict:
+    """How many cells diverged, and which — so an exclusion is never silent."""
+    div = [r for r in records if divergent(r, **kw)]
+    return {
+        "n_total": len(records),
+        "n_divergent": len(div),
+        "cells": [
+            {
+                k: r.get(k)
+                for k in ("endpoint", "split", "encoder", "seed", "aux", "base_mae", "delta_mae")
+            }
+            for r in div
+        ],
+    }
+
+
 def by_group(records, group_key: str, *, value_key: str = "mean_cosine", **kw) -> list[dict]:
     """Pooled effect, exclusion bound and multiplicity-controlled counts, per group.
 
