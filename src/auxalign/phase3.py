@@ -85,6 +85,10 @@ TTT_MEASURE_FIELDS = [
     "spearman_inner_delta",
     "pearson_inner_delta",
     "spearman_absinner_delta",
+    # Which discarded factor carries the inner product's advantage.
+    "spearman_absrmain_delta",
+    "spearman_magnitude_delta",
+    "spearman_normaux_delta",
     "gate_tau",
     "gate_auc",
     "gate_always",
@@ -229,13 +233,24 @@ def _measure_ttt(
     def _col(key):
         return np.array([align_by_row[i].get(key, np.nan) for i in used], dtype=np.float64)
 
-    inner = 2.0 * np.abs(_col("r_main")) * _col("norm_yhat") * _col("norm_aux") * cos
+    abs_r_main = np.abs(_col("r_main"))
+    magnitude = 2.0 * abs_r_main * _col("norm_yhat") * _col("norm_aux")
+    inner = magnitude * cos
 
+    # Attribution. Where the inner product beats the cosine, *which* discarded factor is doing the
+    # work? `magnitude` is the whole scale term with the direction divided out, and `abs_r_main` is
+    # the model's own error magnitude — the factor that is strictly less available at test time
+    # than sign(r_main), which the gate already showed is the unavailable ingredient. Recording
+    # them separately is what makes "the inner product wins by using the label more" checkable
+    # rather than asserted.
     sig = fold_significance(delta, scaffolds, n_boot=spec.n_boot)
     g_d = corr_pair(gate, delta)
     c_d = corr_pair(cos, delta)
     i_d = corr_pair(inner, delta)
     ai_d = corr_pair(np.abs(inner), delta)
+    rm_d = corr_pair(abs_r_main, delta)
+    mag_d = corr_pair(magnitude, delta)
+    na_d = corr_pair(_col("norm_aux"), delta)
 
     # Fit tau on one set of scaffolds, evaluate on the disjoint rest. A molecule-level split would
     # put congeneric near-copies on both sides.
@@ -276,6 +291,9 @@ def _measure_ttt(
         "spearman_inner_delta": i_d["spearman"],
         "pearson_inner_delta": i_d["pearson"],
         "spearman_absinner_delta": ai_d["spearman"],
+        "spearman_absrmain_delta": rm_d["spearman"],
+        "spearman_magnitude_delta": mag_d["spearman"],
+        "spearman_normaux_delta": na_d["spearman"],
         "gate_tau": gv["tau"],
         "gate_auc": gv["auc"],
         "gate_always": gv["eval_always"],

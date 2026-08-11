@@ -1,0 +1,34 @@
+# Attribution for the inner-product result: WHICH discarded factor carries the advantage?
+#
+# phase3_inner_product.yaml established that <grad L_main, grad L_aux> outranks the cosine, and that
+# nearly all of the gap sits on `oracle_residual`. Since that task's aux target IS the residual,
+# r_aux ~= r_main and the inner product is roughly proportional to r_main^2 -- so the suspicion is
+# that it wins by encoding the model's own error magnitude, which is strictly LESS available at test
+# time than sign(r_main). That cannot be checked from the first run: only cell means are persisted,
+# not per-molecule factors.
+#
+# This run records the correlation of each factor separately -- |r_main| alone, the full magnitude
+# term with direction divided out, and ||grad L_aux|| alone -- beside the cosine and the inner
+# product on identical molecules. If rho(|r_main|, dMAE) alone reproduces the inner product's
+# advantage on oracle_residual, the attribution is settled.
+#
+# Deliberately tiny: the question is about one task's decomposition, not a population estimate.
+# 1 endpoint x 2 splits x 2 encoders x 2 seeds = 8 trunks, 48 cells.
+
+name: phase3_inner_attrib
+endpoints: [aqsoldb]
+splits: [scaffold, umap]
+encoders: [mlp, dmpnn]
+aux_tasks: [clogp, atom_count, denoise_feat, feat_stat_match, null_random, oracle_residual]
+seeds: [0, 1]
+regime: probe
+steps: [10]
+arms: [instance]
+ttt_lr: 0.001
+ttt_optimizer: sgd
+instance_cap: 256
+hidden: {mlp: 512, dmpnn: 300}
+epochs: 60
+patience: 12
+device: cuda
+n_boot: 2000
