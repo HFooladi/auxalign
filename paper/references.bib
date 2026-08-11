@@ -2,10 +2,15 @@
 %% NOTE: bibtex has no comment character inside an entry -- a stray percent sign silently drops
 %% the entry, which `make bibtex-checked` is written to catch. Note also that an at-sign anywhere
 %% in this file, even in a line like this one, starts a new entry as far as bibtex is concerned.
+%%
+%% House style, matched to ../MolTTT and ../BindTTT: one space either side of `=`, no trailing
+%% comma on the last field, author names spelled the way the author spells them (`Efros, Alexei A.`,
+%% not `Efros, Alexei` -- bibtex will not merge the two and plainnat renders them differently),
+%% and no `and others`: an abbreviated author list here is indistinguishable from a mistake.
 
 @inproceedings{sun2020ttt,
   title = {Test-Time Training with Self-Supervision for Generalization under Distribution Shifts},
-  author = {Sun, Yu and Wang, Xiaolong and Liu, Zhuang and Miller, John and Efros, Alexei and Hardt, Moritz},
+  author = {Sun, Yu and Wang, Xiaolong and Liu, Zhuang and Miller, John and Efros, Alexei A. and Hardt, Moritz},
   booktitle = {International Conference on Machine Learning},
   year = {2020},
   volume = {119},
@@ -15,12 +20,12 @@
 
 @inproceedings{gandelsman2022ttt,
   title = {Test-Time Training with Masked Autoencoders},
-  author = {Gandelsman, Yossi and Sun, Yu and Chen, Xinlei and Efros, Alexei},
+  author = {Gandelsman, Yossi and Sun, Yu and Chen, Xinlei and Efros, Alexei A.},
   booktitle = {Advances in Neural Information Processing Systems},
   year = {2022},
   volume = {35},
   pages = {29374--29385},
-  publisher = {Curran Associates, Inc.},
+  publisher = {Curran Associates, Inc.}
 }
 
 @article{wang2025ttt,
@@ -34,18 +39,18 @@
 }
 
 @article{delaney2004esol,
-  title   = {ESOL: Estimating Aqueous Solubility Directly from Molecular Structure},
-  author  = {Delaney, John S.},
+  title = {ESOL: Estimating Aqueous Solubility Directly from Molecular Structure},
+  author = {Delaney, John S.},
   journal = {Journal of Chemical Information and Computer Sciences},
   year = {2004},
-  volume = {44}, 
-  number = {3}, 
+  volume = {44},
+  number = {3},
   pages = {1000--1005}
 }
 
-@article{huang2021tdc,
-  title   = {Therapeutics Data Commons: Machine Learning Datasets and Tasks for Drug Discovery and Development},
-  author  = {Huang, Kexin and Fu, Tianfan and Gao, Wenhao and others},
-  journal = {NeurIPS Datasets and Benchmarks},
-  year    = {2021}
+@inproceedings{huang2021tdc,
+  title = {Therapeutics Data Commons: Machine Learning Datasets and Tasks for Drug Discovery and Development},
+  author = {Huang, Kexin and Fu, Tianfan and Gao, Wenhao and Zhao, Yue and Roohani, Yusuf and Leskovec, Jure and Coley, Connor W. and Xiao, Cao and Sun, Jimeng and Zitnik, Marinka},
+  booktitle = {Advances in Neural Information Processing Systems Datasets and Benchmarks Track},
+  year = {2021}
 }
