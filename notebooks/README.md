@@ -1,0 +1,63 @@
+# Notebooks
+
+Two different things live here.
+
+**`01_how_auxalign_works.ipynb`** is a guided tour of the machinery for someone who has not read the
+code — what the identity is, what each stage does, what a record looks like. Read it first if you are
+new to the repo.
+
+**`02`–`07` are a decision audit.** Each section is one choice the pipeline makes, the counterfactual
+computed live, and the effect that choice has on a number in the paper. They exist so that nothing
+goes into a submission that cannot be defended line by line.
+
+| Notebook | Stage | The decision that matters most |
+|---|---|---|
+| [02](02_data_and_splits.ipynb) | data and splits | grouped assignment — the sequential alternative gives a **4-molecule test fold** |
+| [03](03_training_and_heads.ipynb) | training, head calibration | the ridge surface — same trunk, same task, $\|h\|$ from **0.001 to 0.999** |
+| [04](04_the_instrument.ipynb) | the measurement | `eval_mode` — with dropout live, $h$ misses its closed form by **0.28** |
+| [05](05_test_time_training.ipynb) | test-time training | the $(\mathrm{lr}, K)$ grid — an information-free target costs **+97.7%** of baseline |
+| [06](06_statistics.ipynb) | statistics | the divergence rule — 4 cells in 1200 move Caco-2's oracle by **20 points** |
+| [07](07_results.ipynb) | results | the dependency map: which claims survive which decisions going the other way |
+
+## Running them
+
+```bash
+uv sync
+uv run jupyter lab notebooks/          # kernel: "auxalign (.venv)"
+```
+
+`02`–`04` train small models on CPU (1–3 minutes each). `05` trains one and then reads the sweep
+files. `06` and `07` only read `results/*.jsonl` and finish in under a minute.
+
+`results/` is not version controlled, so `06` and `07` need the sweeps to have been run — see the
+`Reproduce` block at the end of each file in `docs/`.
+
+## Editing
+
+Every `.ipynb` is paired with a `.py:percent` sibling. **The `.py` is the source of truth** — it is
+what diffs and reviews cleanly. After editing either side:
+
+```bash
+uv run jupytext --sync notebooks/*.py
+uv run jupyter nbconvert --to notebook --execute --inplace \
+    --ExecutePreprocessor.kernel_name=auxalign notebooks/0X_....ipynb
+```
+
+Re-execute before committing. Several of these notebooks caught errors in the paper *because* they
+are executed rather than written from memory, and a stale notebook cannot do that.
+
+## Things these notebooks corrected
+
+Kept as a record, because it is the argument for writing them:
+
+- The paper's `|corr(cLogP, y)|` axis is a **whole-dataset** statistic; the prose said "on the
+  training fold". The train-fold value is not a property of the endpoint at all — on Caco-2 it is
+  0.419 under the MW split and 0.012 under the cLogP split (02 §2a).
+- `CLAUDE.md` said alignment is monotone in *the auxiliary head's* ridge. It is monotone in **both**
+  heads' ridges, and the effect needs both shrunk (03 §4a).
+- The main-head freeze is justified in general terms in the codebase, but only `variance_min` and
+  `aug_consistency` can reach the main head at all. For every task in a headline claim the gradient
+  is exactly zero (05 §2).
+- `\worstCaseNull` was quoted at 63.8% beside a figure whose own scope gives 97.7% (05 §4).
+- Scaffold clustering is described as correcting a large inflation; on these folds it retains
+  0.80–1.00 of the sample, and the appendix now says so (06 §2).
