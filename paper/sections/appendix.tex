@@ -6,6 +6,16 @@ Five public regression endpoints, all read from local copies of the TDC distribu
 downloads at run time. Sizes are after RDKit parsing, and fold sizes are quoted for the scaffold
 split (the others differ by at most one group).
 
+The ordering statistic $|r|$ is computed over the whole dataset rather than the training fold. This
+is deliberate: it is a per-endpoint descriptor and the headline figure has one point per endpoint,
+but the training fold differs by split, and the train-fold correlation is not stable across them ---
+on Caco-2 it is $0.419$ under the MW split and $\mathbf{0.012}$ under the cLogP split, which holds
+out the most lipophilic molecules and so removes cLogP's association with the label from the
+training data almost entirely. There is no single train-fold value to quote. The statistic therefore
+reads test labels, and is used only to order and label endpoints --- never to fit, select or gate
+anything, so it cannot enter a result. The \emph{design rule} of \S\ref{sec:rule} is a different
+quantity, computed per cell on the training fold alone.
+
 \begin{center}
 \small
 \begin{tabular}{llrrrr}

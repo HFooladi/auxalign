@@ -38,16 +38,56 @@ from .viz import (
 
 SHIFTED = ("scaffold", "umap", "mw", "logp")
 
-# |corr(clogp, y)| on the train fold, the axis the whole argument is ordered by. Measured, not
-# assumed — `scripts` recompute these from the endpoints; they are pinned here so a figure cannot
-# silently reorder itself if a loader changes.
+# |corr(clogp, y)| over the **whole dataset** — the axis the argument is ordered by. Pinned here so a
+# figure cannot silently reorder itself if a loader changes; `compute_clogp_dominance` derives them
+# and `test_clogp_dominance_matches_data` (slow) holds the two together.
+#
+# **Whole dataset, deliberately, and NOT the train fold.** This is a per-endpoint descriptor and the
+# headline figure has one point per endpoint, but the train fold differs per split — and the
+# train-fold correlation varies enormously across splits, because a property split removes the very
+# relationship being measured. Measured on Caco-2: 0.419 on the `mw` split against **0.012** on the
+# `logp` split, which holds out the most lipophilic molecules and so strips cLogP's association with
+# the label out of the training data almost entirely. There is no single "training fold" value to
+# quote, so the axis uses all molecules.
+#
+# That means the axis reads test labels. It is used only to *describe and order* the endpoints —
+# never to fit, select or gate anything — so it cannot leak into a result. The paper must say
+# "across the dataset" rather than "on the training fold"; an earlier draft said the latter and was
+# wrong. The **design rule** in §3.2 is a genuinely different quantity, computed per cell on the
+# train fold alone by `measure.design.target_stats`, and that wording is correct as it stands.
 CLOGP_DOMINANCE = {
-    "aqsoldb": 0.609,
-    "lipophilicity": 0.416,
-    "caco2_wang": 0.354,
-    "ld50_zhu": 0.221,
-    "clearance_microsome": 0.090,
+    "aqsoldb": 0.609,  # 0.608778
+    "lipophilicity": 0.415,  # 0.415450 — was pinned at 0.416, off by more than its own rounding
+    "caco2_wang": 0.354,  # 0.353868
+    "ld50_zhu": 0.221,  # 0.220676
+    "clearance_microsome": 0.090,  # 0.090004
 }
+
+
+def compute_clogp_dominance(names=None, *, split: str = "random", seed: int = 0) -> dict:
+    """Recompute :data:`CLOGP_DOMINANCE` from the endpoints.
+
+    `split` and `seed` only decide which molecules get *loaded* and in what order — the correlation
+    is taken over every molecule in the endpoint, so the result is split-invariant. `random` is the
+    default purely because it is the cheapest to construct (no UMAP, no RDKit descriptor pass).
+    """
+    import numpy as np
+    from rdkit import Chem
+    from rdkit.Chem import Crippen
+
+    from .data.loaders import load_endpoint
+
+    out = {}
+    for name in names or CLOGP_DOMINANCE:
+        ep = load_endpoint(name, split=split, seed=seed)
+        lp = np.full(len(ep.smiles), np.nan)
+        for i, s in enumerate(ep.smiles):
+            m = Chem.MolFromSmiles(s)
+            if m is not None:
+                lp[i] = Crippen.MolLogP(m)
+        ok = np.isfinite(lp)
+        out[name] = abs(float(np.corrcoef(lp[ok], np.asarray(ep.y)[ok])[0, 1]))
+    return out
 
 PRETTY = {
     "aqsoldb": "AqSolDB\n(logS)",

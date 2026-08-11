@@ -8,8 +8,9 @@
   \centering
   \includegraphics{figures/generated/fig_ceiling.pdf}
   \caption{\textbf{The available benefit does not change across endpoints; the realized benefit
-  collapses.} Each point is an endpoint, ordered by $|r| = |\mathrm{corr}(\text{cLogP}, y)|$ on the
-  training fold. \emph{Oracle} adapts on the true residual and therefore bounds what any auxiliary
+  collapses.} Each point is an endpoint, ordered by $|r| = |\mathrm{corr}(\text{cLogP}, y)|$ across
+  the dataset --- a descriptor used to order and label the endpoints, never to fit or select
+  anything. \emph{Oracle} adapts on the true residual and therefore bounds what any auxiliary
   task could recover under the same arm, step budget and learning rate; \emph{cLogP} is the same
   procedure on a target computable for an unlabeled molecule. Both are MAE reduction as a percentage
   of the unadapted baseline, on the same molecules, 95\% intervals bootstrapped over trunks; the
