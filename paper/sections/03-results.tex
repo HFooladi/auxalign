@@ -75,7 +75,8 @@ auxiliary task rather than provably the best one.
   magnitude. cLogP has a wide regime in which it helps and reaches its best value at
   $(\text{lr}=10^{-2}, K=3)$ --- better than the setting usually reported. The self-supervised and
   output-space objectives have \emph{no} such regime: they sit at zero for small steps and do severe
-  damage at large ones, up to \worstCaseNull{} of baseline error for an information-free target.}
+  damage at large ones, up to \worstCaseNullPhys{} of baseline error on these two endpoints for an
+  information-free target.}
   \label{fig:overadapt}
 \end{figure}
 
@@ -83,8 +84,9 @@ Auxiliary objectives are routinely reported as neutral when they fail to help --
 At the single setting these results are usually measured at, ours agree: denoising, feature-statistic
 matching and an information-free random target all sit at zero. Figure~\ref{fig:overadapt} shows
 that this is an artifact of the step size. Raising the learning rate to $10^{-2}$ and the step count
-to $30$, the same three objectives do severe damage, up to \worstCaseNull{} of baseline error for
-the random target. cLogP over-adapts eventually as well; the distinction is that it has a wide regime
+to $30$, the same three objectives do severe damage: on the two endpoints of
+Figure~\ref{fig:overadapt} the random target costs \worstCaseNullPhys{} of baseline error, and
+\worstCaseNull{} pooled across all \nEndpoints{}. cLogP over-adapts eventually as well; the distinction is that it has a wide regime
 in which it helps and they have none.
 
 Two consequences. A null reported at one $(\text{lr}, K)$ is weak evidence about an auxiliary task,

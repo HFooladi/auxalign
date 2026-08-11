@@ -182,9 +182,13 @@ def collect_numbers(ttt_path: Path) -> dict[str, tuple[str, str]]:
         )
         out[f"baseMae{rom}"] = (_fmt(base, 3), "unadapted MAE")
 
-    # The two numbers the safety claim rests on.
+    # The two numbers the safety claim rests on, at two scopes. The over-adaptation FIGURE shows only
+    # the two physicochemical endpoints, so the number quoted beside it must have that scope too —
+    # pooling all five gives 63.8% where the figure's own endpoints give 97.8%, and a reader
+    # comparing the two would be right to think one of them was wrong.
+    PHYS = ("aqsoldb", "lipophilicity")
     for aux, name in (("null_random", "Null"), ("clogp", "Clogp")):
-        v = [
+        base_sel = [
             r
             for r in records
             if not r.get("skip_reason")
@@ -195,13 +199,19 @@ def collect_numbers(ttt_path: Path) -> dict[str, tuple[str, str]]:
             and r["split"] in SHIFTED
             and r.get("base_mae")
         ]
-        if v:
-            out[f"worstCase{name}"] = (
-                _fmt(
-                    100 * float(np.mean([r["delta_mae"] / r["base_mae"] for r in v])), 1, pct=True
-                ),
-                "lr 1e-2, K=30",
-            )
+        for suffix, v, why in (
+            ("", base_sel, "lr 1e-2, K=30, all endpoints"),
+            ("Phys", [r for r in base_sel if r["endpoint"] in PHYS], "lr 1e-2, K=30, fig scope"),
+        ):
+            if v:
+                out[f"worstCase{name}{suffix}"] = (
+                    _fmt(
+                        100 * float(np.mean([r["delta_mae"] / r["base_mae"] for r in v])),
+                        1,
+                        pct=True,
+                    ),
+                    why,
+                )
     out.update(_joint_numbers(REPO / "results/joint_baseline.jsonl", cells))
     return out
 
