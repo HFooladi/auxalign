@@ -77,6 +77,14 @@ TTT_MEASURE_FIELDS = [
     "spearman_gate_delta",
     "spearman_cos_delta",
     "pearson_gate_delta",
+    # The inner-product proxy, recorded beside the cosine so the two are always compared on
+    # identical molecules rather than across runs.
+    "mean_inner",
+    "mean_norm_yhat",
+    "mean_norm_aux",
+    "spearman_inner_delta",
+    "pearson_inner_delta",
+    "spearman_absinner_delta",
     "gate_tau",
     "gate_auc",
     "gate_always",
@@ -205,9 +213,29 @@ def _measure_ttt(
         dtype=np.float64,
     )
 
+    # The gradient INNER PRODUCT, not merely its sign. To first order the adaptation step changes
+    # the main loss by `ΔL_main ≈ -η·⟨∇L_main, ∇L_aux⟩`, so the inner product is the predicted
+    # *magnitude* of the improvement while the cosine is only its direction. Sun et al. (2020,
+    # Fig. 4) correlate TTT improvement with this quantity rather than with the cosine, and the
+    # comparison was never made here.
+    #
+    # No extra backward pass: `sample_alignment` already computes every factor and then discards
+    # the norms. Since the main loss is MSE, ‖∇L_main‖ = 2·|r_main|·‖∇ŷ‖, hence
+    #
+    #     ⟨∇L_main, ∇L_aux⟩ = ‖∇L_main‖·‖∇L_aux‖·cos = 2·|r_main|·norm_yhat·norm_aux·cos_full
+    #
+    # which holds for ANY aux loss, not only the scalar-MSE ones — it never touches `h`.
+    # `test_inner_product_identity` pins it against a directly computed inner product.
+    def _col(key):
+        return np.array([align_by_row[i].get(key, np.nan) for i in used], dtype=np.float64)
+
+    inner = 2.0 * np.abs(_col("r_main")) * _col("norm_yhat") * _col("norm_aux") * cos
+
     sig = fold_significance(delta, scaffolds, n_boot=spec.n_boot)
     g_d = corr_pair(gate, delta)
     c_d = corr_pair(cos, delta)
+    i_d = corr_pair(inner, delta)
+    ai_d = corr_pair(np.abs(inner), delta)
 
     # Fit tau on one set of scaffolds, evaluate on the disjoint rest. A molecule-level split would
     # put congeneric near-copies on both sides.
@@ -242,6 +270,12 @@ def _measure_ttt(
         "spearman_gate_delta": g_d["spearman"],
         "pearson_gate_delta": g_d["pearson"],
         "spearman_cos_delta": c_d["spearman"],
+        "mean_inner": float(np.nanmean(inner)),
+        "mean_norm_yhat": float(np.nanmean(_col("norm_yhat"))),
+        "mean_norm_aux": float(np.nanmean(_col("norm_aux"))),
+        "spearman_inner_delta": i_d["spearman"],
+        "pearson_inner_delta": i_d["pearson"],
+        "spearman_absinner_delta": ai_d["spearman"],
         "gate_tau": gv["tau"],
         "gate_auc": gv["auc"],
         "gate_always": gv["eval_always"],

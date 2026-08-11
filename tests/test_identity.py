@@ -81,6 +81,52 @@ def test_general_identity_exact(endpoint, task_name):
         assert cos_direct == pytest.approx(np.sign(r_main) * cosine(g_yhat, g_aux), abs=TOL)
 
 
+@pytest.mark.parametrize("task_name", ["clogp", "atom_count", "null_random", "ecfp1024"])
+def test_inner_product_identity(endpoint, task_name):
+    """⟨∇L_main, ∇L_aux⟩ ≡ 2·|r_main|·‖∇ŷ‖·‖∇L_aux‖·cos_full, from the stored fields alone.
+
+    `phase3` reconstructs the gradient inner product — the first-order predicted change in the main
+    loss, and the quantity Sun et al. (2020) correlate with TTT improvement — from what
+    `sample_alignment` already records, rather than by a third backward pass. If that arithmetic is
+    wrong, `spearman_inner_delta` is measuring nothing in particular, so it is pinned here against a
+    directly computed inner product.
+
+    Parametrized across `scalar_mse` and non-`scalar_mse` tasks on purpose: unlike the h-split, this
+    identity uses only ‖∇L_main‖ = 2·|r_main|·‖∇ŷ‖ and must therefore hold for *every* aux loss.
+    `ecfp1024` rather than a Tier-C task supplies the non-scalar case, because every Tier-C loss
+    draws a fresh mask/view from an RNG that advances per call. This test is the one place that
+    compares **two separate** `task.loss` evaluations — the direct one here and the one inside
+    `sample_alignment` — so a stochastic loss would fail it for a reason that has nothing to do with
+    the arithmetic under test. (`test_general_identity_exact` covers `contrastive`; it derives both
+    sides from a single evaluation, so the sampling cancels.)
+    """
+    task, model = build_fitted(task_name, endpoint)
+    params = [p for _, p in model.named_trunk_params]
+    checked = 0
+    for idx in endpoint.test[:6]:
+        batch = make_batch(endpoint, [int(idx)], "mlp", "cpu", dtype=DTYPE)
+        with temporarily_require_grad(params):
+            y_hat = model.forward_main(batch.inp)
+            g_yhat = flat_grad(y_hat.sum(), params)
+            g_aux = flat_grad(task.loss(model, batch).loss, params)
+            r_main = float((y_hat - batch.y)[0].detach())
+        if abs(r_main) < 1e-8:
+            continue
+        direct = float(torch.dot(2.0 * r_main * g_yhat, g_aux))
+
+        rec = sample_alignment(model, task, endpoint, int(idx), "mlp", "cpu", dtype=DTYPE)
+        reconstructed = (
+            2.0 * abs(rec["r_main"]) * rec["norm_yhat"] * rec["norm_aux"] * rec["cos_full"]
+        )
+        # Relative tolerance: the inner product carries two gradient norms, so its scale is set by
+        # the trunk rather than bounded in [-1, 1] like every other quantity in this file.
+        assert reconstructed == pytest.approx(direct, rel=1e-9, abs=1e-12), (
+            f"{task_name} row {idx}: the stored norms do not reproduce ⟨∇L_main, ∇L_aux⟩"
+        )
+        checked += 1
+    assert checked, f"{task_name}: every row had a degenerate residual; nothing was tested"
+
+
 @pytest.mark.parametrize("task_name", ["clogp", "mw", "null_random"])
 def test_two_pass_shortcut(endpoint, task_name):
     """Test 3: ∇L_aux == 2·r_aux·∇ẑ, which licenses recovering h without a third backward pass."""

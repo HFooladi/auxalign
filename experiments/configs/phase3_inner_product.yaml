@@ -1,0 +1,45 @@
+# Gradient INNER PRODUCT vs cosine as the TTT proxy.
+#
+# Sun et al. (2020, Fig. 4) correlate TTT improvement with the gradient inner product; this project
+# has used the cosine throughout. They differ by exactly the two gradient norms:
+#
+#   <grad L_main, grad L_aux> = 4·r_main·r_aux·||grad yhat||·||grad zhat||·h     (keeps magnitudes)
+#   cos(grad L_main, grad L_aux) = sign(r_main)·sign(r_aux)·h                    (discards all four)
+#
+# To first order dL_main ~= -eta·<grad L_main, grad L_aux>, so the inner product is the predicted
+# *size* of the improvement and the cosine only its direction. The question this run answers is
+# narrow and empirical: on identical molecules, does the inner product rank ttt outcomes better
+# than the cosine does? The baseline to beat is rho(cos, dMAE) = -0.826 on the headline cells.
+#
+# **Why this needs its own results-dir.** Trunks are not checkpointed, so the new
+# `spearman_inner_delta` field can only be filled by recomputing cells — but the 15,480-row
+# phase3_ttt.jsonl is keyed on (endpoint, split, encoder, aux, seed, arm, steps, lr) and would
+# therefore skip every one of them as already done. Writing here keeps the merged file untouched
+# and makes the comparison a clean re-measurement rather than a partial overwrite.
+#
+# Scope: one (arm, K, lr) point -- the headline configuration -- on the two physicochemical
+# endpoints, 4 shifted splits, 2 encoders, 3 seeds, all 6 aux tasks. 48 trunks, 288 cells. The
+# question is about a within-cell correlation, so cell count is what matters, not seed count; 3
+# seeds is the screening convention and this is a screen.
+#
+# Run:
+#   CUDA_VISIBLE_DEVICES=<idle gpu> uv run auxalign phase3 \
+#       experiments/configs/phase3_inner_product.yaml --results-dir results/inner
+
+name: phase3_inner
+endpoints: [aqsoldb, lipophilicity]
+splits: [scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+aux_tasks: [clogp, atom_count, denoise_feat, feat_stat_match, null_random, oracle_residual]
+seeds: [0, 1, 2]
+regime: probe
+steps: [10]
+arms: [instance]
+ttt_lr: 0.001
+ttt_optimizer: sgd
+instance_cap: 256
+hidden: {mlp: 512, dmpnn: 300}
+epochs: 60
+patience: 12
+device: cuda
+n_boot: 2000
