@@ -90,14 +90,23 @@ targets are — `oracle_label` measures |h| = 0.12 at init and 1.00 with both he
 Hence `aux_head_regime` and `refit_main_head`. Never read an alignment number without checking which
 regime produced it.
 
-**Alignment is strongly monotone in the aux head's regularization.** Same trunk, same task: cosine
-+0.12 at head ridge 1e-8 and +0.94 at 1e4 (`docs/01_phase0_results.md` §5). As α grows the ridge
-solution tends to `Zᵀt` and the main head to `Zᵀy`, which are parallel when the targets correlate.
+**Alignment is strongly monotone in the head regularization — in BOTH heads, not just the aux one.**
+Same trunk, same task: cosine +0.12 at head ridge 1e-8 and +0.94 at 1e4
+(`docs/01_phase0_results.md` §5). As α grows the ridge solution tends to `Zᵀt` and the main head to
+`Zᵀy`, which are parallel when the targets correlate.
+
+That derivation needs *both* heads shrunk, and the shorthand "monotone in the aux head's ridge" hides
+it. Sweeping the two jointly on caco2/scaffold (`notebooks/03_training_and_heads.py` §4a) gives a
+surface, not a curve: with `λ_main = 1e-4`, sweeping `λ_aux` over twelve orders of magnitude only
+reaches |h| ≈ 0.22, while with `λ_main ≥ 1` it reaches 0.98–1.00. Across the grid |h| for a *single*
+task on a *single* trunk spans **0.001 to 0.999**. So a cell's alignment is only interpretable
+against its own `(λ_main, λ_aux)`.
+
 The ridge is therefore **selected on validation** and recorded per cell (`head_alpha`,
 `n_train_per_feature`, `underdetermined`). Two consequences for anyone adding a gate or a claim:
 never threshold on an absolute cosine magnitude (it is gating a nuisance parameter — use separation
 from the `null_random` floor measured in the same run), and never compare an alignment number across
-runs whose head regularization differs.
+runs whose head regularization differs — *either* head's.
 
 ## Three flags that look similar and are not
 
