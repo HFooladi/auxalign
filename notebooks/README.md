@@ -19,10 +19,29 @@ goes into a submission that cannot be defended line by line.
 | [06](06_statistics.ipynb) | statistics | the divergence rule — 4 cells in 1200 move Caco-2's oracle by **20 points** |
 | [07](07_results.ipynb) | results | the dependency map: which claims survive which decisions going the other way |
 
+## Committed notebooks carry no outputs
+
+`nbstripout` runs as a pre-commit hook, so every `.ipynb` in git is output-free — a few tens of KB
+instead of a few hundred. **They will render blank on GitHub.** That is the deliberate trade: the
+`.py` sibling is the reviewable source, and the outputs are one command away.
+
+Before the hook was installed these seven notebooks were committed with their outputs: **2.4 MB of
+base64 PNGs**, re-diffed in full every time a plot changed. After: 205 KB.
+
+```bash
+make hooks        # ONCE per clone — installs .git/hooks/pre-commit
+make notebooks    # sync + execute all of them; figures appear locally
+```
+
+`make hooks` is not optional and not automatic. This repo shipped `.pre-commit-config.yaml` from the
+first commit and the hook was never installed, which is invisible until you look at what got
+committed.
+
 ## Running them
 
 ```bash
 uv sync
+make hooks
 uv run jupyter lab notebooks/          # kernel: "auxalign (.venv)"
 ```
 
@@ -34,14 +53,17 @@ files. `06` and `07` only read `results/*.jsonl` and finish in under a minute.
 
 ## Editing
 
-Every `.ipynb` is paired with a `.py:percent` sibling. **The `.py` is the source of truth** — it is
-what diffs and reviews cleanly. After editing either side:
+Every `.ipynb` is paired with a `.py:percent` sibling, and jupytext keeps them in sync on commit.
+**The `.py` is the source of truth** — it is what diffs and reviews cleanly.
 
 ```bash
-uv run jupytext --sync notebooks/*.py
-uv run jupyter nbconvert --to notebook --execute --inplace \
-    --ExecutePreprocessor.kernel_name=auxalign notebooks/0X_....ipynb
+make notebooks         # sync + execute everything
+make notebooks-check   # do they all still run from their stripped state?
 ```
+
+`notebooks-check` executes a scratch copy so the working tree stays clean. Use it before a release:
+a notebook that "works" only because it is holding stale outputs is not working, and stripping means
+you no longer have those stale outputs to hide behind.
 
 Re-execute before committing. Several of these notebooks caught errors in the paper *because* they
 are executed rather than written from memory, and a stale notebook cannot do that.

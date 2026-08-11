@@ -46,6 +46,7 @@ import torch
 
 warnings.filterwarnings("ignore")
 
+from auxalign.harness.paths import REPO_ROOT
 from auxalign.auxtasks import registry
 from auxalign.batching import make_batch, model_dtype
 from auxalign.data.loaders import load_endpoint
@@ -57,7 +58,10 @@ from auxalign.viz import CATEGORICAL_COLORS, NEUTRAL, apply_publication_style, f
 
 C = apply_publication_style(context="notebook")
 DEV = "cpu"
-REPO = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
+# Not `Path.cwd().parent`: that heuristic only holds when the kernel was started inside
+# notebooks/, and breaks the moment a notebook is executed from anywhere else (which
+# `make notebooks-check` does). REPO_ROOT is derived from the installed package location.
+REPO = Path(REPO_ROOT)
 SHIFTED = ("scaffold", "umap", "mw", "logp")
 
 ep = load_endpoint("caco2_wang", split="scaffold", seed=0)

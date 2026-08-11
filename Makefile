@@ -2,10 +2,22 @@
 GPU ?= 2
 RUN := CUDA_VISIBLE_DEVICES=$(GPU) uv run
 
-.PHONY: sync test test-all lint format smoke phase0 ladder phase2 lipo clean
+.PHONY: sync hooks test test-all lint format notebooks notebooks-check smoke phase0 ladder \
+        phase2 lipo clean
+
+# Notebooks in commit order: 01 is the tour, 02-07 the decision audit. Order matters for
+# `make notebooks` only in that a failure should surface at the earliest broken stage.
+NOTEBOOKS := $(sort $(wildcard notebooks/*.py))
+NB_IPYNB  := $(patsubst %.py,%.ipynb,$(NOTEBOOKS))
 
 sync:
 	uv sync
+
+# Run this once per clone. The .pre-commit-config.yaml existing does NOT mean the hook is active,
+# and an inactive hook is indistinguishable from a working one until you inspect what got committed.
+hooks:
+	uv run pre-commit install
+	@echo "installed; verify with: uv run pre-commit run --all-files"
 
 test:
 	uv run pytest tests/ -q
@@ -20,6 +32,38 @@ lint:
 format:
 	uv run ruff check --fix src/auxalign tests
 	uv run ruff format src/auxalign tests
+
+# Committed notebooks carry no outputs (nbstripout), so this is how a reader gets the figures back.
+# 02-04 train small models on CPU; 05 trains one then reads the sweeps; 06-07 read results/ only.
+notebooks:
+	uv run jupytext --sync notebooks/*.py
+	@for nb in $(NB_IPYNB); do \
+	  echo "--- executing $$nb"; \
+	  uv run jupyter nbconvert --to notebook --execute --inplace \
+	    --ExecutePreprocessor.kernel_name=auxalign \
+	    --ExecutePreprocessor.timeout=2000 $$nb || exit 1; \
+	done
+	@echo "all notebooks executed; outputs are LOCAL ONLY and will be stripped on commit"
+
+# Does every notebook still run from its committed, output-free state? Executes a scratch copy so
+# the working tree stays stripped — a notebook that only "runs" because it is holding stale outputs
+# is not running.
+#
+# The copy lives in notebooks/ rather than a temp dir on purpose: nbconvert sets the kernel's cwd to
+# the notebook's own directory, and these notebooks resolve results/ relative to the repo. Running
+# them out of /tmp fails for a reason that has nothing to do with the notebook being broken.
+notebooks-check:
+	@status=0; \
+	uv run jupytext --sync notebooks/*.py >/dev/null 2>&1; \
+	for nb in $(NB_IPYNB); do \
+	  scratch=notebooks/.check_$$(basename $$nb); \
+	  cp $$nb $$scratch; \
+	  if uv run jupyter nbconvert --to notebook --execute --inplace \
+	       --ExecutePreprocessor.kernel_name=auxalign \
+	       --ExecutePreprocessor.timeout=2000 $$scratch >/dev/null 2>&1; \
+	  then echo "  OK   $$nb"; else echo "  FAIL $$nb"; status=1; fi; \
+	  rm -f $$scratch; \
+	done; exit $$status
 
 smoke:
 	uv run auxalign smoke

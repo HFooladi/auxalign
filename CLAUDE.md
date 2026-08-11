@@ -18,13 +18,22 @@ and is what several phases are explicitly designed to produce.
 
 ```bash
 uv sync                                   # .venv (Python 3.12.13), editable install of src/auxalign
+make hooks                                # ONCE per clone — see the note below; not optional
 uv run pytest tests/ -q                   # unit + integration (slow/gpu excluded by addopts)
 uv run pytest tests/ -q -m ""             # everything, including the phase gates
 uv run ruff check src/auxalign tests && uv run ruff format --check src/auxalign tests
 uv run auxalign smoke                     # offline synthetic end-to-end, needs no data
+make notebooks                            # sync + execute the notebook series (outputs are local)
 make phase0                               # rig gate on ESOL, pinned to GPU 2
 make ladder                               # Phase-1 ladder screen on AqSolDB
 ```
+
+**`.pre-commit-config.yaml` existing does not mean the hook is installed**, and the difference is
+invisible until you inspect what got committed. This repo had the config from its first commit and
+the hook was never installed, so seven notebooks went in carrying **2.4 MB of base64 PNGs** (205 KB
+once stripped). Run `make hooks`. Committed notebooks are output-free, which means they render blank
+on GitHub by design — `make notebooks` puts the figures back locally, and `make notebooks-check`
+verifies every notebook still runs from its stripped state.
 
 **Host gotchas** (verified 2026-08-02):
 - A bare `pip` here targets **Python 3.9.16**. Always `uv run` / `uv sync`, or

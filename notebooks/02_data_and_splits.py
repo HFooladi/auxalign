@@ -43,13 +43,17 @@ import numpy as np
 
 warnings.filterwarnings("ignore")
 
+from auxalign.harness.paths import REPO_ROOT
 from auxalign.data.loaders import ENDPOINTS, _read_tdc_tab, endpoint_from_arrays, load_endpoint
 from auxalign.data.similarity import sim_to_train
 from auxalign.data.splits import DEFAULT_FRAC, _grouped_assign
 from auxalign.viz import CATEGORICAL_COLORS, NEUTRAL, apply_publication_style, figure_size
 
 C = apply_publication_style(context="notebook")
-REPO = Path.cwd().parent if Path.cwd().name == "notebooks" else Path.cwd()
+# Not `Path.cwd().parent`: that heuristic only holds when the kernel was started inside
+# notebooks/, and breaks the moment a notebook is executed from anywhere else (which
+# `make notebooks-check` does). REPO_ROOT is derived from the installed package location.
+REPO = Path(REPO_ROOT)
 
 PAPER_ENDPOINTS = ["aqsoldb", "lipophilicity", "caco2_wang", "ld50_zhu", "clearance_microsome"]
 SHIFTED = ["scaffold", "umap", "mw", "logp"]

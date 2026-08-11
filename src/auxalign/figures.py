@@ -89,6 +89,7 @@ def compute_clogp_dominance(names=None, *, split: str = "random", seed: int = 0)
         out[name] = abs(float(np.corrcoef(lp[ok], np.asarray(ep.y)[ok])[0, 1]))
     return out
 
+
 PRETTY = {
     "aqsoldb": "AqSolDB\n(logS)",
     "lipophilicity": "Lipophilicity\n(logD)",

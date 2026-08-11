@@ -1,13 +1,28 @@
+# Run `uv run pre-commit install` once per clone, or none of this executes.
+# The config existing is not the same as the hook being installed — this repo had the config from the
+# start and the hook was never installed, so seven notebooks went in with ~2.4 MB of base64 PNGs.
+# `make hooks` installs it; `make lint` does not depend on it, so CI stays independent.
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
       - id: check-ast
+      - id: debug-statements
       - id: check-yaml
       - id: check-toml
       - id: check-merge-conflict
+      - id: check-case-conflict
+      # Vendored venue templates are upstream files: rewriting their whitespace means they no longer
+      # match what the publisher distributes, so you cannot diff against a template update to see
+      # what actually changed. Generated LaTeX is excluded for a different reason — it is rewritten
+      # wholesale by scripts/paper/build_artifacts.py, and a hook editing it would make
+      # `make check-numbers` compare against something no script produced.
       - id: trailing-whitespace
+        exclude: '^paper/(neurips_.*\.sty|.*\.bst|.*/generated/.*)$'
       - id: end-of-file-fixer
+        exclude: '^paper/(neurips_.*\.sty|.*\.bst|.*/generated/.*)$'
+      # Stripped notebooks are a few tens of KB. If this ever fires on an .ipynb, nbstripout did not
+      # run and outputs are about to be committed.
       - id: check-added-large-files
         args: ["--maxkb=1000"]
 
@@ -18,14 +33,31 @@ repos:
         args: ["--fix"]
       - id: ruff-format
 
-  - repo: https://github.com/mwouts/jupytext
-    rev: v1.16.4
+  # jupytext and nbstripout run from the PROJECT VENV, not from a pinned pre-commit clone.
+  #
+  # Both are already dev dependencies, so a pinned `rev:` means two copies at different versions —
+  # and jupytext writes its own version into every notebook's metadata. With the hook at v1.19.1 and
+  # the venv at v1.19.5, `jupytext --sync` by hand and `jupytext --sync` on commit disagree about a
+  # metadata line, and the hook then rejects its own output as "inconsistent". Running the venv's
+  # copy makes the hook and the command you type identical by construction.
+  #
+  # jupytext runs BEFORE nbstripout so the .py is written from the un-stripped notebook.
+  - repo: local
     hooks:
-      - id: jupytext
-        args: ["--sync"]
-        files: ^notebooks/
+      - id: jupytext-sync
+        name: jupytext --sync (paired .ipynb <-> .py)
+        entry: uv run jupytext --sync
+        language: system
+        files: ^notebooks/.*\.(ipynb|py)$
 
-  - repo: https://github.com/kynan/nbstripout
-    rev: 0.7.1
-    hooks:
+      # Drops outputs and execution counts from committed .ipynb files.
+      #
+      # The cost is real and worth naming: these notebooks are read for their figures, and a
+      # stripped .ipynb renders blank on GitHub. The trade is deliberate — the .py sibling is the
+      # reviewable source, and `make notebooks` re-executes all of them in a few minutes. Keeping
+      # outputs put 2.4 MB of base64 into this repo and re-diffed it whenever a plot changed.
       - id: nbstripout
+        name: nbstripout (drop notebook outputs)
+        entry: uv run nbstripout
+        language: system
+        files: \.ipynb$
