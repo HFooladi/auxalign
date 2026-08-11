@@ -145,13 +145,21 @@ incompatible cells write an explicit \texttt{skip\_reason} rather than being sil
 
 \paragraph{Molecules are not independent; scaffolds are the unit.}
 Within a cell, a congeneric series contributes roughly one observation rather than
-\texttt{len(series)}, so every interval and test clusters molecules by Bemis--Murcko scaffold. The
-inflation this corrects is large and was measured directly in a predecessor project: 30 of 422 folds
-read ``significant'' per molecule and \textbf{zero} survived clustering. Confidence intervals
-resample whole clusters with replacement (5000 draws, percentile method), reproducing each drawn
-cluster at its true size so large series keep their weight in the mean. Fewer than two clusters
-returns a NaN interval rather than a zero-width one, since a single cluster resampled is itself and
-would read as infinite precision.
+\texttt{len(series)}, so every interval and test clusters molecules by Bemis--Murcko scaffold.
+Confidence intervals resample whole clusters with replacement (5000 draws, percentile method),
+reproducing each drawn cluster at its true size so large series keep their weight in the mean. Fewer
+than two clusters returns a NaN interval rather than a zero-width one, since a single cluster
+resampled is itself and would read as infinite precision.
+
+On these folds the correction is close to free, and we say so rather than implying it rescued the
+analysis. The median retained effective sample size is $1.00$ of the molecule count on the scaffold
+split, $0.92$/$0.86$ on the property splits and $0.80$ on the UMAP split. The scaffold figure is
+near-definitional --- that split assigns whole scaffold groups to folds, and with thousands of
+singleton scaffolds the test fold holds roughly one molecule per scaffold, so clustering by scaffold
+changes nothing. It bites only where the grouping variable is \emph{not} the scaffold. We apply it
+because per-molecule tests are anti-conservative in general --- a predecessor project found 30 of 422
+folds ``significant'' per molecule and \textbf{zero} after clustering --- and because a future
+endpoint may have the congeneric structure these do not, not because it changed our numbers.
 
 \paragraph{Pooling across cells clusters by trunk.}
 The per-cell clustered CI half-width has median 0.014 on a mean cosine (90th percentile 0.046) and
