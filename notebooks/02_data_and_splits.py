@@ -20,15 +20,16 @@
 # below is one choice that was made, the counterfactual computed live, and the effect that choice has
 # on a number in the paper. Nothing is asserted that is not recomputed in front of you.
 #
-# This notebook covers the first stage: turning raw files into `(X, y, train/val/test)`. Four
-# decisions live here, and **three of them can silently destroy a result**:
+# This notebook covers the first stage: turning raw files into `(X, y, train/val/test)`. Five
+# decisions live here, and **four of them can silently destroy a result**:
 #
 # | § | Decision | What it costs to get wrong |
 # |---|---|---|
-# | 2 | Which five endpoints, and why | The headline axis is `\|corr(cLogP, y)\|`; the wrong five gives no axis |
-# | 3 | Whole groups to whichever fold is furthest short of quota | A **4-molecule test fold** (measured below) |
-# | 4 | Fit every scaler on the train fold only | The shift you are studying gets scaled away |
-# | 5 | `log10` the clearance target | The **ceiling control fails**, and the endpoint is unusable |
+# | 2 | Curate every structure before anything else sees it | **9-11% of the test fold is already in train** (measured below) |
+# | 3 | Which five endpoints, and why | The headline axis is `\|corr(cLogP, y)\|`; the wrong five gives no axis |
+# | 5 | Whole groups to whichever fold is furthest short of quota | A **4-molecule test fold** (measured below) |
+# | 6 | Fit every scaler on the train fold only | The shift you are studying gets scaled away |
+# | 7 | `log10` the clearance target | The **ceiling control fails**, and the endpoint is unusable |
 #
 # Everything runs on CPU in about a minute.
 
@@ -44,7 +45,7 @@ import numpy as np
 warnings.filterwarnings("ignore")
 
 from auxalign.harness.paths import REPO_ROOT
-from auxalign.data.loaders import ENDPOINTS, _read_tdc_tab, endpoint_from_arrays, load_endpoint
+from auxalign.data.loaders import ENDPOINTS, load_endpoint
 from auxalign.data.similarity import sim_to_train
 from auxalign.data.splits import DEFAULT_FRAC, _grouped_assign
 from auxalign.viz import CATEGORICAL_COLORS, NEUTRAL, apply_publication_style, figure_size
@@ -71,7 +72,92 @@ print(f"{len(ENDPOINTS)} endpoints registered; {len(PAPER_ENDPOINTS)} used in th
 # If the axis is mis-measured, the headline is a plot of noise. So we start by measuring it.
 
 # %% [markdown]
-# ## 2. Decision — the five endpoints span `|corr(cLogP, y)|`, not "difficulty"
+# ## 2. Decision — every structure is curated before anything else sees it
+#
+# This step runs first and decides **which molecules exist**. Every number below — the axis, the
+# splits, the scalers — is computed on whatever it leaves behind, so it is the one decision that can
+# invalidate all the others at once.
+#
+# Each record is standardised (largest organic fragment, counterions stripped, neutralised,
+# stereochemistry removed) and records describing the same structure are then resolved into one. The
+# counterfactual is `curation="raw"`: take the source files exactly as they ship.
+#
+# The consequence is not subtle. Our featurizers see neither counterions nor chirality
+# (`GetMorganGenerator` and `MurckoScaffoldSmiles` are both called without them), so an uncurated
+# salt/free-base or enantiomer pair is **one input vector carrying two different labels** — and the
+# sampler is free to put one in train and the other in test.
+
+# %%
+from auxalign.data.curate import standardize_one  # noqa: E402
+
+
+def same_molecule_key(smiles):
+    """A key on which two records of the *same compound* collide.
+
+    Comparing the SMILES strings directly does not work, and that is the whole point: a salt and its
+    free base are different strings, so a string check reports **no overlap** exactly where a chemist
+    would see the same molecule twice. The leakage below is invisible without this step, which is why
+    it went unnoticed. On the curated arm this is a no-op — the strings are already the key.
+    """
+    out = []
+    for s in smiles:
+        k, _ = standardize_one(s)
+        out.append(k if k else s)
+    return out
+
+
+print(f"{'endpoint':<14}{'curation':<10}{'n':>7}{'dup structures':>16}{'test mols also in train':>26}")
+for name in ["aqsoldb", "caco2_wang"]:
+    for cur in ["raw", "v1"]:
+        e = load_endpoint(name, split="random", seed=0, curation=cur)
+        key = same_molecule_key(e.smiles)
+        train = {key[i] for i in e.train}
+        leak = sum(1 for i in e.test if key[i] in train)
+        dup = len(key) - len(set(key))
+        print(f"{name:<14}{cur:<10}{len(e.smiles):>7}{dup:>16}"
+              f"{f'{leak} / {len(e.test)}  ({100 * leak / len(e.test):.0f}%)':>26}")
+
+# %% [markdown]
+# `random` is the **in-distribution control arm** — the baseline every shifted result is measured
+# against — so leakage there inflates the reference the whole study is read relative to.
+#
+# ### 2a. The ordering trap, live
+#
+# The obvious implementation is "standardise, then drop anything with a non-organic element". It is
+# wrong in both directions, and neither failure raises: RDKit's `ChargeParent` does not reject a
+# compound it cannot handle, it returns a *plausible* one.
+
+# %%
+for smi, what in [
+    ("[Cr].[F].[F].[F]", "chromium trifluoride"),
+    ("N.N.Cl[Pt]Cl", "cisplatin"),
+    ("[Fe+2].c1cc[cH-]c1.c1cc[cH-]c1", "ferrocene"),
+    ("CC(=O)[O-].[Na+]", "sodium acetate"),
+]:
+    from rdkit import Chem as _C
+    from rdkit.Chem.MolStandardize import rdMolStandardize as _S
+
+    naive = _C.MolToSmiles(_S.ChargeParent(_C.MolFromSmiles(smi)))
+    kept, reason = standardize_one(smi)
+    verdict = f"kept as {kept}" if kept else f"rejected ({reason})"
+    print(f"  {what:<22} naive -> {naive:<14}   ours -> {verdict}")
+
+# %% [markdown]
+# The first three must not survive, and a naive pipeline keeps all of them: chromium trifluoride
+# becomes `[Cr]`, cisplatin becomes *ammonia*, ferrocene becomes *cyclopentadiene* — each still
+# carrying the label measured on the original compound. Requiring carbon catches the first two;
+# ferrocene's `Fe(2+)` is a bare ion with **no bonds at all**, so only auditing the fragments that are
+# about to be *discarded* catches it.
+#
+# Sodium acetate is the symmetric error: an element filter applied to the whole molecule throws it
+# away along with 515 other ordinary AqSolDB carboxylates, whose parents are perfectly representable.
+#
+# > **The rule this leaves behind:** the fragment audit runs on the raw parse, *before* any
+# > standardiser. Full accounting per endpoint — every rejection reason and count — is in
+# > `docs/08_curation.md`; the appendix table is generated from the endpoints themselves.
+
+# %% [markdown]
+# ## 3. Decision — the five endpoints span `|corr(cLogP, y)|`, not "difficulty"
 #
 # The tempting framing is easy vs. hard endpoints. It was rejected because "difficulty" is not
 # operationalized anywhere: a high-error endpoint might be hard to *predict* while still having
@@ -79,7 +165,7 @@ print(f"{len(ENDPOINTS)} endpoints registered; {len(PAPER_ENDPOINTS)} used in th
 # **computable descriptor** explains — and that is what the auxiliary task has to work with.
 #
 # So the axis is `|corr(cLogP, y)|` **on the training fold** (never the test fold — that would be
-# using held-out labels to choose an experiment). Below it is recomputed from the raw files.
+# using held-out labels to choose an experiment). Below it is recomputed from the curated endpoints.
 
 # %%
 from rdkit import Chem  # noqa: E402
@@ -139,7 +225,7 @@ fig.tight_layout()
 plt.show()
 
 # %% [markdown]
-# **What this buys, and what it costs.** The axis spans a factor of ~7, which is what makes a trend
+# **What this buys, and what it costs.** The axis spans a factor of ~8, which is what makes a trend
 # visible at all. The cost is visible in the same figure: reaching the low end meant accepting two
 # endpoints with `n < 1200`, whose test folds hold ~90–110 molecules against AqSolDB's ~1000. Their
 # intervals are correspondingly wide, and the paper reports them as wide rather than averaging them
@@ -149,7 +235,7 @@ plt.show()
 # > choice was "small endpoints at the ends of the axis" or "no axis". We took the axis and report
 # > the resulting imprecision.
 #
-# ### 2a. Train fold or whole dataset? — a discrepancy this notebook caught
+# ### 3a. Train fold or whole dataset? — a discrepancy this notebook caught
 #
 # The numbers printed above are **train-fold** correlations, and they do *not* match the constants
 # the paper plots (`CLOGP_DOMINANCE`). Writing this notebook is what surfaced that. The question is
@@ -187,16 +273,17 @@ for name in PAPER_ENDPOINTS:
 # endpoints, never to fit, select or gate anything, so it cannot enter a result.
 #
 # > **What changed because of this section.** The paper's wording was corrected in two places;
-# > `CLOGP_DOMINANCE` gained a docstring stating the choice and its justification; lipophilicity's
-# > pinned value was corrected from `0.416` to `0.415` (it was off by more than its own rounding);
-# > and `compute_clogp_dominance()` plus `tests/test_dominance_axis.py` now derive and pin the
-# > constants, so the axis can never drift away from the data again.
+# > `CLOGP_DOMINANCE` gained a docstring stating the choice and its justification; and
+# > `compute_clogp_dominance()` plus `tests/test_dominance_axis.py` now derive and pin the constants,
+# > so the axis can never drift away from the data again. The pinned values are re-derived whenever
+# > the molecule set changes — which is why curation in §2 had to land before this section could be
+# > trusted.
 #
 # This is the failure mode the series is for: a hardcoded constant that nothing recomputes, described
 # in prose by someone who assumed what it was.
 
 # %% [markdown]
-# ## 3. What "shift" means here — five splits, measured rather than asserted
+# ## 4. What "shift" means here — five splits, measured rather than asserted
 #
 # A split is an experimental axis, not a preprocessing detail. `random` is the in-distribution
 # control; `scaffold` and `umap` hold out whole structural groups; `mw` and `logp` sort by a property
@@ -249,7 +336,7 @@ plt.show()
 # quantile. That is why all four shifted splits are reported, never a single representative one.
 
 # %% [markdown]
-# ## 4. Decision — whole groups go to whichever fold is furthest short of its quota
+# ## 5. Decision — whole groups go to whichever fold is furthest short of its quota
 #
 # This is the section where a plausible-looking implementation destroys an experiment.
 #
@@ -343,16 +430,17 @@ plt.show()
 # where the groups are large — which is exactly the strong-shift split the paper needs most.
 #
 # **Effect on results.** Fixing this changed AqSolDB's scaffold fold *membership* while leaving its
-# sizes at 7984/998/998 — identical sizes, different molecules. Every one of the 145 already-computed
-# cells on that split had to be discarded and re-run. Fold sizes matching is *not* evidence that a
-# split is unchanged.
+# sizes unchanged at the time — identical sizes, different molecules. Every one of the 145
+# already-computed cells on that split had to be discarded and re-run. Fold sizes matching is *not*
+# evidence that a split is unchanged. (The sizes quoted then predate curation; today's are printed
+# in §3.)
 #
 # > **The rule this leaves behind:** read `n_test` off the endpoint before trusting any split. A
 # > grouped split does not give you the fold sizes you asked for, and cannot — the quotas are only
 # > satisfiable if the group sizes happen to divide them.
 
 # %% [markdown]
-# ## 5. Decision — every scaler is fit on the train fold only
+# ## 6. Decision — every scaler is fit on the train fold only
 #
 # The order is: **split first, then fit scalers on train.** Reversing it is the single easiest way to
 # manufacture the effect this project measures.
@@ -363,9 +451,12 @@ plt.show()
 # the movement away would leave nothing to measure.
 
 # %%
-df = _read_tdc_tab("focalign/data/solubility_aqsoldb.tab")
 ep_mw = load_endpoint("aqsoldb", split="mw", seed=0)
-y_raw = np.asarray(df["Y"], dtype=np.float64)[: len(ep_mw.y)]  # aligned by construction
+# Original logS units, taken off the endpoint itself. NOT re-read from the source file and sliced:
+# curation drops and merges rows, so the file's row order no longer corresponds to the endpoint's
+# fold indices at all. `inverse_y` inverts the train-fold z-scoring, so this is aligned by
+# construction rather than by assumption.
+y_raw = ep_mw.inverse_y(ep_mw.y)
 
 # Train-only standardisation is what the pipeline does; global is the counterfactual.
 mu_tr, sd_tr = y_raw[ep_mw.train].mean(), y_raw[ep_mw.train].std()
@@ -403,7 +494,7 @@ print(f"the global scaler absorbs {100*(1-abs(test_global.mean())/abs(test_train
 # unadapted baseline — a percentage is invariant to the scaling, a raw number is not.
 
 # %% [markdown]
-# ## 6. Decision — the clearance target is `log10`-transformed
+# ## 7. Decision — the clearance target is `log10`-transformed
 #
 # Four of the five endpoints are already log quantities (logS, logD, log P_app, log(1/LD50)). The
 # fifth, microsomal clearance, ships from TDC as a raw rate. Transforming it looks like tuning, so
@@ -413,9 +504,12 @@ print(f"the global scaler absorbs {100*(1-abs(test_global.mean())/abs(test_train
 # directly.
 
 # %%
-raw = np.asarray(_read_tdc_tab("focalign/data/clearance_microsome_az.tab")["Y"], dtype=np.float64)
-raw = raw[np.isfinite(raw) & (raw > 0)]
-log10 = np.log10(raw)
+# The curated endpoint, back in its own units. The loader applies log10 before the endpoint is
+# built, so `inverse_y` returns log10 clearance and 10** recovers the rate TDC ships. Taken from the
+# endpoint rather than the source file so the distribution shown is the one actually trained on.
+ep_clr = load_endpoint("clearance_microsome", split="random", seed=0)
+log10 = ep_clr.inverse_y(ep_clr.y).astype(np.float64)
+raw = 10.0**log10
 
 
 def skew(v):
@@ -470,14 +564,15 @@ print(f"\ntop 5% of molecules carry {f_raw:.0f}% of the squared error on the raw
 # > **Why this is a decision and not tuning:** the transform was chosen by a control failing, not by
 # > a headline improving, and it makes the endpoint *commensurate* with the other four rather than
 # > moving it toward any particular answer. The alternative — dropping the endpoint — would have cost
-# > the low end of the axis in §2.
+# > the low end of the axis in §3.
 
 # %% [markdown]
-# ## 7. What this stage hands downstream
+# ## 8. What this stage hands downstream
 #
 # | Decision | Counterfactual | Measured consequence |
 # |---|---|---|
-# | `\|corr(cLogP, y)\|` as the axis | "difficulty" | a 7× axis; the price is two endpoints with test folds of ~90–110 |
+# | curate every structure first | source files as they ship | **9-11% of the random-split test fold already in train** |
+# | `\|corr(cLogP, y)\|` as the axis | "difficulty" | an 8× axis; the price is two endpoints with test folds of ~80–110 |
 # | largest-deficit group assignment | sequential fill | test fold **4 molecules** instead of ~1000 |
 # | train-fold-only scalers | global scaler | most of the target shift absorbed |
 # | `log10` clearance | raw scale | ceiling control returns +0.03% and the endpoint is unusable |
@@ -486,7 +581,7 @@ print(f"\ntop 5% of molecules carry {f_raw:.0f}% of the squared error on the raw
 #
 # 1. **Read `n_test` before trusting a split.** Grouped splits cannot hit their quotas exactly.
 # 2. **Fold sizes matching is not fold membership matching.** When the assignment rule changed,
-#    AqSolDB's scaffold split kept its 7984/998/998 sizes and changed which molecules were in each —
+#    AqSolDB's scaffold split kept its fold sizes and changed which molecules were in each —
 #    silently invalidating 145 completed cells.
 #
 # **Next:** `03_training_and_heads.py` — the trunk is trained on the main loss only, and then two

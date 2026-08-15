@@ -350,7 +350,7 @@ def test_curated_smiles_change_the_featurize_cache_key():
 def test_no_train_test_structure_leak_under_random_split():
     """The bug this whole module exists to fix.
 
-    Before curation, 13.0% of AqSolDB's random-split test fold and 13.2% of Caco-2's were molecules
+    Before curation, 9.0% of AqSolDB's random-split test fold and 11.0% of Caco-2's were molecules
     already present in train — a different salt form or enantiomer of the same structure, identical
     to a chirality-blind featurizer. The random split is the in-distribution control arm that every
     shifted result is measured against, so this inflated the baseline it defines.

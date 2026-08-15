@@ -237,10 +237,11 @@ structures whose replicate measurements differ by more than six log units. The r
 
 \paragraph{What this buys.}
 The curated endpoints contain no duplicate structures, so no molecule appears in more than one fold
-under any split. That property is not automatic: on the uncurated records \textbf{13\%} of both the
-AqSolDB and the Caco-2 test folds under the random split are structures that also appear in
-training, as a different salt form or a different stereoisomer --- indistinguishable to the encoders,
-and sitting in the in-distribution control arm against which every shifted result is measured.
+under any split. That property is not automatic: on the uncurated records \textbf{9\%} of the
+AqSolDB and \textbf{11\%} of the Caco-2 test fold under the random split are structures that also
+appear in training, as a different salt form or a different stereoisomer --- indistinguishable to the
+encoders, and sitting in the in-distribution control arm against which every shifted result is
+measured.
 
 \section{Statistics}
 \label{app:stats}

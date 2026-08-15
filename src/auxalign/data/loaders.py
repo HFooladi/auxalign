@@ -56,8 +56,8 @@ def endpoint_from_arrays(
 
     **Curate first.** Splits, scaffolds and scalers must all be computed on the molecule set the
     model actually sees. Two stereoisomers are one input vector to a chirality-blind featurizer, so
-    leaving them uncurated puts the same molecule in train and test under a random split — 13% of
-    AqSolDB's test fold, measured.
+    leaving them uncurated puts the same molecule in train and test under a random split — 9% of
+    AqSolDB's test fold and 11% of Caco-2's, measured.
 
     **Then split, then fit every scaler on the train fold only.** Both the input scaler (dense
     featurizers) and the target scaler leak otherwise, and a leaked scaler manufactures exactly the

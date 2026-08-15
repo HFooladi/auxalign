@@ -17,9 +17,9 @@
 
 Nothing upstream of this module guarantees that two rows describing the same molecule look the same,
 or that a row describes a molecule at all. AqSolDB ships 367 rows with no organic fragment, 158
-whose metal *is* the substance, and enough salt/stereoisomer pairs that **13% of its random-split
-test fold is a structure already present in train** — invisible to a featurizer that sees neither
-counterions nor chirality.
+whose metal *is* the substance, and enough salt/stereoisomer pairs that **9% of its random-split
+test fold is a structure already present in train** (11% on Caco-2) — invisible to a featurizer that
+sees neither counterions nor chirality.
 
 Curation is a recorded axis, not a silent default: ``version="raw"`` reproduces the historical
 behaviour exactly (and makes no RDKit call), ``version="v1"`` is the pipeline below. Every dropped

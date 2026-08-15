@@ -14,20 +14,26 @@ desalting, no charge neutralization, no duplicate detection, no element filterin
 Three consequences, all measured on the actual files:
 
 **1. The in-distribution control arm leaked.** Under the `random` split at seed 0 — the arm every
-shifted result is measured against — **13.0% of AqSolDB's test fold and 13.2% of Caco-2's were
+shifted result is measured against — **9.0% of AqSolDB's test fold and 11.0% of Caco-2's were
 molecules already present in train**, as a different salt form or a different enantiomer. Our
 featurizers cannot tell those apart: `GetMorganGenerator` defaults to `includeChirality=False` and
 `murcko_scaffold` passes `includeChirality=False`, so the pairs have bit-identical `X` and different
-`y`. Median label gap on the leaked AqSolDB pairs was 0.30 log units, max 6.20.
+`y`.
 
 | endpoint | n_test | leaked from train | median \|Δy\| | max \|Δy\| |
 |---|---|---|---|---|
-| aqsoldb | 998 | **130 (13.0%)** | 0.30 | 6.20 |
-| caco2_wang | 91 | **12 (13.2%)** | 0.09 | 1.00 |
+| aqsoldb | 998 | **90 (9.0%)** | 0.25 | 5.01 |
+| caco2_wang | 91 | **10 (11.0%)** | 0.09 | 1.00 |
 | lipophilicity | 420 | 14 (3.3%) | 0.10 | 0.60 |
-| clearance_microsome | 111 | 1 (0.9%) | — | — |
+| clearance_microsome | 111 | 1 (0.9%) | 0.17 | 0.17 |
 | ld50_zhu | 739 | 6 (0.8%) | 0.14 | 0.35 |
 | esol_measured | 114 | 0 | — | — |
+
+Counted on the identity the pipeline itself uses — the curated canonical SMILES, with structures
+curation rejects given a unique key. An earlier draft quoted 13.0%/13.2% from a looser identity
+(bare `ChargeParent` on every record, keyed on InChIKey). That over-counts twice over: it collapses
+*different* inorganic salts onto a shared fragment — calcium and sodium phosphate both become
+phosphate — and InChIKey merges tautomers, which this pipeline deliberately does not.
 
 **2. AqSolDB carried 525 rows that are not organic molecules.** 367 with no organic fragment at all
 (`[Cr].[F].[F].[F]`, `O.[K].[Li].[Ti]`, lead and molybdenum salts, tetrabutyltin) and 158 whose
