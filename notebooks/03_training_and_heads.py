@@ -63,7 +63,8 @@ from auxalign.train import (
     ridge_fit_selected,
     train_model,
 )
-from auxalign.viz import CATEGORICAL_COLORS, NEUTRAL, apply_publication_style, figure_size
+from auxalign.viz import (CATEGORICAL_COLORS, NEUTRAL, apply_publication_style, figure_size,
+                          tilt_xticklabels)
 
 C = apply_publication_style(context="notebook")
 DEV = "cpu"
@@ -191,7 +192,11 @@ axes[1].axhline(1.0, color=CATEGORICAL_COLORS[1], lw=1.2, ls="--")
 axes[1].text(len(names) - 0.4, 1.03, r"$|h|=1$ is forced for oracle_label", ha="right", fontsize=7,
              color=CATEGORICAL_COLORS[1])
 axes[1].set_xticks(x)
-axes[1].set_xticklabels(names, rotation=20, ha="right")
+# `tilt_xticklabels`, not a bare set_xticklabels(rotation=...): the helper also sets
+# rotation_mode="anchor", which pins each label's right end to its tick. Without it the labels
+# rotate about their centres and drift into each other — at 20 degrees "tpsa" landed on top of
+# "null_random". A steeper angle buys the room these names need on a half-width panel.
+tilt_xticklabels(axes[1], names, rotation=38, fontsize=8)
 axes[1].set_ylabel(r"mean $|h|$")
 axes[1].set_title("the measurement: the ceiling control needs BOTH heads calibrated",
                   loc="left", fontsize=9)

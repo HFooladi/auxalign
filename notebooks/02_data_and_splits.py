@@ -312,19 +312,18 @@ for i, split in enumerate(ALL_SPLITS):
     xs = np.sort(sims[split])
     axes[1].plot(xs, np.arange(1, len(xs) + 1) / len(xs), color=col, lw=lw, label=split)
 
-axes[0].set_xlabel("mean Tanimoto to 5 nearest training molecules")
+# One shared x label under both panels: it names the same variable twice, and at this width two
+# copies of it collide in the middle (measured: a 126px overlap).
+fig.supxlabel("mean Tanimoto to 5 nearest training molecules", fontsize=9, y=0.02)
 axes[0].set_ylabel("density")
 axes[0].set_title("PDF", loc="left", fontsize=9)
-axes[1].set_xlabel("mean Tanimoto to 5 nearest training molecules")
-axes[1].set_ylabel("fraction of test set at or below")
-axes[1].set_title("CDF — the same variable, read as 'how much of the test set is this far out?'",
-                  loc="left", fontsize=9)
+axes[1].set_ylabel("cumulative fraction")
+axes[1].set_title("CDF — how much of the test set is this far out?", loc="left", fontsize=9)
 axes[1].legend(frameon=False, fontsize=7, loc="lower right")
 for a in axes:
     a.spines[["top", "right"]].set_visible(False)
     a.grid(alpha=0.25)
-fig.suptitle("AqSolDB: the five splits produce genuinely different amounts of shift", x=0.01,
-             ha="left", fontsize=10)
+fig.suptitle("AqSolDB: the five splits produce genuinely different amounts of shift", fontsize=10)
 fig.tight_layout()
 plt.show()
 

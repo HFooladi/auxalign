@@ -213,10 +213,14 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop"):
                 # The bare percentage is ambiguous on its own, so the first one carries the noun
                 # and the rest inherit it.
                 label = f"{r['capture']:.0f}% of ceiling" if i == 0 else f"{r['capture']:.0f}%"
+                # The first label carries the noun, so it is much the longest — and it sits at the
+                # leftmost x, where centring drives it through the y-axis tick labels (measured: a
+                # 31% overlap with the "5"). Anchor that one to the right of its point; the shaded
+                # gap is widest there, so it has room. The bare percentages stay centred.
                 ax.annotate(
                     label,
                     (xi, r["clogp"] + 0.34 * (r["oracle"] - r["clogp"])),
-                    ha="center",
+                    ha="left" if i == 0 else "center",
                     va="center",
                     fontsize=7,
                     color=NEUTRAL,
@@ -230,7 +234,11 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop"):
             [f"{PRETTY[r['endpoint']]}\n|r| = {r['dom']:.2f}" for r in rows], fontsize=7
         )
         ax.set_ylabel("MAE reduction (% of baseline)")
-        ax.set_xlabel("Endpoint, ordered by |corr(cLogP, label)| on the training fold")
+        # "across the dataset", NOT "on the training fold" — see the CLOGP_DOMINANCE comment
+        # above: the train-fold value is a property of the split, not of the endpoint (Caco-2 runs
+        # 0.419 to 0.012 across splits). The prose was corrected for this and the axis label was
+        # missed, which is exactly the drift a hardcoded string invites.
+        ax.set_xlabel("Endpoint, ordered by |corr(cLogP, label)| across the dataset")
         # Upper left: the only region with no marks in it. `center left` put the box on top of the
         # oracle line and hid the first capture label, which is the one that defines what the
         # labels mean.

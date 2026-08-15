@@ -414,8 +414,9 @@ for ax_, xv, lab, r_, col in [
     ax_.spines[["top", "right"]].set_visible(False)
     ax_.grid(alpha=0.25)
 axes[0].set_ylabel(r"realized per-molecule $\Delta$MAE (negative = helped)")
-fig.suptitle("Level (a) predicts the outcome well — its label-free half does not", x=0.01,
-             ha="left", fontsize=10)
+# Centred, not flush-left: a left-anchored suptitle sits at the same x as the rotated
+# y-axis label and the two cross.
+fig.suptitle("Level (a) predicts the outcome well — its label-free half does not", fontsize=10)
 fig.tight_layout()
 plt.show()
 print(f"the predictive power sits in sign(r_main), which is exactly what is unavailable at test time")

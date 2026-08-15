@@ -54,7 +54,8 @@ from auxalign.models.model import build_model
 from auxalign.train import TrainConfig, finalize_aux_tasks, fit_aux_heads, train_model
 from auxalign.ttt.adapt import TTTConfig, batch_ttt, instance_ttt
 from auxalign.ttt.session import dropout_disabled, make_optimizer, ttt_session
-from auxalign.viz import CATEGORICAL_COLORS, NEUTRAL, apply_publication_style, figure_size
+from auxalign.viz import (CATEGORICAL_COLORS, NEUTRAL, apply_publication_style, figure_size,
+                          tilt_xticklabels)
 
 C = apply_publication_style(context="notebook")
 DEV = "cpu"
@@ -207,28 +208,34 @@ for label, tr, mh in variants:
 
 # %%
 fig, axes = plt.subplots(1, 2, figsize=figure_size(width="text", aspect=0.38))
-labs = [v[0] for v in vres]
+# Shortened for the axis; the full phrasing is in the prose above. At full length these ran
+# under the adjacent panel and through its y-axis label.
+_SHORT = {"trunk only (what runs)": "trunk only",
+          "trunk + main head": "trunk + head",
+          "main head ONLY (trunk frozen)": "head only"}
+labs = [_SHORT.get(v[0], v[0]) for v in vres]
 x = np.arange(len(labs))
 cols = [CATEGORICAL_COLORS[2], CATEGORICAL_COLORS[1], CATEGORICAL_COLORS[4]]
 b1 = axes[0].bar(x, [v[3] for v in vres], 0.55, color=cols)
 axes[0].bar_label(b1, fmt="%+.4f", fontsize=7, padding=2)
 axes[0].axhline(0, color="k", lw=0.8)
 axes[0].set_xticks(x)
-axes[0].set_xticklabels(labs, rotation=18, ha="right", fontsize=7)
+tilt_xticklabels(axes[0], labs, rotation=32, fontsize=7)
 axes[0].set_ylabel(r"$\Delta$MAE (negative = helped)")
 axes[0].set_title("outcome", loc="left", fontsize=9)
 
 b2 = axes[1].bar(x, [v[4] for v in vres], 0.55, color=cols)
 axes[1].bar_label(b2, fmt="%.3f", fontsize=7, padding=2)
 axes[1].set_xticks(x)
-axes[1].set_xticklabels(labs, rotation=18, ha="right", fontsize=7)
+tilt_xticklabels(axes[1], labs, rotation=32, fontsize=7)
 axes[1].set_ylabel("mean |prediction shift|")
 axes[1].set_title("how much the output moved", loc="left", fontsize=9)
 for a in axes:
     a.spines[["top", "right"]].set_visible(False)
     a.grid(axis="y", alpha=0.25)
-fig.suptitle("variance_min: with the trunk frozen, the output still moves",
-             x=0.01, ha="left", fontsize=10)
+# Centred, not flush-left: a left-anchored suptitle sits at the same x as the rotated
+# y-axis label and the two cross.
+fig.suptitle("variance_min: with the trunk frozen, the output still moves", fontsize=10)
 fig.tight_layout()
 plt.show()
 
@@ -314,8 +321,9 @@ for ax, aux in zip(axes, ["clogp", "denoise_feat", "null_random"]):
     ax.grid(alpha=0.25)
 axes[0].set_ylabel(r"$\Delta$MAE, % of baseline" "\n" "(negative = helped)")
 axes[2].legend(frameon=False, fontsize=7, loc="upper left")
-fig.suptitle('"Harmless" is an artifact of measuring at one step size', x=0.01, ha="left",
-             fontsize=10)
+# Centred, not flush-left: a left-anchored suptitle sits at the same x as the rotated
+# y-axis label and the two cross.
+fig.suptitle('"Harmless" is an artifact of measuring at one step size', fontsize=10)
 fig.tight_layout()
 plt.show()
 
