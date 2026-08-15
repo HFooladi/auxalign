@@ -250,12 +250,22 @@ _TEX_NAME = {
 
 
 def _tabular(rows, header, align, note=None) -> str:
-    """A booktabs body. No \\begin{table} wrapper: placement belongs to the section that uses it."""
+    """A booktabs body. No \\begin{table} wrapper: placement belongs to the section that uses it.
+
+    `note` is emitted as a full-width wrapping row below the rule, which is where a table note
+    belongs — a caption that has to define one row's entry stops being a caption. Done with a
+    `p{}` multicolumn rather than `threeparttable`: this tree keeps its package list short on
+    purpose, and every added package is a way for a co-author's TeX install to fail near a deadline.
+    """
     out = [f"\\begin{{tabular}}{{{align}}}", "\\toprule", " & ".join(header) + " \\\\", "\\midrule"]
     out += [" & ".join(r) + " \\\\" for r in rows]
-    out += ["\\bottomrule", "\\end{tabular}"]
+    out += ["\\bottomrule"]
     if note:
-        out.append("")
+        n = len(header)
+        out.append(
+            f"\\multicolumn{{{n}}}{{@{{}}p{{0.98\\linewidth}}@{{}}}}{{\\footnotesize {note}}} \\\\"
+        )
+    out += ["\\end{tabular}"]
     return "\n".join(out)
 
 
@@ -434,18 +444,30 @@ def write_auxtask_table(outdir: Path, ttt_path: Path) -> list[str]:
             rows.append(
                 [
                     _TIER_TEX[tier] if i == 0 else "",
-                    f"\\texttt{{{name.replace('_', chr(92) + '_')}}}",
+                    f"\\texttt{{{name.replace('_', chr(92) + '_')}}}"
+                    + ("$^{a}$" if name == "delaney4" else ""),
                     _AUX_TEX.get(name, ""),
                     {"both": "either", "vector": "FP only", "graph": "graph only"}[spec.modality],
                     "yes" if spec.scalar_mse else "---",
                     "\\textbf{yes}" if name in phase3 else "",
                 ]
             )
+    note = (
+        "$^{a}$ \\texttt{delaney4} predicts the four terms of Delaney's published ESOL equation "
+        "jointly --- $\\log S = 0.16 - 0.63\\,$cLogP$\\ -0.0062\\,$MW$\\ +0.066\\,$RotB"
+        "$\\ -0.74\\,$AromaticProportion --- rather than one descriptor. It is the ladder's "
+        "strongest \\emph{non-oracle} positive control: on \\texttt{esol\\_delaney\\_exact} the label "
+        "\\emph{is} that equation evaluated on exactly these four terms, so the main and auxiliary "
+        "Jacobians must span overlapping directions by construction, and Phase~0 requires it to be at "
+        "least as aligned as \\texttt{clogp}. Unlike the oracles it never reads the label, so it stays "
+        "deployable. Its 4-dimensional target is why the $\\hgeom$ split does not apply to it."
+    )
     (outdir / "tab_auxtasks.tex").write_text(
         _tabular(
             rows,
             ["Tier", "Task", "Target", "Encoder", "Scalar MSE", "Phase 3"],
             "lllccc",
+            note=note,
         )
         + "\n"
     )

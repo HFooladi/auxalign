@@ -4,7 +4,7 @@ Tier & Task & Target & Encoder & Scalar MSE & Phase 3 \\
 \midrule
 A --- computable descriptor & \texttt{aromprop} & aromatic-atom proportion & either & yes &  \\
  & \texttt{clogp} & RDKit MolLogP & either & yes & \textbf{yes} \\
- & \texttt{delaney4} & all four Delaney ESOL terms at once & either & --- &  \\
+ & \texttt{delaney4}$^{a}$ & all four Delaney ESOL terms at once & either & --- &  \\
  & \texttt{fcsp3} & RDKit FractionCSP3 & either & yes &  \\
  & \texttt{hba} & RDKit NumHAcceptors & either & yes &  \\
  & \texttt{hbd} & RDKit NumHDonors & either & yes &  \\
@@ -24,4 +24,5 @@ D --- output-space & \texttt{aug\_consistency} & agree between main predictions 
  & \texttt{feat\_stat\_match} & match batch embedding statistics to the train fold & either & --- & \textbf{yes} \\
  & \texttt{variance\_min} & minimise main-prediction variance across views & either & --- &  \\
 \bottomrule
+\multicolumn{6}{@{}p{0.98\linewidth}@{}}{\footnotesize $^{a}$ \texttt{delaney4} predicts the four terms of Delaney's published ESOL equation jointly --- $\log S = 0.16 - 0.63\,$cLogP$\ -0.0062\,$MW$\ +0.066\,$RotB$\ -0.74\,$AromaticProportion --- rather than one descriptor. It is the ladder's strongest \emph{non-oracle} positive control: on \texttt{esol\_delaney\_exact} the label \emph{is} that equation evaluated on exactly these four terms, so the main and auxiliary Jacobians must span overlapping directions by construction, and Phase~0 requires it to be at least as aligned as \texttt{clogp}. Unlike the oracles it never reads the label, so it stays deployable. Its 4-dimensional target is why the $\hgeom$ split does not apply to it.} \\
 \end{tabular}
