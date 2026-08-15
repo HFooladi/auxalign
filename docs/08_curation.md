@@ -127,6 +127,27 @@ One knock-on for the write-up: `ld50_zhu`'s docstring argued that its cLogP domi
 third of AqSolDB's". At 0.221 against 0.720 it is now roughly a *fifth* — the confound-control
 argument gets stronger, not weaker.
 
+### The ladder is 21 candidates, not 30 registered tasks
+
+`registry.available()` returns 30, but they are three different kinds of object and the paper counts
+only the first:
+
+| role | n | in the ladder? |
+|---|---|---|
+| candidate auxiliary objectives (tiers A/B/C/D) | **21** | yes — Appendix B, `tab_auxtasks.tex` |
+| bracket controls (`null_random`, `oracle_label`, `oracle_residual`) | 3 | no — they bracket the instrument |
+| design-rule / instrument probes | 6 | no |
+
+Six of the nine non-candidates are not computable at test time at all: two controls whose targets are
+the label and the fitted model's residual, and four probes built from the label plus calibrated noise
+(`probe_label_snr*`) or from the trained main head (`probe_embed_orth`). Reporting all 30 as
+"auxiliary tasks measured" would inflate the apparent search by ~40% and include three objects that
+read the test label.
+
+Four candidates reached Phase 3 — `clogp`, `atom_count`, `denoise_feat`, `feat_stat_match` — exactly
+one per tier. That is the answer to "were the tested tasks chosen after seeing which worked": it is
+a structural sample, and Appendix B now says so.
+
 ### Two thresholds, and why they are where they are
 
 **`MIN_HEAVY_ATOMS = 2`, not 3.** The filter's original job was catching a single atom returned by

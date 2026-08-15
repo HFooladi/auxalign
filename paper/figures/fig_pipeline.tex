@@ -29,7 +29,7 @@
 \node[plbox, below=of audit] (charge) {\textbf{3. Charge parent} \\ \scriptsize normalize, strip
   counterions, neutralize};
 \node[plbox, below=of charge] (stereo) {\textbf{4. Remove stereochemistry}};
-\node[plgate, below=of stereo] (size) {\textbf{5. Size filter} \\ \scriptsize $\geq 3$ heavy atoms};
+\node[plgate, below=of stereo] (size) {\textbf{5. Size filter} \\ \scriptsize $\geq 2$ heavy atoms};
 \node[plgate, below=of size] (dedup) {\textbf{6. Resolve duplicates} \\ \scriptsize group on canonical
   SMILES; spread $\leq 1$ log unit $\rightarrow$ mean};
 

@@ -157,9 +157,48 @@ instance & $1,3,10,30$   & $10^{-4}, 10^{-2}$     & $5 \times 4 \times 2 \times 
 The headline configuration is the instance arm at $K=10$, lr $10^{-3}$, shifted splits only:
 $5 \times 4 \times 2 \times 6 \times 5 = 1200$ cells, of which \nDivergentDropped{} are removed by
 the divergence rule below. The six auxiliary tasks are cLogP, atom count, feature denoising, feature
-statistic matching, \texttt{null\_random} and \texttt{oracle\_residual}. Records are append-only
+statistic matching, \texttt{null\_random} and \texttt{oracle\_residual} --- one candidate per tier
+of Table~\ref{tab:auxtasks} plus two controls, so the four are a structural sample of the ladder
+rather than a selection made after seeing which of them worked. Records are append-only
 JSONL keyed on a dedup tuple, so re-running a completed configuration appends zero lines;
 incompatible cells write an explicit \texttt{skip\_reason} rather than being silently absent.
+
+\section{The auxiliary-task ladder}
+\label{app:ladder}
+
+A null result is only falsifiable if the reader can see what was searched. \S\ref{sec:results}
+excludes generic self-supervised alignment above a stated effect size; that bound means something
+only alongside the objectives it was measured over, so the ladder is given in full.
+
+\nAuxCandidates{} candidate auxiliary objectives are registered across four tiers
+(Table~\ref{tab:auxtasks}), ordered by how much they assume about the endpoint. Tier A predicts a
+computable physicochemical descriptor; tier B reconstructs the input; tier C is self-supervised in
+the usual sense and assumes nothing about the property; tier D acts on the output distribution and
+needs no auxiliary head at all. \texttt{needs\_head=False} is first-class rather than a special
+case --- a tier-D objective has no target to predict.
+
+Alongside these the registry holds \nAuxControls{} bracket controls (Appendix~\ref{app:controls})
+and \nAuxProbes{} probes used to test the design rule and the instrument itself. Neither group is a
+candidate, and \nAuxNotDeployable{} of the two groups are not computable at test time at all: two
+controls whose targets are the label itself and the fitted model's own residual, and four probes
+built either from the label plus calibrated noise or from the trained main head. Their alignment is
+fixed by construction on \emph{any} split, which is exactly why they are useful as instruments and
+useless as candidates. They are excluded from every ladder count here, which is why the ladder is
+\nAuxCandidates{} rather than the \nAuxRegistered{} objects the code registers.
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{The candidate auxiliary objectives}, by tier. \emph{Encoder} records
+  compatibility: a fingerprint-only or graph-only objective is skipped on the other encoder with an
+  explicit reason rather than silently absent. \emph{Scalar MSE} marks the tasks for which the
+  $\hgeom$ factorisation of Eq.~\ref{eq:decomp} is exact; for the others only
+  $\cos \equiv \operatorname{sign}(\rmain)\cdot g$ holds and $\hgeom$ is reported as NaN.
+  \emph{Phase 3} marks the four carried forward to realized test-time training, one per tier.}
+  \label{tab:auxtasks}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \input{tables/generated/tab_auxtasks}
+\end{table}
 
 \section{Structure curation}
 \label{app:curation}
@@ -173,7 +212,7 @@ departures noted below.
   \centering
   \caption{\textbf{What curation removes.} ``Not organic'' is the fragment audit (no organic parent,
   or a metal that is the compound rather than a counterion); ``Unusable'' is unparseable or fewer
-  than three heavy atoms; ``Desalted'' counts \emph{retained} molecules that had a counterion
+  than two heavy atoms; ``Desalted'' counts \emph{retained} molecules that had a counterion
   stripped; ``Dup.\ groups'' is structures measured more than once, and ``Conflicts'' the records
   discarded because such a group disagreed by more than one log unit. AqSolDB is the outlier on
   every axis --- it aggregates nine sources and includes inorganic and organometallic entries. Caco-2

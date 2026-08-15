@@ -165,6 +165,26 @@ def collect_numbers(ttt_path: Path) -> dict[str, tuple[str, str]]:
     out["nEndpoints"] = (str(len({r["endpoint"] for r in cells})), "headline cells")
     # The span of the design axis. Quoted in the abstract and twice in the body, so it is a macro:
     # it is derived from CLOGP_DOMINANCE and must not be retyped as a word.
+    # The ladder's shape. Quoted in the appendix, so derived rather than counted by hand.
+    sys.path.insert(0, str(REPO / "src"))
+    from auxalign.auxtasks import registry as _reg
+
+    _tiers = {n: _reg.spec(n).tier for n in _reg.available()}
+    _cand = [
+        n for n, t in _tiers.items() if t in ("A_computable", "B_structure", "C_ssl", "D_output")
+    ]
+    out["nAuxCandidates"] = (str(len(_cand)), "candidate aux objectives in the ladder")
+    out["nAuxControls"] = (
+        str(sum(1 for t in _tiers.values() if t == "control")),
+        "bracket controls",
+    )
+    out["nAuxProbes"] = (str(sum(1 for t in _tiers.values() if t == "probe")), "design-rule probes")
+    out["nAuxRegistered"] = (str(len(_tiers)), "everything in the registry")
+    out["nAuxNotDeployable"] = (
+        str(sum(1 for n in _tiers if not _reg.spec(n).test_time_available)),
+        "tasks needing the label or the fitted model",
+    )
+
     _doms = list(CLOGP_DOMINANCE.values())
     out["domRangeFold"] = (f"{max(_doms) / min(_doms):.0f}", "max/min |corr(clogp, y)|")
 
@@ -349,6 +369,89 @@ _DATASET_ROWS = [
 ]
 
 
+# The candidate tiers, in ladder order. `control` and `probe` are deliberately absent: controls
+# bracket the instrument (Appendix E) and probes test the design rule, so neither is a candidate
+# auxiliary objective and listing them here would inflate the apparent search space by ~40%.
+_CANDIDATE_TIERS = ("A_computable", "B_structure", "C_ssl", "D_output")
+_TIER_TEX = {
+    "A_computable": "A --- computable descriptor",
+    "B_structure": "B --- structure reconstruction",
+    "C_ssl": "C --- self-supervised",
+    "D_output": "D --- output-space",
+}
+# One line per task, written here rather than scraped from docstrings: several docstrings carry
+# internal cross-references ("BindTTT's `denoising`, -0.021") that do not belong in a paper.
+_AUX_TEX = {
+    "clogp": "RDKit MolLogP",
+    "mw": "RDKit ExactMolWt",
+    "tpsa": "RDKit TPSA",
+    "hba": "RDKit NumHAcceptors",
+    "hbd": "RDKit NumHDonors",
+    "rotb": "RDKit NumRotatableBonds",
+    "fcsp3": "RDKit FractionCSP3",
+    "aromprop": "aromatic-atom proportion",
+    "delaney4": "all four Delaney ESOL terms at once",
+    "rdkit2d_pca8": "top 8 PCs of the $\\sim$200-descriptor RDKit block",
+    "atom_count": "per-element heavy-atom composition vector",
+    "ecfp1024": "own 1024-bit Morgan fingerprint",
+    "ecfp2048": "own 2048-bit Morgan fingerprint",
+    "autoencode": "reconstruct the input vector from the pooled trunk",
+    "denoise_feat": "predict injected Gaussian noise from a corrupted input",
+    "bit_mlm": "masked-bit modelling on the fingerprint",
+    "mask_atom": "predict the element of masked-out atoms",
+    "contrastive": "NT-Xent invariance between two stochastic views",
+    "feat_stat_match": "match batch embedding statistics to the train fold",
+    "variance_min": "minimise main-prediction variance across views",
+    "aug_consistency": "agree between main predictions on two views",
+}
+
+
+def write_auxtask_table(outdir: Path, ttt_path: Path) -> list[str]:
+    """The ladder: every candidate auxiliary objective, by tier.
+
+    A null result is only falsifiable if the reader can see what was searched --- "generic
+    self-supervised alignment is excluded above |cos| = 0.0023" means little without the four
+    self-supervised objectives it was measured over. Built from the registry, so the table cannot
+    drift from the tasks the sweeps actually ran.
+    """
+    sys.path.insert(0, str(REPO / "src"))
+    from auxalign.auxtasks import registry
+
+    phase3 = set()
+    if ttt_path.exists():
+        phase3 = {
+            json.loads(x)["aux"]
+            for x in open(ttt_path)
+            if x.strip() and not json.loads(x).get("skip_reason")
+        }
+
+    rows, counts = [], {}
+    for tier in _CANDIDATE_TIERS:
+        names = sorted(n for n in registry.available() if registry.spec(n).tier == tier)
+        counts[tier] = len(names)
+        for i, name in enumerate(names):
+            spec = registry.spec(name)
+            rows.append(
+                [
+                    _TIER_TEX[tier] if i == 0 else "",
+                    f"\\texttt{{{name.replace('_', chr(92) + '_')}}}",
+                    _AUX_TEX.get(name, ""),
+                    {"both": "either", "vector": "FP only", "graph": "graph only"}[spec.modality],
+                    "yes" if spec.scalar_mse else "---",
+                    "\\textbf{yes}" if name in phase3 else "",
+                ]
+            )
+    (outdir / "tab_auxtasks.tex").write_text(
+        _tabular(
+            rows,
+            ["Tier", "Task", "Target", "Encoder", "Scalar MSE", "Phase 3"],
+            "lllccc",
+        )
+        + "\n"
+    )
+    return ["tab_auxtasks"]
+
+
 def write_dataset_tables(outdir: Path, *, split: str = "scaffold", seed: int = 0) -> list[str]:
     """Endpoint characteristics and the curation accounting, both read off the endpoints.
 
@@ -527,6 +630,7 @@ def main() -> int:
         Path(args.ttt), REPO / "results/joint_baseline.jsonl", paper / "tables/generated"
     )
     tabs += write_dataset_tables(paper / "tables/generated")
+    tabs += write_auxtask_table(paper / "tables/generated", Path(args.ttt))
     # Both files feed macros now, so both must feed the digest — otherwise a re-run of the joint
     # sweep would change the numbers without changing the provenance that is supposed to detect it.
     joint = REPO / "results/joint_baseline.jsonl"
