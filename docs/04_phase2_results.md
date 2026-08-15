@@ -577,6 +577,132 @@ uv run auxalign pooled results/phase2_design.jsonl --by tier --shifted --endpoin
 uv run auxalign pooled results/phase2_design.jsonl --by aux  --shifted
 ```
 
+## 11. Pre-registered prediction for Caco-2 and microsomal clearance
+
+**Committed before `experiments/configs/phase2_caco2_ladder.yaml` and
+`phase2_clearance_ladder.yaml` are run** (the commit timestamp is the record). Everything below uses
+train labels and unlabeled test molecules only — no trained model on either endpoint exists yet.
+`target_stats` reads `y[train]` and the test *molecules*; nothing here touches `y[test]`.
+
+### 11.0 Why these two, and what is different about this round
+
+Phase 2 covered three of the paper's five endpoints. Two facts make the other two worth the compute:
+
+**The rule §3.2 states has never been tested in advance.** "Pick the computable descriptor most
+correlated with the label on the training fold" was written into `docs/05_tier3_results.md` *after*
+the LD50 ladder was measured. There is no §6-equivalent for it, no committed ranking. It replicates
+on curated data — LD50's measured top is `mw` (+0.0140) with `clogp` at rank 4/11 (+0.0063) — but a
+confirmation written after the measurement restates the rule rather than testing it. Caco-2 and
+clearance are its first genuine pre-registered tests.
+
+**§3.2 also states something false.** It says the rule picks cLogP "for four of our five endpoints,
+and is therefore untestable on them". Measured over the shifted splits × seeds, it is cLogP on
+**two** of five: on Caco-2 the rule picks `hbd` with `clogp` at rank 6/8, and on clearance it picks
+`hba` with `clogp` at rank 7/8. The picks are identical on the raw and curated arms, so this was
+wrong when written rather than a consequence of curation.
+
+**The form is fixed here, not after the run.** `gate_2`'s 2b used to select the winning form by
+pooling every endpoint in the file, including the one passed as `--oos`, so the out-of-sample test
+chose its own statistic from the held-out data. That is fixed (commit `b25e2cb`); 2b now selects
+over the fit endpoints only, and the selection set is recorded in the result. On the three curated
+fit endpoints the selected form is:
+
+> **`rep_corr` = `h_rep` × `corr_train_pearson`, median Spearman +0.300 over 72 trunks.**
+> 2b FAILs at the 0.6 bar, as it did on the raw arm (+0.441) and on the original two-endpoint run
+> (+0.396). This is the form 2d-ii will use for both held-out endpoints.
+
+Two caveats recorded now rather than after the result:
+
+- §8.1 recommends **retiring the `rep_*` forms**, and the selector picked one anyway. The best
+  non-retired form is `euclid_corr+shift` at +0.205. Both are reported in §12.
+- `rep_corr` scores **+0.295 on the in-distribution split against +0.300 on the shifted splits**.
+  A form that ranks the ladder equally well where H3 predicts nothing to rank is tracking a trunk or
+  target artifact rather than the shift mechanism. Its selection is a statement about a weak field,
+  not about a good rule.
+
+### 11.1 Label-side evidence
+
+`|corr_train(descriptor, y)|`, averaged over the four shifted splits × three seeds, curated:
+
+| descriptor | aqsoldb | caco2_wang | clearance_microsome |
+|---|---|---|---|
+| `clogp` | **0.719** | 0.267 | 0.047 |
+| `mw` | 0.448 | 0.341 | 0.056 |
+| `tpsa` | 0.149 | 0.602 | 0.021 |
+| `hba` | 0.081 | 0.353 | **0.188** |
+| `hbd` | 0.234 | **0.642** | 0.049 |
+| `rotb` | 0.225 | 0.291 | 0.129 |
+| `fcsp3` | 0.186 | 0.030 | 0.067 |
+| `aromprop` | 0.260 | 0.077 | 0.055 |
+
+Caco-2 is a hydrogen-bonding endpoint, not a lipophilicity one: `hbd` (0.642) and `tpsa` (0.602)
+both clear `clogp` (0.267) by a wide margin, which is chemically what permeability should look like.
+Clearance has no dominant descriptor at all — the largest is `hba` at 0.188 and everything else sits
+under 0.13, so its ladder is expected to be nearly flat and its predictions correspondingly weak.
+
+### 11.2 The predicted rankings
+
+By `|partial_corr_train| × tanh(|target_shift|)`, the label-side half of the best-scoring form —
+the same statistic §6.2 used for lipophilicity, over the same 11 gate-eligible tasks
+(`test_time_available and scalar_mse`):
+
+| | caco2_wang | score | | clearance_microsome | score |
+|---|---|---|---|---|---|
+| 1 | `clogp_resid_y` | 0.1745 | 1 | `hba` | 0.0817 |
+| 2 | `hbd` | 0.1168 | 2 | `fcsp3` | 0.0391 |
+| 3 | `tpsa` | 0.0853 | 3 | `aromprop` | 0.0380 |
+| 4 | `hba` | 0.0840 | 4 | `rotb` | 0.0350 |
+| 5 | `aromprop` | 0.0638 | 5 | `mw` | 0.0348 |
+| 6 | `clogp` | 0.0293 | 6 | `tpsa` | 0.0342 |
+| 7 | `rotb` | 0.0290 | 7 | `clogp_resid_y` | 0.0236 |
+| 8 | `fcsp3` | 0.0280 | 8 | `clogp` | 0.0231 |
+| 9 | `clogp_monotone` | 0.0180 | 9 | `clogp_monotone` | 0.0223 |
+| 10 | `null_random` | 0.0079 | 10 | `hbd` | 0.0182 |
+| 11 | `mw` | 0.0060 | 11 | `null_random` | 0.0018 |
+
+Note the spread: Caco-2's top score is 22× its bottom, clearance's is 45× but across a range an
+order of magnitude smaller. Clearance's top six sit between 0.034 and 0.082 — close enough that the
+ordering within them should not be expected to survive.
+
+### 11.3 What I expect to happen, stated so it can be wrong
+
+- **2d-ii (score transfers, ρ ≥ 0.5): predicted FAIL on both.** The selected form reaches only
+  +0.300 in-sample, and an out-of-sample value should not exceed an in-sample one. With the leak
+  removed, the raw-arm de-leaked values were +0.086 (LD50) and +0.233 (lipophilicity). Expected
+  range **0.0–0.3 for Caco-2** and **−0.2 to +0.2 for clearance**, whose ladder is flat enough that
+  the sign is not predictable.
+- **2d-iii (rankings differ, ρ < 0.8): predicted PASS on both, comfortably.** Pairwise ladder
+  correlations among the three curated fit endpoints are +0.173 (aqsoldb/lipo), +0.255
+  (aqsoldb/LD50) and +0.527 (LD50/lipo) — all far from 0.8. Both new endpoints are compared against
+  `aqsoldb` (2d-iii uses the alphabetically-first non-OOS endpoint). Expected **0.0–0.4 for Caco-2**
+  and **−0.2 to +0.3 for clearance**, i.e. clearance lower than Caco-2.
+- **`clogp` is NOT the top deployable task on Caco-2.** It is rank 6/8 by the rule and rank 6/11 by
+  the predicted score. This is the single most falsifiable call here: on all three fit endpoints
+  `clogp` came first or fourth.
+- **Directional calls, scored individually in §12:** on Caco-2, `hbd` and `tpsa` rise relative to
+  their AqSolDB positions and `mw` and `fcsp3` fall; on clearance, `hba` and `rotb` rise and `clogp`
+  and `hbd` fall.
+- **Sanity, not a prediction:** `null_random` must read ≈ 0 on the shifted splits of both endpoints.
+  It reads −0.0043, −0.0130 and +0.0085 on the three fit endpoints. If an information-free target
+  aligns on either new endpoint, the head fit is wrong and nothing else on that run is readable.
+
+### 11.4 The descriptor rule, stated separately so it can fail on its own
+
+This is the rule the paper claims in §3.2, and it is a different and weaker object than the Phase-2
+score forms: it needs no trained model, only `corr_train`.
+
+> **Caco-2 → `hbd`.** Predicted to out-align `clogp` on the measured ladder. **This is the strong
+> test**: `hbd` leads at 0.642 against `clogp`'s 0.267, a +0.375 margin with `clogp` at rank 6 of 8.
+> A miss here is a real refutation.
+>
+> **Clearance → `hba`.** Predicted to out-align `clogp`. **This is the weak test**, and is labelled
+> so in advance: the margin is +0.141 and every descriptor score on this endpoint is under 0.19, so
+> a miss is close to uninformative and a hit is close to a coin flip. It is run because excluding an
+> endpoint *because* its prediction is weak would be selection on the outcome.
+
+Scored on the same criterion LD50 was: is the rule's pick the top-aligned deployable task, and does
+it beat `clogp`?
+
 ## Reproduce
 
 ```bash
