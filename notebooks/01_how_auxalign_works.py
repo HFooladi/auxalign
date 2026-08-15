@@ -8,9 +8,9 @@
 #       format_version: '1.3'
 #       jupytext_version: 1.19.5
 #   kernelspec:
-#     display_name: auxalign (.venv)
+#     display_name: .venv
 #     language: python
-#     name: auxalign
+#     name: python3
 # ---
 
 # %% [markdown]

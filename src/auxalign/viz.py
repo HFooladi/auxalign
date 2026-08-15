@@ -396,6 +396,52 @@ def diverging_cmap(name: str = "auxalign_diverging") -> mcolors.LinearSegmentedC
     )
 
 
+# The Computer Modern Unicode package (`CMU Serif` and siblings) ships OS/2 metadata that matplotlib
+# cannot resolve the way the filenames suggest: the *regular* face declares usWeightClass 500
+# (Medium) rather than 400, and the *bold* face declares width `expanded` rather than normal.
+#
+# matplotlib's findfont penalizes a stretch mismatch more heavily than a weight mismatch, so a
+# request for bold scored the regular face at 0.24 against the real bold face at 0.25 — and returned
+# the regular one. The visible symptom was a log line ("Failed to find font weight bold, now using
+# 500"), but the consequence was silent: every bold title and axis label in the serif contexts
+# rendered unbolded while `axes.titleweight` claimed otherwise.
+#
+# Correcting the two fields is a metadata fix, not a substitution: the same four font FILES stay
+# selected, they just become addressable by the weight they actually are.
+_CMU_FAMILY_PREFIX = "CMU "
+
+
+def _normalize_cmu_font_metadata(entries=None) -> int:
+    """Rewrite mis-declared weight/stretch on Computer Modern faces. Returns the number changed.
+
+    Scoped to the one package that has the defect. A weight-500 face in another family is a genuine
+    Medium and must keep its weight, or a caller asking for Medium would silently get Regular.
+
+    Idempotent, and a no-op on machines without the package — which includes CI, where the serif
+    stack falls through to DejaVu and the problem never existed.
+    """
+    import dataclasses
+
+    from matplotlib import font_manager
+
+    if entries is None:  # pragma: no cover - exercised via apply_publication_style
+        entries = font_manager.fontManager.ttflist
+
+    changed = 0
+    for i, entry in enumerate(entries):
+        if not str(entry.name).startswith(_CMU_FAMILY_PREFIX):
+            continue
+        # 500 is Medium; these files are the Regular cut and matplotlib's "normal" is 400.
+        weight = 400 if entry.weight == 500 else entry.weight
+        if weight == entry.weight and entry.stretch == "normal":
+            continue
+        # FontEntry is a frozen dataclass — assigning in place raises FrozenInstanceError, and it
+        # would only raise on a machine that has the font, so never in CI.
+        entries[i] = dataclasses.replace(entry, weight=weight, stretch="normal")
+        changed += 1
+    return changed
+
+
 def latex_available() -> bool:
     """Whether a LaTeX toolchain usable by matplotlib's usetex is installed."""
     return all(shutil.which(binary) for binary in ("latex", "dvipng"))
@@ -443,6 +489,10 @@ def apply_publication_style(
     if use_tex is None:  # explicit opt-in to machine-dependent detection
         use_tex = latex_available()
 
+    # Before the rcParams land: the serif contexts ask for a bold title, and on a machine with
+    # Computer Modern installed that request resolves to the *regular* face unless the package's
+    # metadata is corrected first. Idempotent, and a no-op without the package.
+    _normalize_cmu_font_metadata()
     plt.rcParams.update(resolve_context(context).rc(use_tex=use_tex))
     return list(CATEGORICAL_COLORS)
 
