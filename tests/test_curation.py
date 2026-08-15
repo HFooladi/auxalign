@@ -8,6 +8,7 @@ the original compound. Nothing raises, so nothing catches it except a test that 
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 
 import numpy as np
@@ -427,3 +428,56 @@ def test_esol_exact_target_is_computed_on_the_curated_structure():
             + DELANEY_COEF["aromprop"] * arom
         )
     assert ep.inverse_y(ep.y) == pytest.approx(np.asarray(want), abs=1e-3)
+
+
+# --------------------------------------------------------------------------- #
+# Reading a two-arm results file
+# --------------------------------------------------------------------------- #
+def _write_rows(path, arms):
+    import json
+
+    with open(path, "w") as f:
+        for arm in arms:
+            f.write(json.dumps({**{k: "x" for k in KEY_FIELDS}, "curation": arm}) + "\n")
+
+
+def test_reader_refuses_to_pool_two_curation_arms(tmp_path):
+    """A results file holds both arms by design, so a reader that ignores the axis silently
+    describes two different molecule sets as one dataset. Refusing is the only safe default:
+    the right arm is not knowable from the file."""
+    from auxalign.cli import _load_arm
+
+    path = tmp_path / "mixed.jsonl"
+    _write_rows(path, ["raw", "raw", "v1"])
+    args = argparse.Namespace(path=str(path), curation=None)
+    with pytest.raises(SystemExit) as e:
+        _load_arm(args)
+    assert e.value.code == 2
+
+
+def test_reader_selects_the_requested_arm(tmp_path):
+    from auxalign.cli import _load_arm
+
+    path = tmp_path / "mixed.jsonl"
+    _write_rows(path, ["raw", "raw", "v1"])
+    assert len(_load_arm(argparse.Namespace(path=str(path), curation="v1"))) == 1
+    assert len(_load_arm(argparse.Namespace(path=str(path), curation="raw"))) == 2
+
+
+def test_reader_allows_a_single_arm_file_without_the_flag(tmp_path):
+    """Back-compat: a file written before the axis existed, or one arm on its own, still reads."""
+    from auxalign.cli import _load_arm
+
+    path = tmp_path / "one.jsonl"
+    _write_rows(path, ["v1", "v1"])
+    assert len(_load_arm(argparse.Namespace(path=str(path), curation=None))) == 2
+
+
+def test_reader_rejects_an_absent_arm(tmp_path):
+    from auxalign.cli import _load_arm
+
+    path = tmp_path / "one.jsonl"
+    _write_rows(path, ["v1"])
+    with pytest.raises(SystemExit) as e:
+        _load_arm(argparse.Namespace(path=str(path), curation="raw"))
+    assert e.value.code == 2

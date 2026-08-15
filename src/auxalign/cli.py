@@ -101,10 +101,42 @@ def _cmd_run(args) -> int:
     return 0
 
 
-def _cmd_summarize(args) -> int:
+def _load_arm(args) -> list:
+    """Load records for exactly one curation arm.
+
+    Both arms share a results file by design — the dedup key separates them — so every *reader* has
+    to pick one. Pooling `raw` and `v1` rows describes two different molecule sets as though they
+    were one dataset, and nothing about the output would say so.
+
+    Passing `--curation` selects an arm. Omitting it is only allowed when the file holds a single
+    arm; a mixed file without the flag is an error rather than a default, because the wrong default
+    here is silent and the right one is not knowable from the file.
+    """
     from .harness import load_records
 
     records = load_records(args.path)
+    want = getattr(args, "curation", None)
+    if want:
+        records = [r for r in records if r.get("curation") == want]
+        if not records:
+            present = sorted({str(r.get("curation")) for r in load_records(args.path)})
+            print(f"no rows with curation={want!r} in {args.path}; present: {present}")
+            raise SystemExit(2)
+        return records
+
+    present = {r.get("curation") for r in records}
+    if len(present) > 1:
+        print(
+            f"{args.path} holds {len(present)} curation arms ({sorted(map(str, present))}) and "
+            "pooling them would describe two different molecule sets as one dataset.\n"
+            "Pass --curation to pick one."
+        )
+        raise SystemExit(2)
+    return records
+
+
+def _cmd_summarize(args) -> int:
+    records = _load_arm(args)
     if not records:
         print(f"no records in {args.path}")
         return 1
@@ -127,7 +159,12 @@ def _cmd_invalidate(args) -> int:
     rows = [json.loads(line) for line in open(args.path) if line.strip()]
     filters = {
         k: set(v)
-        for k, v in (("aux", args.aux), ("split", args.split), ("encoder", args.encoder))
+        for k, v in (
+            ("aux", args.aux),
+            ("split", args.split),
+            ("encoder", args.encoder),
+            ("curation", args.curation),
+        )
         if v
     }
 
@@ -138,7 +175,7 @@ def _cmd_invalidate(args) -> int:
         return all(r.get(k) in vals for k, vals in filters.items())
 
     if not filters:
-        print("refusing to invalidate with no filter; pass --aux/--split/--encoder")
+        print("refusing to invalidate with no filter; pass --aux/--split/--encoder/--curation")
         return 1
 
     doomed = [r for r in rows if matches(r)]
@@ -230,9 +267,8 @@ def _cmd_phase2(args) -> int:
 
 def _cmd_gate2(args) -> int:
     from .gates import format_gate2, gate_2
-    from .harness import load_records
 
-    records = load_records(args.path)
+    records = _load_arm(args)
     if not records:
         print(f"no records in {args.path}")
         return 1
@@ -326,10 +362,9 @@ def _cmd_joint(args) -> int:
 
 
 def _cmd_pooled(args) -> int:
-    from .harness import load_records
     from .stats.pooled import by_group, format_pooled, resolution
 
-    records = load_records(args.path)
+    records = _load_arm(args)
     ok = [r for r in records if not r.get("skip_reason")]
     if args.endpoint:
         ok = [r for r in ok if r.get("endpoint") == args.endpoint]
@@ -359,9 +394,8 @@ def _cmd_pooled(args) -> int:
 
 def _cmd_gate3(args) -> int:
     from .gates import format_gate3, gate_3
-    from .harness import load_records
 
-    records = load_records(args.path)
+    records = _load_arm(args)
     if not records:
         print(f"no records in {args.path}")
         return 1
@@ -376,9 +410,8 @@ def _cmd_gate3(args) -> int:
 
 def _cmd_gate1(args) -> int:
     from .gates import format_gate1, gate_1
-    from .harness import load_records
 
-    records = load_records(args.path)
+    records = _load_arm(args)
     if not records:
         print(f"no records in {args.path}")
         return 1
@@ -447,11 +480,13 @@ def main(argv=None) -> int:
 
     s = sub.add_parser("summarize", help="ladder table from a results .jsonl")
     s.add_argument("path")
+    s.add_argument("--curation", default=None, help="select one curation arm (e.g. v1)")
     s.add_argument("--metric", default="mean_cosine")
     s.set_defaults(fn=_cmd_summarize)
 
     s = sub.add_parser("gate1", help="evaluate the Phase-1 gate on a results .jsonl")
     s.add_argument("path")
+    s.add_argument("--curation", default=None, help="select one curation arm (e.g. v1)")
     s.add_argument("--json", default=None)
     s.set_defaults(fn=_cmd_gate1)
 
@@ -469,6 +504,7 @@ def main(argv=None) -> int:
 
     s = sub.add_parser("gate2", help="evaluate the Phase-2 gate on a results .jsonl")
     s.add_argument("path")
+    s.add_argument("--curation", default=None, help="select one curation arm (e.g. v1)")
     s.add_argument("--json", default=None)
     s.add_argument(
         "--oos",
@@ -520,6 +556,7 @@ def main(argv=None) -> int:
     s.add_argument("--by", default="tier", help="group column (tier, aux, split, encoder)")
     s.add_argument("--metric", default="mean_cosine")
     s.add_argument("--endpoint", default=None)
+    s.add_argument("--curation", default=None, help="select one curation arm (e.g. v1)")
     s.add_argument("--alpha-mode", dest="alpha_mode", default="val")
     s.add_argument("--shifted", action="store_true", help="drop the in-distribution split")
     s.add_argument("--n-boot", dest="n_boot", type=int, default=5000)
@@ -528,6 +565,7 @@ def main(argv=None) -> int:
 
     s = sub.add_parser("gate3", help="evaluate the Phase-3 gate on a results .jsonl")
     s.add_argument("path")
+    s.add_argument("--curation", default=None, help="select one curation arm (e.g. v1)")
     s.add_argument("--json", default=None)
     s.set_defaults(fn=_cmd_gate3)
 
@@ -543,6 +581,7 @@ def main(argv=None) -> int:
     s.add_argument("--aux", nargs="+", default=None)
     s.add_argument("--split", nargs="+", default=None)
     s.add_argument("--encoder", nargs="+", default=None)
+    s.add_argument("--curation", nargs="+", default=None)
     s.add_argument("--dry-run", dest="dry_run", action="store_true")
     s.set_defaults(fn=_cmd_invalidate)
 

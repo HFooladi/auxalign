@@ -171,6 +171,12 @@ TRUNK_KEYS`. The last is the one that does not announce itself: `_trunk_key` rea
 `(endpoint, split, encoder, seed)` would silently merge into one bootstrap cluster and the pooled
 interval would come out wrong.
 
+Readers take `--curation` (`summarize`, `gate1`, `gate2`, `gate3`, `pooled`, `invalidate`). A
+results file legitimately holds both arms, so a reader that ignores the axis would describe two
+molecule sets as one dataset; passing no flag against a mixed file is an **error**, not a
+default, because the right arm is not knowable from the file. Single-arm files still read
+without the flag.
+
 Adding a field to `KEY_FIELDS` makes `Checkpoint._key` raise `KeyError` on every pre-existing row,
 because it indexes with a bare `r[f]`. **That is correct and was deliberately not softened.** Using
 `.get()` would key a legacy row `(..., None, ...)` and a fresh one `(..., "raw", ...)` — two keys for
