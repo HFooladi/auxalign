@@ -1,0 +1,49 @@
+# Phase 2d — out-of-sample validation on microsomal clearance.
+#
+# RUN THIS ONLY AFTER the predicted ranking for this endpoint has been written into
+# docs/04_phase2_results.md and committed. See phase2_caco2_ladder.yaml for the reasoning; the
+# ordering of the commits is the only thing enforcing the out-of-sample claim.
+#
+# Why this endpoint. It is the low end of the cLogP-dominance axis (|r| = 0.09), and the rule of
+# S3.2 predicts `hba` here (train-fold |r| = 0.18) with `clogp` at rank 5 of 8 (0.07). This is
+# deliberately the WEAK test of the pair: the margin is only +0.11 and every descriptor score on
+# this endpoint is near zero, so a miss here is much less informative than a miss on Caco-2. Stated
+# now rather than after the result, so it cannot be used to explain away an outcome either way.
+#
+# n = 1088 curated molecules, test folds of ~100-110.
+#
+# Appends to results/phase2_design.jsonl.
+
+name: phase2_design
+
+endpoints: [clearance_microsome]
+curation: v1
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2]
+featurizer: morgan
+regime: probe
+
+# `fixed` re-fits every closed-form head at one shared ridge (phase2.FIXED_ALPHA = 1.0). Tasks with
+# no closed-form ridge are recorded with a skip_reason in that arm rather than dropped.
+alpha_modes: [val, fixed]
+
+# Empty = the whole registry, now 30 tasks: the 24 of Phase 1 plus the six dissociation probes.
+aux_tasks: []
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+batch_size: 64
+lr: 0.001
+
+device: cuda
+cap: 512
+n_boot: 2000
+
+# Molecules per cell carrying the Gate-2a identity check. It compares an identity against itself, so
+# it needs precision, not a sample size.
+identity_rows: 16

@@ -869,8 +869,20 @@ def gate_2(
     # split pooled in, the winning form flipped from `rep_corr` to `euclid_partial`. The ID value is
     # computed separately and reported, because a rule that "predicts" alignment where there is none
     # to predict is a warning sign, not a second success.
-    shifted_val = [r for r in val_rows if r["split"] in SHIFTED_SPLITS]
-    id_val = [r for r in val_rows if r["split"] == ID_SPLIT]
+    #
+    # **The form is selected on the FIT endpoints only.** 2d-ii scores `best["form"]` on
+    # `oos_endpoint`, so choosing that form over rows that include `oos_endpoint` would let the
+    # out-of-sample test pick its own statistic using the held-out data. The selection is not
+    # robust to what gets pooled in — adding a third endpoint flipped the winner from
+    # `euclid_corr+shift` to `rep_corr` and moved 2d-ii from +0.296 to +0.233 — so this is a real
+    # leak rather than a theoretical one. The bias ran toward *passing*, which is why the published
+    # FAIL survived it; a future pass would not have been believable.
+    #
+    # 2a, 2c and 2d-i stay pooled over every endpoint: they are instrument checks, not transfer
+    # claims, and there is nothing to hold out from them.
+    fit_val = [r for r in val_rows if r["endpoint"] != oos_endpoint] if oos_endpoint else val_rows
+    shifted_val = [r for r in fit_val if r["split"] in SHIFTED_SPLITS]
+    id_val = [r for r in fit_val if r["split"] == ID_SPLIT]
 
     def _form_corr(rows, form, use_shift):
         per_trunk = []
@@ -1001,6 +1013,11 @@ def gate_2(
         "checks": checks,
         "score_forms": forms,
         "best_form": best,
+        # Which endpoints 2b was allowed to choose the form over. Recorded rather than implied: the
+        # winner is sensitive to what is pooled in, so a reader comparing two gate runs needs to see
+        # that the selection sets differed before comparing the values.
+        "form_fit_endpoints": sorted({r["endpoint"] for r in shifted_val}),
+        "form_excluded_endpoint": oos_endpoint,
         "h_spread": spread,
         "alpha_survival": alpha_survival,
         "probe": {"probe_embed_orth": orth, "clogp": ref, "ratio": probe_ratio},

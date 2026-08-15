@@ -1,0 +1,54 @@
+# Phase 2d — out-of-sample validation on Caco-2 permeability.
+#
+# RUN THIS ONLY AFTER the predicted ranking for this endpoint has been written into
+# docs/04_phase2_results.md and committed. The score's form is selected on the fit endpoints in
+# gate_2's check 2b; scoring it on an endpoint that was available while the form was chosen is not
+# an out-of-sample test, and the ordering of these two commits is the only thing enforcing that.
+#
+# Why this endpoint. It is the strongest available test of the rule the paper states in S3.2 --
+# "pick the computable descriptor most correlated with the label on the training fold". On Caco-2
+# that rule predicts `hbd` (train-fold |r| = 0.67) and puts `clogp` at rank 5 of 8 (0.31), a +0.36
+# margin. Compare LD50, the only endpoint on which the rule has been checked at all: there `mw`
+# leads `clogp` by +0.10, and that check was written AFTER the ladder was measured (docs/05), so it
+# restates the rule rather than testing it. This run and the clearance one are its first genuine
+# pre-registered tests.
+#
+# n = 820 curated molecules, test folds of ~80. The intervals will be visibly wider than AqSolDB's
+# and must be reported that way rather than averaged in silently.
+#
+# Appends to results/phase2_design.jsonl: same record shape, and `endpoint` and `curation` are both
+# in PHASE2_KEY_FIELDS, so this cannot collide with the other four sweeps.
+
+name: phase2_design
+
+endpoints: [caco2_wang]
+curation: v1
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2]
+featurizer: morgan
+regime: probe
+
+# `fixed` re-fits every closed-form head at one shared ridge (phase2.FIXED_ALPHA = 1.0). Tasks with
+# no closed-form ridge are recorded with a skip_reason in that arm rather than dropped.
+alpha_modes: [val, fixed]
+
+# Empty = the whole registry, now 30 tasks: the 24 of Phase 1 plus the six dissociation probes.
+aux_tasks: []
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+batch_size: 64
+lr: 0.001
+
+device: cuda
+cap: 512
+n_boot: 2000
+
+# Molecules per cell carrying the Gate-2a identity check. It compares an identity against itself, so
+# it needs precision, not a sample size.
+identity_rows: 16

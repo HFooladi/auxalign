@@ -3,7 +3,7 @@ GPU ?= 2
 RUN := CUDA_VISIBLE_DEVICES=$(GPU) uv run
 
 .PHONY: sync hooks test test-all lint format notebooks notebooks-check smoke phase0 ladder \
-        phase2 lipo clean
+        phase2 lipo ld50 caco2 clearance clean
 
 # Notebooks in commit order: 01 is the tour, 02-07 the decision audit. Order matters for
 # `make notebooks` only in that a failure should surface at the earliest broken stage.
@@ -77,10 +77,24 @@ ladder:
 phase2:
 	$(RUN) auxalign phase2 experiments/configs/phase2_design_law.yaml
 
-# Out-of-sample arm. Only after the predicted ranking is committed to docs/04_phase2_results.md —
-# scoring a form on an endpoint that was available while choosing it is not an out-of-sample test.
+# Out-of-sample arms. Only after the predicted ranking is committed to docs/04_phase2_results.md —
+# scoring a form on an endpoint that was available while choosing it is not an out-of-sample test,
+# and the ordering of those commits is the only thing enforcing it. `gate2 --oos <endpoint>` now
+# also excludes that endpoint from 2b's form selection, so the two mechanisms agree.
+#
+# lipo and ld50 are the fit endpoints alongside aqsoldb; caco2 and clearance are the held-out pair
+# and are the first genuine pre-registered test of the descriptor rule (see the config headers).
 lipo:
 	$(RUN) auxalign phase2 experiments/configs/phase2_lipo_ladder.yaml
+
+ld50:
+	$(RUN) auxalign phase2 experiments/configs/phase2_ld50_ladder.yaml
+
+caco2:
+	$(RUN) auxalign phase2 experiments/configs/phase2_caco2_ladder.yaml
+
+clearance:
+	$(RUN) auxalign phase2 experiments/configs/phase2_clearance_ladder.yaml
 
 clean:
 	rm -rf dist *.egg-info .pytest_cache .ruff_cache
