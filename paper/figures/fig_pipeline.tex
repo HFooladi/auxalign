@@ -1,0 +1,71 @@
+%% Preprocessing pipeline. Body only -- the \begin{figure} wrapper and caption live at the call
+%% site (sections/appendix.tex), matching the convention used for the generated tables.
+%%
+%% Hand-drawn rather than generated: it is a diagram of the *order of operations*, and the order is
+%% the content. The per-endpoint counts that go with it are generated into tab_curation.tex.
+\begin{tikzpicture}[
+  font=\small,
+  node distance=3.4mm,
+  plbox/.style={
+    draw, rounded corners=1.5pt, align=left, inner sep=4pt,
+    text width=54mm, fill=black!3,
+  },
+  plgate/.style={plbox, fill=black!7},
+  pldata/.style={draw, thick, align=center, inner sep=4pt, text width=54mm, fill=white},
+  pldrop/.style={
+    draw, densely dashed, rounded corners=1.5pt, align=left, inner sep=3.5pt,
+    text width=36mm, font=\scriptsize, fill=white,
+  },
+  plflow/.style={-latex, thick},
+  plreject/.style={-latex, densely dashed, gray!70!black},
+  pllbl/.style={font=\scriptsize\itshape, inner sep=1pt},
+]
+
+\node[pldata] (raw) {Source record: SMILES, $y$};
+
+\node[plgate, below=of raw]  (parse)  {\textbf{1. Parse} \\ \scriptsize RDKit; finite label};
+\node[plgate, below=of parse] (audit) {\textbf{2. Fragment audit} \\ \scriptsize an \emph{organic
+  parent} fragment exists, and every \emph{discarded} fragment is an accepted counterion};
+\node[plbox, below=of audit] (charge) {\textbf{3. Charge parent} \\ \scriptsize normalize, strip
+  counterions, neutralize};
+\node[plbox, below=of charge] (stereo) {\textbf{4. Remove stereochemistry}};
+\node[plgate, below=of stereo] (size) {\textbf{5. Size filter} \\ \scriptsize $\geq 3$ heavy atoms};
+\node[plgate, below=of size] (dedup) {\textbf{6. Resolve duplicates} \\ \scriptsize group on canonical
+  SMILES; spread $\leq 1$ log unit $\rightarrow$ mean};
+
+\node[pldata, below=of dedup] (curated) {\textbf{Curated endpoint}};
+
+\node[plbox, below=of curated] (split) {\textbf{7. Split} \\ \scriptsize scaffold, UMAP, MW, cLogP,
+  random};
+\node[plbox, below=of split] (feat) {\textbf{8. Featurize and scale} \\ \scriptsize scalers fit on
+  the \textbf{train fold alone}};
+
+\foreach \a/\b in {raw/parse, parse/audit, audit/charge, charge/stereo, stereo/size,
+                   size/dedup, dedup/curated, curated/split, split/feat}
+  \draw[plflow] (\a) -- (\b);
+
+%% Rejections. Every one writes a reason to the record; none is silent.
+\node[pldrop, right=7mm of parse] (d1) {\texttt{unparseable}};
+\node[pldrop, right=7mm of audit] (d2) {\texttt{no\_organic\_parent} \\
+  \texttt{metal\_or\_exotic\_counterion}};
+\node[pldrop, right=7mm of size]  (d3) {\texttt{too\_small}};
+\node[pldrop, right=7mm of dedup] (d4) {\texttt{label\_conflict} \\ \scriptsize spread $>1$ log unit:
+  the whole group goes};
+
+\foreach \a/\b in {parse/d1, audit/d2, size/d3, dedup/d4}
+  \draw[plreject] (\a.east) -- (\b.west);
+
+\node[pllbl, above=1mm of d1.north east, anchor=east] {rejected, with a recorded reason};
+
+%% The two orderings that are not interchangeable.
+\draw[decorate, decoration={brace, amplitude=4pt}, gray!70!black]
+  ($(parse.north west)+(-2mm,1mm)$) -- ($(dedup.south west)+(-2mm,-1mm)$)
+  node[midway, left=3pt, font=\scriptsize, align=right, text width=17mm]
+  {structure \\ curation};
+
+\draw[decorate, decoration={brace, amplitude=4pt}, gray!70!black]
+  ($(split.north west)+(-2mm,1mm)$) -- ($(feat.south west)+(-2mm,-1mm)$)
+  node[midway, left=3pt, font=\scriptsize, align=right, text width=17mm]
+  {model \\ inputs};
+
+\end{tikzpicture}

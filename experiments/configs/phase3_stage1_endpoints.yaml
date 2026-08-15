@@ -21,6 +21,7 @@
 
 name: phase3_ttt
 endpoints: [caco2_wang, clearance_microsome]
+curation: v1
 splits: [random, scaffold, umap, mw, logp]
 encoders: [mlp, dmpnn]
 aux_tasks: [clogp, atom_count, denoise_feat, feat_stat_match, null_random, oracle_residual]

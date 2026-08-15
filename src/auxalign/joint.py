@@ -41,13 +41,23 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .auxtasks import registry
+from .data.curate import CURATION_DEFAULT
 from .data.loaders import load_endpoint
 from .harness import Checkpoint, results_path
 from .models.model import build_model
 from .models.trunks import DEFAULT_CAPACITY
 from .train import TrainConfig, predict, train_model
 
-JOINT_KEY_FIELDS = ["endpoint", "split", "encoder", "hidden", "aux", "seed", "aux_weight"]
+JOINT_KEY_FIELDS = [
+    "endpoint",
+    "curation",
+    "split",
+    "encoder",
+    "hidden",
+    "aux",
+    "seed",
+    "aux_weight",
+]
 
 JOINT_MEASURE_FIELDS = [
     "n",
@@ -103,6 +113,7 @@ class JointSpec:
     )
     seeds: list[int] = field(default_factory=lambda: [0, 1, 2])
     featurizer: str = "morgan"
+    curation: str = CURATION_DEFAULT
     hidden: dict | None = None
     aux_weights: list[float] = field(default_factory=lambda: [1.0])
     instance_cap: int = 256
@@ -216,7 +227,16 @@ def run_joint(spec: JointSpec, *, log=print) -> list[dict]:
                     hidden = spec.hidden_for(encoder)
                     for aux in spec.aux_tasks:
                         for w in spec.aux_weights:
-                            key = (ep_name, split, encoder, hidden, aux, seed, w)
+                            key = (
+                                ep_name,
+                                spec.curation,
+                                split,
+                                encoder,
+                                hidden,
+                                aux,
+                                seed,
+                                w,
+                            )
                             if ckpt.has(*key):
                                 continue
                             ok, why = registry.compatible(aux, encoder, spec.featurizer)
@@ -226,7 +246,11 @@ def run_joint(spec: JointSpec, *, log=print) -> list[dict]:
                                 continue
                             if ep is None:
                                 ep = load_endpoint(
-                                    ep_name, split=split, seed=seed, featurizer=spec.featurizer
+                                    ep_name,
+                                    split=split,
+                                    seed=seed,
+                                    featurizer=spec.featurizer,
+                                    curation=spec.curation,
                                 )
                             rows = capped_rows(ep, spec.instance_cap)
                             t0 = time.time()

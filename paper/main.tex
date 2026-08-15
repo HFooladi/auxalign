@@ -32,7 +32,7 @@
   Test-time training (\ttt{}) adapts a model to each unlabeled test molecule by descending an
   auxiliary loss, and molecular property prediction under chemical-space shift looks like an ideal
   application. We measure realized error reduction across \nEndpoints{} regression endpoints spanning
-  a threefold range in how strongly a computable descriptor correlates with the label, against an
+  a factor of \domRangeFold{} in how strongly a computable descriptor correlates with the label, against an
   oracle that adapts on the true residual and therefore bounds what any auxiliary task could
   recover. The available headroom is essentially constant across endpoints, at
   \oraclePctAqsoldb{}--\oraclePctCaco{} of baseline error. What collapses is how much of it a

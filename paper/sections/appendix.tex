@@ -3,8 +3,34 @@
 
 \paragraph{Endpoints.}
 Five public regression endpoints, all read from local copies of the TDC distributions
-\citep{huang2021tdc}; nothing downloads at run time. Sizes are after RDKit parsing, and fold sizes are quoted for the scaffold
-split (the others differ by at most one group).
+\citep{huang2021tdc}; nothing downloads at run time. Every endpoint passes through the curation
+pipeline of Appendix~\ref{app:curation} before anything else touches it, and the sizes in
+Table~\ref{tab:datasets} are the curated ones. Fold sizes are quoted for the scaffold split; the
+others differ by at most one group.
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{The five endpoints.} All targets are log-scale quantities, which is what makes a
+  single spread threshold and a single set of MAE units meaningful across them. $|r|$ is
+  $|\mathrm{corr}(\text{cLogP}, y)|$ over the whole dataset --- the axis the endpoints are ordered
+  on --- and spans a factor of \domRangeFold{}.}
+  \label{tab:datasets}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \input{tables/generated/tab_datasets}
+\end{table}
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{Chemical space covered.} Molecular weight and heavy-atom (HA) counts describe the
+  molecules; the Murcko scaffold count is the effective sample size the clustered statistics of
+  Appendix~\ref{app:stats} work with, which is why it matters more than $n$. ``Test sim.'' is the
+  mean top-5 Tanimoto from a test molecule to the training fold under the scaffold split --- the
+  shift the models actually face.}
+  \label{tab:chemspace}
+  \small
+  \input{tables/generated/tab_chemspace}
+\end{table}
 
 The ordering statistic $|r|$ is computed over the whole dataset rather than the training fold. This
 is deliberate: it is a per-endpoint descriptor and the headline figure has one point per endpoint,
@@ -15,21 +41,6 @@ training data almost entirely. There is no single train-fold value to quote. The
 reads test labels, and is used only to order and label endpoints --- never to fit, select or gate
 anything, so it cannot enter a result. The \emph{design rule} of \S\ref{sec:rule} is a different
 quantity, computed per cell on the training fold alone.
-
-\begin{center}
-\small
-\begin{tabular}{llrrrr}
-\toprule
-Endpoint & Target & $n$ & train & val & test \\
-\midrule
-AqSolDB              & aqueous solubility, $\log S$        & 9980 & 7984 & 998 & 998 \\
-Lipophilicity (AZ)   & $\log D_{7.4}$                      & 4200 & 3360 & 420 & 420 \\
-Caco-2 (Wang)        & permeability, $\log P_{app}$        &  910 &  728 &  91 &  91 \\
-LD50 (Zhu)           & acute oral toxicity, $\log(1/\text{LD}_{50})$ & 7385 & 5908 & 738 & 739 \\
-Clearance (AZ HLM)   & microsomal $\mathrm{CL}_{int}$, $\log_{10}$ & 1102 &  881 & 110 & 111 \\
-\bottomrule
-\end{tabular}
-\end{center}
 
 The $\log_{10}$ on clearance is not tuning and is worth stating explicitly, because it is the one
 place a preprocessing choice changes a headline number. TDC ships that target as raw intrinsic
@@ -47,6 +58,16 @@ whole groups never split), \texttt{umap} (UMAP over ECFP with Jaccard metric, Wa
 10 groups, whole clusters held out), and two property splits, \texttt{mw} and \texttt{logp}, which
 sort by the descriptor and hold out the extreme end. All results in the paper are on the four
 shifted splits; \texttt{random} appears only as the control arm. Fractions are 0.8/0.1/0.1.
+
+Scaffold assignment follows the standard Bemis--Murcko convention, under which a molecule with no
+ring system has no scaffold and all such molecules form a single group. On the three endpoints where
+acyclic molecules are common --- AqSolDB, LD50 and ESOL, at 25--28\% each --- that group is large
+enough to be assigned whole to training, so the scaffold split's test fold contains no acyclic
+molecules and the split is partly a ring/no-ring contrast there. This is a property of the standard
+convention rather than of these data, and we keep it so that the split remains the same object other
+work reports. Its effect on the statistics is conservative: where acyclic molecules do reach a test
+fold under the other splits, treating them as one cluster widens the clustered interval rather than
+narrowing it.
 
 Grouped assignment sends each group to whichever fold is furthest short of its quota, rather than
 filling train, then val, then dumping the remainder into test. The sequential form overshoots each
@@ -139,6 +160,87 @@ the divergence rule below. The six auxiliary tasks are cLogP, atom count, featur
 statistic matching, \texttt{null\_random} and \texttt{oracle\_residual}. Records are append-only
 JSONL keyed on a dedup tuple, so re-running a completed configuration appends zero lines;
 incompatible cells write an explicit \texttt{skip\_reason} rather than being silently absent.
+
+\section{Structure curation}
+\label{app:curation}
+
+Every endpoint is curated before it is split, featurized or trained on. Figure~\ref{fig:pipeline}
+gives the pipeline and Table~\ref{tab:curation} what it removes from each endpoint. The design
+follows the RDKit-based curation practice established for ChEMBL \citep{bento2020curation}, with two
+departures noted below.
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{What curation removes.} ``Not organic'' is the fragment audit (no organic parent,
+  or a metal that is the compound rather than a counterion); ``Unusable'' is unparseable or fewer
+  than three heavy atoms; ``Desalted'' counts \emph{retained} molecules that had a counterion
+  stripped; ``Dup.\ groups'' is structures measured more than once, and ``Conflicts'' the records
+  discarded because such a group disagreed by more than one log unit. AqSolDB is the outlier on
+  every axis --- it aggregates nine sources and includes inorganic and organometallic entries. Caco-2
+  loses 10\% of its records to deduplication alone, with no structural rejections at all.}
+  \label{tab:curation}
+  \small
+  \setlength{\tabcolsep}{5pt}
+  \input{tables/generated/tab_curation}
+\end{table}
+
+\begin{figure}[h]
+  \centering
+  \input{figures/fig_pipeline}
+  \caption{\textbf{Preprocessing, in the order it runs.} Steps 1--6 are structure curation and
+  produce the molecule set; steps 7--8 turn that set into model inputs. The ordering is
+  load-bearing in two places. Curation precedes \emph{splitting}, because a split computed on
+  uncurated structures can place two records of the same molecule in different folds. And the
+  fragment audit precedes \emph{standardization}, for the reason given below. Each rejection writes
+  a reason into the record rather than silently dropping a row, so the accounting in
+  Table~\ref{tab:curation} is complete by construction.}
+  \label{fig:pipeline}
+\end{figure}
+
+\paragraph{Standardization.}
+A molecule is kept only if it has an \emph{organic parent} fragment --- one that contains carbon and
+draws all of its elements from the set the graph encoder can represent (H, B, C, N, O, F, Si, P, S,
+Cl, Br, I) --- and only if every fragment that would be discarded is an accepted counterion (that
+set plus Li, Na, K, Mg, Ca). The parent is then passed through RDKit's \texttt{ChargeParent}
+(normalize, strip counterions, neutralize) and stripped of stereochemistry, and the resulting
+canonical SMILES is both the retained structure and the identity used for deduplication.
+
+Two departures from the reference practice, each forced by a failure mode we could measure:
+
+\emph{The element filter runs on fragments, before standardization, not on the standardized
+molecule.} \texttt{ChargeParent} does not reject a compound it cannot represent --- it returns a
+plausible one. Chromium trifluoride becomes \texttt{[Cr]}, a mixed-metal oxide becomes water,
+cisplatin becomes ammonia, ferrocene becomes cyclopentadiene, and each retains the label measured on
+the original compound. Nothing raises. The first three are caught by requiring carbon; ferrocene is
+not, because its $\mathrm{Fe}^{2+}$ is written as a separate ionic fragment and so carries no bonds
+at all. Auditing the fragments that are about to be \emph{discarded} is what catches it. The
+symmetric error is equally consequential: an element filter applied to the whole molecule rejects
+sodium acetate along with 515 other ordinary carboxylate salts in AqSolDB, whose parents are
+perfectly representable.
+
+\emph{Stereochemistry is removed before deduplication.} Neither encoder can see it --- Morgan
+fingerprints are generated without chirality and Murcko scaffolds are computed without it --- so a
+pair of enantiomers is a pair of \emph{identical inputs carrying different labels}. Removing the
+annotation makes that visible to the deduplication step instead of leaving it as label noise that
+the sampler can split across folds. Tautomers are deliberately not canonicalized, following the same
+practice: RDKit's tautomer enumeration is not idempotent and can discard stereochemistry.
+
+\paragraph{Duplicate measurements.}
+After standardization, records sharing a canonical SMILES are one molecule measured more than once.
+Where such a group agrees to within one log unit its label is the group mean; where it does not, the
+entire group is discarded rather than averaged. One log unit is roughly the reproducibility floor
+reported for the same physicochemical quantity measured across sources \citep{landrum2024noise}, and
+averaging past it manufactures a label for a substance nobody measured --- AqSolDB contains
+structures whose replicate measurements differ by more than six log units. The rule costs
+\textbf{277} AqSolDB records and at most nine elsewhere.
+
+
+\paragraph{What this buys.}
+The curated endpoints contain no duplicate structures, so no molecule appears in more than one fold
+under any split. That property is not automatic: on the uncurated records \textbf{13\%} of both the
+AqSolDB and the Caco-2 test folds under the random split are structures that also appear in
+training, as a different salt form or a different stereoisomer --- indistinguishable to the encoders,
+and sitting in the in-distribution control arm against which every shifted result is measured.
 
 \section{Statistics}
 \label{app:stats}

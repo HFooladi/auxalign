@@ -18,6 +18,7 @@
 
 name: joint_baseline
 endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome]
+curation: v1
 splits: [scaffold, umap, mw, logp]
 encoders: [mlp, dmpnn]
 aux_tasks: [null_random]

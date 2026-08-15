@@ -16,6 +16,7 @@ import os
 import numpy as np
 import pandas as pd
 
+from .curate import CURATION_DEFAULT, curate_arrays, curate_smiles
 from .endpoint import Endpoint
 from .featurize import featurize
 from .splits import DEFAULT_FRAC, Frac, make_split
@@ -47,17 +48,37 @@ def endpoint_from_arrays(
     frac: Frac = DEFAULT_FRAC,
     subsample_train: int | None = None,
     annotate: bool = True,
+    curation: str = CURATION_DEFAULT,
 ) -> Endpoint:
     """Featurize, split, scale, and standardize an endpoint from raw SMILES + targets.
 
-    Order matters and is not negotiable: split first, then fit every scaler on the train fold only.
-    Both the input scaler (dense featurizers) and the target scaler leak otherwise, and a leaked
-    scaler manufactures exactly the systematic-bias effect this repo is trying to measure.
+    Order matters and is not negotiable, in two places.
+
+    **Curate first.** Splits, scaffolds and scalers must all be computed on the molecule set the
+    model actually sees. Two stereoisomers are one input vector to a chirality-blind featurizer, so
+    leaving them uncurated puts the same molecule in train and test under a random split — 13% of
+    AqSolDB's test fold, measured.
+
+    **Then split, then fit every scaler on the train fold only.** Both the input scaler (dense
+    featurizers) and the target scaler leak otherwise, and a leaked scaler manufactures exactly the
+    systematic-bias effect this repo is trying to measure.
     """
     smiles_list = list(smiles_list)
-    y_raw = np.asarray(y_raw, dtype=np.float32)
+    # float64 through curation: a group mean over duplicate measurements deserves the wider type.
+    y_raw = np.asarray(y_raw, dtype=np.float64)
+    cur = curate_arrays(name, smiles_list, y_raw, version=curation)
+    smiles_list, y_raw = cur.smiles, cur.y.astype(np.float32)
+
     X, smiles, keep = featurize(name, smiles_list, featurizer)
+    if curation != "raw" and len(keep) != len(smiles_list):
+        # Curation already guaranteed every SMILES parses. If featurize still drops one, the two
+        # RDKit paths disagree about what a molecule is, and that must be loud rather than silent.
+        raise RuntimeError(
+            f"{name!r}: featurize dropped {len(smiles_list) - len(keep)} curated molecules; "
+            "curation and featurization disagree on parseability"
+        )
     y = y_raw[keep]
+    was_multi = cur.was_multicomponent[keep]
 
     tr, va, te = make_split(split, X=X, smiles=smiles, n=len(X), frac=frac, seed=seed)
 
@@ -90,6 +111,9 @@ def endpoint_from_arrays(
         featurizer=featurizer,
         split=split,
         seed=seed,
+        curation=curation,
+        was_multicomponent=was_multi,
+        curation_stats=cur.stats,
         x_mean=x_mean,
         x_std=x_std,
     )
@@ -119,7 +143,7 @@ def _read_tdc_tab(rel: str) -> pd.DataFrame:
 
 
 def esol_measured(**kw) -> Endpoint:
-    """Delaney ESOL, *measured* aqueous solubility (log mol/L), n≈1128."""
+    """Delaney ESOL, *measured* aqueous solubility (log mol/L), n=1113 curated (1128 raw)."""
     df = _read_esol()
     return endpoint_from_arrays(
         "esol_measured",
@@ -175,7 +199,15 @@ def esol_delaney_exact(**kw) -> Endpoint:
     from rdkit.Chem import Crippen, Descriptors
 
     df = _read_esol()
-    smiles = df["smiles"].str.strip().tolist()
+    # Curate BEFORE computing the target. The target is a function of the structure, so computing it
+    # on the raw SMILES and then letting `endpoint_from_arrays` desalt would leave the target
+    # describing a molecule that is no longer in the dataset — and Gate 0a would fail for a reason
+    # that has nothing to do with the instrument. The second curation pass inside
+    # `endpoint_from_arrays` is safe because curation is idempotent (test_idempotent pins that), and
+    # it does the remaining useful work of collapsing the duplicate groups this pass exposes.
+    raw_smiles = df["smiles"].str.strip().tolist()
+    curated, _reasons = curate_smiles(raw_smiles, version=kw.get("curation", CURATION_DEFAULT))
+    smiles = [s for s in curated if s is not None]
     y = np.full(len(smiles), np.nan, dtype=np.float64)
     for i, s in enumerate(smiles):
         mol = Chem.MolFromSmiles(s)
@@ -197,26 +229,32 @@ def esol_delaney_exact(**kw) -> Endpoint:
 
 
 def aqsoldb(**kw) -> Endpoint:
-    """AqSolDB aqueous solubility via TDC (`Solubility_AqSolDB`), n≈9982. The Phase-1 primary."""
+    """AqSolDB aqueous solubility via TDC (`Solubility_AqSolDB`), n=8808 curated. The Phase-1 primary.
+
+    The endpoint curation bites hardest on: of 9982 raw rows, 367 have no organic fragment at all
+    (`[Cr].[F].[F].[F]`, `O.[K].[Li].[Ti]`, lead and molybdenum salts), 158 are compounds whose
+    metal *is* the substance, and 277 fall to duplicate groups disagreeing by more than a log unit.
+    515 survivors had a counterion stripped and carry `was_multicomponent`.
+    """
     df = _read_tdc_tab("focalign/data/solubility_aqsoldb.tab")
     return endpoint_from_arrays("aqsoldb", df["Drug"], df["Y"], **kw)
 
 
 def lipophilicity(**kw) -> Endpoint:
-    """AstraZeneca lipophilicity (logD7.4) via TDC, n≈4200. Second-endpoint generalization check."""
+    """AZ lipophilicity (logD7.4) via TDC, n=4100 curated (4200 raw). Second-endpoint check."""
     df = _read_tdc_tab("focalign/data/lipophilicity_astrazeneca.tab")
     return endpoint_from_arrays("lipophilicity", df["Drug"], df["Y"], **kw)
 
 
 def ld50_zhu(**kw) -> Endpoint:
-    """Zhu acute oral toxicity, LD50 (log(1/(mol/kg))) via TDC, n≈7385.
+    """Zhu acute oral toxicity, LD50 (log(1/(mol/kg))) via TDC, n=7338 curated (7385 raw).
 
     The **third-endpoint confound control**. Phases 0-3 ran on AqSolDB and lipophilicity, which are
-    the two datasets in the workspace where cLogP is *most* dominant — |corr(clogp, y)| of 0.61 and
-    0.42 respectively. Every conclusion about "predict the endpoint's dominant physicochemical
+    the two datasets in the workspace where cLogP is *most* dominant — |corr(clogp, y)| of 0.72 and
+    0.42 respectively (curated; 0.61 and 0.42 before curation). Every conclusion about "predict the endpoint's dominant physicochemical
     descriptor" was therefore drawn where that descriptor is unusually strong.
 
-    Here |corr(clogp, y)| = 0.22, roughly a third of AqSolDB's, on a dataset large enough to keep
+    Here |corr(clogp, y)| = 0.22, roughly a *fifth* of AqSolDB's curated 0.72, on a dataset large enough to keep
     fold sizes and clustered statistics comparable — the smaller candidates (`clearance_hepatocyte`
     at 0.06, `vdss_lombardo` at 0.07) have n≈1100 and would put the per-cell resolution far above
     the effects under study.
@@ -234,7 +272,10 @@ def ld50_zhu(**kw) -> Endpoint:
 
 
 def caco2_wang(**kw) -> Endpoint:
-    """Caco-2 cell permeability (log Papp, cm/s) via TDC, n≈910. |corr(clogp, y)| = 0.35.
+    """Caco-2 cell permeability (log Papp, cm/s) via TDC, n=820 curated. |corr(clogp, y)| = 0.33.
+
+    Curation costs this endpoint 10% of its rows with **zero** structural rejections — it is all
+    deduplication: 61 groups of the same molecule that were previously split across folds.
 
     Fills the gap between lipophilicity (0.42) and `ld50_zhu` (0.22) on the dominance axis.
     Permeability is partly lipophilicity-driven and partly not, which is exactly the middle of the
@@ -245,7 +286,11 @@ def caco2_wang(**kw) -> Endpoint:
 
 
 def clearance_microsome(**kw) -> Endpoint:
-    """AZ human liver microsome intrinsic clearance via TDC, n≈1102, **log10-transformed**.
+    """AZ human liver microsome intrinsic clearance via TDC, n=1088 curated, **log10-transformed**.
+
+    The log10 is applied *before* `endpoint_from_arrays`, so curation's duplicate-spread threshold
+    lands in log10 units — one order of magnitude — and a merged group's label is a geometric mean
+    of the raw clearance. That is right for a rate; it is noted here because the transform is here.
 
     The low end of the dominance axis — cLogP carries almost no information about metabolic
     clearance (|corr(clogp, log10 y)| = 0.09). This is where the capture-vs-correlation trend
@@ -299,6 +344,12 @@ def synthetic(n: int = 240, seed: int = 0, **kw) -> Endpoint:
     heavy = np.array([Chem.MolFromSmiles(s).GetNumHeavyAtoms() for s in smiles], dtype=float)
     y = -0.7 * logp - 0.02 * heavy + rng.normal(0, 0.3, size=len(smiles))
     kw.setdefault("seed", seed)
+    # Pinned to `raw`, and this is not the no-op it looks like. The templates compose as
+    # head + chain + tail, so the generator emits both "OC" and "CO" — one molecule, two rows.
+    # Curating collapses 240 -> 235 and rewrites 125 of 240 SMILES strings, which would move every
+    # fast-test fixture in the repo. This endpoint's job is to be identical forever; there is also
+    # nothing to curate, since these molecules are constructed rather than measured.
+    kw.setdefault("curation", "raw")
     return endpoint_from_arrays("synthetic", smiles, y, **kw)
 
 

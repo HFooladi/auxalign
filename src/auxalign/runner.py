@@ -44,6 +44,8 @@ class RunSpec:
 
     name: str = "sweep"
     endpoints: list[str] = field(default_factory=lambda: ["aqsoldb"])
+    # A list, not a scalar, so a raw-vs-curated sensitivity sweep is one config rather than two.
+    curations: list[str] = field(default_factory=lambda: ["v1"])
     splits: list[str] = field(default_factory=lambda: ["random", "scaffold", "umap", "mw"])
     encoders: list[str] = field(default_factory=lambda: ["mlp", "dmpnn"])
     aux_tasks: list[str] = field(default_factory=list)  # empty -> the whole registry
@@ -104,6 +106,9 @@ def _apply_smoke(spec: RunSpec) -> RunSpec:
     path — both encoders, a scalar and a non-scalar aux, a skip — at negligible cost.
     """
     spec.endpoints = ["synthetic"]
+    # `synthetic` is pinned to raw in the loader anyway; being explicit keeps the smoke path off the
+    # RDKit standardizer entirely, so a smoke run stays bitwise stable across curation changes.
+    spec.curations = ["raw"]
     spec.splits = ["mw"]
     spec.seeds = [0]
     spec.aux_tasks = spec.aux_tasks or ["clogp", "ecfp1024", "mask_atom", "null_random"]
@@ -195,66 +200,76 @@ def run(spec: RunSpec, *, log=print) -> list[dict]:
     )
     log(f"  {len(ckpt.records)} cells already done")
 
-    for endpoint_name in spec.endpoints:
-        for split in spec.splits:
-            for seed in spec.seeds:
-                ep = None  # loaded lazily: a fully-cached (endpoint, split, seed) costs nothing
-                for encoder in spec.encoders:
-                    hidden = spec.hidden_for(encoder)
-                    for regime in spec.regimes:
-                        # Which aux tasks still need running for this trunk?
-                        todo, skipped = [], []
-                        for aux in aux_names:
-                            key = (
-                                endpoint_name,
-                                split,
-                                encoder,
-                                hidden,
-                                spec.featurizer,
-                                aux,
-                                regime,
-                                seed,
-                            )
-                            if ckpt.has(*key):
-                                continue
-                            ok, why = registry.compatible(aux, encoder, spec.featurizer)
-                            (todo if ok else skipped).append((aux, why))
-
-                        for aux, why in skipped:
-                            cls = registry.spec(aux)
-                            ckpt.append(
-                                alignment_record(
-                                    {
-                                        "endpoint": endpoint_name,
-                                        "split": split,
-                                        "encoder": encoder,
-                                        "hidden": hidden,
-                                        "featurizer": spec.featurizer,
-                                        "aux": aux,
-                                        "regime": regime,
-                                        "seed": seed,
-                                        "tier": cls.tier,
-                                        "modality": cls.modality,
-                                        "target_kind": cls.target_kind,
-                                        "scalar_mse": cls.scalar_mse,
-                                        "needs_head": cls.needs_head,
-                                    },
-                                    skip_reason=why,
+    for curation in spec.curations:
+        for endpoint_name in spec.endpoints:
+            for split in spec.splits:
+                for seed in spec.seeds:
+                    # Lazy load, keyed on (curation, endpoint, split, seed): the molecule set
+                    # differs between curations, so an Endpoint cannot be reused across them.
+                    ep = None
+                    for encoder in spec.encoders:
+                        hidden = spec.hidden_for(encoder)
+                        for regime in spec.regimes:
+                            # Which aux tasks still need running for this trunk?
+                            todo, skipped = [], []
+                            for aux in aux_names:
+                                key = (
+                                    endpoint_name,
+                                    curation,
+                                    split,
+                                    encoder,
+                                    hidden,
+                                    spec.featurizer,
+                                    aux,
+                                    regime,
+                                    seed,
                                 )
-                            )
-                        if not todo:
-                            continue
+                                if ckpt.has(*key):
+                                    continue
+                                ok, why = registry.compatible(aux, encoder, spec.featurizer)
+                                (todo if ok else skipped).append((aux, why))
 
-                        if ep is None:
-                            ep = load_endpoint(
-                                endpoint_name, split=split, seed=seed, featurizer=spec.featurizer
-                            )
-                            log(
-                                f"  {endpoint_name}/{split}/seed{seed}: {ep.summary()['n_test']} "
-                                f"test mols, sim {ep.summary()['test_mean_sim']:.3f}"
-                            )
+                            for aux, why in skipped:
+                                cls = registry.spec(aux)
+                                ckpt.append(
+                                    alignment_record(
+                                        {
+                                            "endpoint": endpoint_name,
+                                            "curation": curation,
+                                            "split": split,
+                                            "encoder": encoder,
+                                            "hidden": hidden,
+                                            "featurizer": spec.featurizer,
+                                            "aux": aux,
+                                            "regime": regime,
+                                            "seed": seed,
+                                            "tier": cls.tier,
+                                            "modality": cls.modality,
+                                            "target_kind": cls.target_kind,
+                                            "scalar_mse": cls.scalar_mse,
+                                            "needs_head": cls.needs_head,
+                                        },
+                                        skip_reason=why,
+                                    )
+                                )
+                            if not todo:
+                                continue
 
-                        _run_trunk(spec, ep, encoder, hidden, regime, seed, todo, ckpt, log)
+                            if ep is None:
+                                ep = load_endpoint(
+                                    endpoint_name,
+                                    split=split,
+                                    seed=seed,
+                                    featurizer=spec.featurizer,
+                                    curation=curation,
+                                )
+                                s = ep.summary()
+                                log(
+                                    f"  {endpoint_name}[{curation}]/{split}/seed{seed}: "
+                                    f"{s['n_test']} test mols, sim {s['test_mean_sim']:.3f}"
+                                )
+
+                            _run_trunk(spec, ep, encoder, hidden, regime, seed, todo, ckpt, log)
 
     return ckpt.records
 
@@ -317,6 +332,7 @@ def _run_trunk(spec, ep, encoder, hidden, regime, seed, todo, ckpt, log) -> None
             cls = registry.spec(aux)
             dims = {
                 "endpoint": ep.name,
+                "curation": ep.curation,
                 "split": ep.split,
                 "encoder": encoder,
                 "hidden": hidden,

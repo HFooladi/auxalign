@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .auxtasks import registry
+from .data.curate import CURATION_DEFAULT
 from .data.loaders import load_endpoint
 from .harness import Checkpoint, results_path
 from .measure.alignment import sample_alignment
@@ -41,6 +42,7 @@ from .ttt.adapt import TTTConfig, batch_ttt, instance_ttt
 
 TTT_KEY_FIELDS = [
     "endpoint",
+    "curation",
     "split",
     "encoder",
     "hidden",
@@ -141,6 +143,7 @@ class Phase3Spec:
     seeds: list[int] = field(default_factory=lambda: [0, 1, 2])
     regime: str = "probe"
     featurizer: str = "morgan"
+    curation: str = CURATION_DEFAULT
     hidden: dict | None = None
 
     steps: list[int] = field(default_factory=lambda: [1, 3, 10])
@@ -329,6 +332,7 @@ def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
                                 for lr in spec.resolved_lrs():
                                     key = (
                                         ep_name,
+                                        spec.curation,
                                         split,
                                         encoder,
                                         hidden,
@@ -346,7 +350,11 @@ def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
                         continue
                     if ep is None:
                         ep = load_endpoint(
-                            ep_name, split=split, seed=seed, featurizer=spec.featurizer
+                            ep_name,
+                            split=split,
+                            seed=seed,
+                            featurizer=spec.featurizer,
+                            curation=spec.curation,
                         )
                         log(f"  {ep_name}/{split}/seed{seed}: {len(ep.test)} test molecules")
                     _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log)
@@ -359,6 +367,7 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
     def dims(aux, arm, k, lr):
         return {
             "endpoint": ep.name,
+            "curation": ep.curation,
             "split": ep.split,
             "encoder": encoder,
             "hidden": hidden,

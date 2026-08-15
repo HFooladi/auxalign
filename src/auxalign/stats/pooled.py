@@ -33,7 +33,11 @@ from .clustered import bh_qvalues, cluster_bootstrap_ci
 
 # A cell's identifying trunk. Every aux task measured on one of these shares its Jacobian, its main
 # head and its optimizer noise.
-TRUNK_KEYS = ("endpoint", "split", "encoder", "seed")
+# `curation` belongs here for a reason that does not announce itself: `_trunk_key` uses
+# `record.get`, so omitting it would not crash — a raw trunk and a v1 trunk on the same
+# (endpoint, split, encoder, seed) would silently merge into one bootstrap cluster and the pooled
+# interval would come out wrong.
+TRUNK_KEYS = ("endpoint", "curation", "split", "encoder", "seed")
 
 
 def _finite(records, key):

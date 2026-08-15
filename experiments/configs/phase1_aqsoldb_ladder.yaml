@@ -16,6 +16,7 @@
 name: phase1_aqsoldb_ladder
 
 endpoints: [aqsoldb]
+curations: [v1]
 splits: [random, scaffold, umap, mw]
 encoders: [mlp, dmpnn]
 regimes: [probe]

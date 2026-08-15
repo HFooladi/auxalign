@@ -17,7 +17,19 @@ from __future__ import annotations
 import math
 
 # The dedup tuple. Changing this orphans every row already written by an in-flight sweep.
-KEY_FIELDS = ["endpoint", "split", "encoder", "hidden", "featurizer", "aux", "regime", "seed"]
+KEY_FIELDS = [
+    "endpoint",
+    # `curation` qualifies WHICH dataset the endpoint name refers to, so it sits next to it. The
+    # raw and v1 molecule sets differ, so a cell measured under one is not a re-run of the other.
+    "curation",
+    "split",
+    "encoder",
+    "hidden",
+    "featurizer",
+    "aux",
+    "regime",
+    "seed",
+]
 
 DIM_FIELDS = KEY_FIELDS + ["tier", "modality", "target_kind", "scalar_mse", "needs_head"]
 

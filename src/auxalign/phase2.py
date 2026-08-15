@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .auxtasks import registry
+from .data.curate import CURATION_DEFAULT
 from .data.loaders import load_endpoint
 from .harness import Checkpoint, results_path
 from .harness.records import _clean
@@ -44,6 +45,7 @@ from .train import RIDGE_GRID, TrainConfig, finalize_aux_tasks, fit_aux_heads, t
 # the same cell, not a re-run of it.
 PHASE2_KEY_FIELDS = [
     "endpoint",
+    "curation",
     "split",
     "encoder",
     "hidden",
@@ -125,6 +127,7 @@ class Phase2Spec:
     aux_tasks: list[str] = field(default_factory=list)
     seeds: list[int] = field(default_factory=lambda: [0, 1, 2])
     featurizer: str = "morgan"
+    curation: str = CURATION_DEFAULT
     regime: str = "probe"
     alpha_modes: list[str] = field(default_factory=lambda: ["val", "fixed"])
     hidden: dict | None = None
@@ -276,6 +279,7 @@ def run_phase2(spec: Phase2Spec, *, log=print) -> list[dict]:
                         for aux in aux_names:
                             key = (
                                 endpoint_name,
+                                spec.curation,
                                 split,
                                 encoder,
                                 hidden,
@@ -301,6 +305,7 @@ def run_phase2(spec: Phase2Spec, *, log=print) -> list[dict]:
                                 phase2_record(
                                     {
                                         "endpoint": endpoint_name,
+                                        "curation": spec.curation,
                                         "split": split,
                                         "encoder": encoder,
                                         "hidden": hidden,
@@ -323,7 +328,11 @@ def run_phase2(spec: Phase2Spec, *, log=print) -> list[dict]:
                     if todo_by_mode:
                         if ep is None:
                             ep = load_endpoint(
-                                endpoint_name, split=split, seed=seed, featurizer=spec.featurizer
+                                endpoint_name,
+                                split=split,
+                                seed=seed,
+                                featurizer=spec.featurizer,
+                                curation=spec.curation,
                             )
                             ep.annotate_shift()
                             log(
@@ -418,6 +427,7 @@ def _measure_mode(
         cls = registry.spec(aux)
         dims = {
             "endpoint": ep.name,
+            "curation": ep.curation,
             "split": ep.split,
             "encoder": encoder,
             "hidden": hidden,

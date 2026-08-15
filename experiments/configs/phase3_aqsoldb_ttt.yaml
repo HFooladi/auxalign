@@ -15,6 +15,7 @@
 name: phase3_ttt
 
 endpoints: [aqsoldb]
+curation: v1
 splits: [random, scaffold, umap, mw]
 encoders: [mlp, dmpnn]
 aux_tasks: [clogp, atom_count, denoise_feat, feat_stat_match, null_random, oracle_residual]

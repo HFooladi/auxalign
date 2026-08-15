@@ -161,6 +161,41 @@ def _cmd_invalidate(args) -> int:
     return 0
 
 
+def _cmd_backfill(args) -> int:
+    """Add a missing dimension to an existing JSONL so it survives a key-schema change.
+
+    Written for the 2026-08-15 curation axis. `Checkpoint._key` indexes with a bare `r[f]`, so
+    adding a field to `KEY_FIELDS` makes every pre-existing row raise `KeyError` on load — which is
+    the correct behaviour, not a bug to soften. Softening it to `.get()` would give a legacy row the
+    key `(..., None, ...)` and a fresh one `(..., "raw", ...)`: two keys for the same cell, so a
+    re-run would silently duplicate every historical row instead of resuming past it.
+
+    Backfilling `curation=raw` is truthful — every row written before that date was measured with no
+    structure curation at all — and it turns the historical corpus into the raw arm of the
+    raw-vs-curated comparison for free.
+    """
+    import json
+    import shutil
+
+    rows = [json.loads(line) for line in open(args.path) if line.strip()]
+    missing = [r for r in rows if args.field not in r]
+    print(f"{len(rows)} rows; {len(missing)} missing {args.field!r}")
+    if not missing:
+        print("nothing to do")
+        return 0
+    if args.dry_run:
+        print(f"(dry run — would set {args.field}={args.value!r} on {len(missing)} rows)")
+        return 0
+
+    shutil.copy(args.path, args.path + ".pre_curation.bak")
+    with open(args.path, "w") as f:
+        for r in rows:
+            r.setdefault(args.field, args.value)
+            f.write(json.dumps(r) + "\n")
+    print(f"wrote {args.path} (backup at {args.path}.pre_curation.bak)")
+    return 0
+
+
 def _cmd_phase3(args) -> int:
     from .phase3 import run_phase3, spec_from_yaml
 
@@ -495,6 +530,13 @@ def main(argv=None) -> int:
     s.add_argument("path")
     s.add_argument("--json", default=None)
     s.set_defaults(fn=_cmd_gate3)
+
+    s = sub.add_parser("backfill", help="add a missing dimension to an existing results JSONL")
+    s.add_argument("path")
+    s.add_argument("--field", default="curation")
+    s.add_argument("--value", default="raw")
+    s.add_argument("--dry-run", dest="dry_run", action="store_true")
+    s.set_defaults(fn=_cmd_backfill)
 
     s = sub.add_parser("invalidate", help="drop rows so a re-run refills exactly those cells")
     s.add_argument("path")

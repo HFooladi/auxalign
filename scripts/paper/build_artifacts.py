@@ -163,6 +163,10 @@ def collect_numbers(ttt_path: Path) -> dict[str, tuple[str, str]]:
     out["nCells"] = (str(len(records)), "phase3_ttt.jsonl")
     out["nDivergentDropped"] = (str(n_dropped), "divergence rule")
     out["nEndpoints"] = (str(len({r["endpoint"] for r in cells})), "headline cells")
+    # The span of the design axis. Quoted in the abstract and twice in the body, so it is a macro:
+    # it is derived from CLOGP_DOMINANCE and must not be retyped as a word.
+    _doms = list(CLOGP_DOMINANCE.values())
+    out["domRangeFold"] = (f"{max(_doms) / min(_doms):.0f}", "max/min |corr(clogp, y)|")
 
     for ep, dom in CLOGP_DOMINANCE.items():
         rom = _ROMAN[ep]
@@ -324,6 +328,145 @@ def write_tables(ttt_path: Path, joint_path: Path, outdir: Path) -> list[str]:
     return written
 
 
+# Endpoint descriptions for the appendix data tables. The target string carries the unit, because
+# the label scale is what makes a spread threshold or an MAE readable.
+_DATASET_ROWS = [
+    ("aqsoldb", "AqSolDB", "aqueous solubility, $\\log S$ (mol/L)", "sorkun2019aqsoldb"),
+    ("lipophilicity", "Lipophilicity (AZ)", "octanol/water $\\log D_{7.4}$", "huang2021tdc"),
+    ("caco2_wang", "Caco-2 (Wang)", "permeability, $\\log P_{app}$ (cm/s)", "wang2016caco2"),
+    (
+        "ld50_zhu",
+        "LD50 (Zhu)",
+        "acute oral toxicity, $\\log(1/\\mathrm{LD}_{50})$",
+        "zhu2009ld50",
+    ),
+    (
+        "clearance_microsome",
+        "Clearance (AZ HLM)",
+        "microsomal $\\mathrm{CL}_{int}$, $\\log_{10}$ ($\\mu$L/min/mg)",
+        "huang2021tdc",
+    ),
+]
+
+
+def write_dataset_tables(outdir: Path, *, split: str = "scaffold", seed: int = 0) -> list[str]:
+    """Endpoint characteristics and the curation accounting, both read off the endpoints.
+
+    These describe the *data*, not a sweep, so they are built by loading each endpoint rather than
+    by reading a results file. That is slower than parsing JSONL and it is the point: the table a
+    reader uses to understand the datasets is then guaranteed to describe the datasets the models
+    were actually trained on.
+    """
+    from rdkit import Chem, RDLogger
+    from rdkit.Chem import Descriptors
+
+    from auxalign.data.loaders import load_endpoint
+
+    RDLogger.DisableLog("rdApp.*")
+    written = []
+    chem_rows, size_rows, cur_rows = [], [], []
+
+    for name, pretty, target, _cite in _DATASET_ROWS:
+        ep = load_endpoint(name, split=split, seed=seed)
+        y = ep.inverse_y(ep.y)
+        st = ep.curation_stats
+        mols = [Chem.MolFromSmiles(s) for s in ep.smiles]
+        mw = np.array([Descriptors.MolWt(m) for m in mols])
+        heavy = np.array([m.GetNumHeavyAtoms() for m in mols])
+        by = st["rejected_by_reason"]
+
+        size_rows.append(
+            [
+                pretty,
+                target,
+                f"{len(y)}",
+                f"{len(ep.train)}/{len(ep.val)}/{len(ep.test)}",
+                f"${y.min():.2f}$ to ${y.max():.2f}$",  # math mode: proper minus, not a hyphen
+                f"${y.mean():.2f} \\pm {y.std():.2f}$",
+                f"{CLOGP_DOMINANCE[name]:.2f}",
+            ]
+        )
+        chem_rows.append(
+            [
+                pretty,
+                f"{np.median(mw):.0f}",
+                f"{mw.min():.0f}--{mw.max():.0f}",
+                f"{np.median(heavy):.0f}",
+                f"{heavy.min()}--{heavy.max()}",
+                f"{len(set(ep.scaffolds))}",
+                f"{ep.summary()['test_mean_sim']:.2f}",
+            ]
+        )
+        cur_rows.append(
+            [
+                pretty,
+                f"{st['n_raw']}",
+                f"{by['no_organic_parent'] + by['metal_or_exotic_counterion']}",
+                f"{by['unparseable'] + by['too_small']}",
+                f"{st['n_multicomponent']}",
+                f"{st['n_duplicate_groups']}",
+                f"{st['n_dropped_conflict']}",
+                f"\\textbf{{{st['n_out']}}}",
+            ]
+        )
+
+    (outdir / "tab_datasets.tex").write_text(
+        _tabular(
+            size_rows,
+            [
+                "Endpoint",
+                "Target (unit)",
+                "$n$",
+                "train/val/test",
+                "Range",
+                "Mean $\\pm$ SD",
+                "$|r|$",
+            ],
+            "llrrccc",
+        )
+        + "\n"
+    )
+    written.append("tab_datasets")
+
+    (outdir / "tab_chemspace.tex").write_text(
+        _tabular(
+            chem_rows,
+            [
+                "Endpoint",
+                "MW med.",
+                "MW range",
+                "HA med.",
+                "HA range",
+                "Scaffolds",
+                "Test sim.",
+            ],
+            "lrcrcrc",
+        )
+        + "\n"
+    )
+    written.append("tab_chemspace")
+
+    (outdir / "tab_curation.tex").write_text(
+        _tabular(
+            cur_rows,
+            [
+                "Endpoint",
+                "Records",
+                "Not organic",
+                "Unusable",
+                "Desalted",
+                "Dup.\\ groups",
+                "Conflicts",
+                "$n$",
+            ],
+            "lrrrrrrr",
+        )
+        + "\n"
+    )
+    written.append("tab_curation")
+    return written
+
+
 def write_numbers(numbers, out_path: Path, inputs) -> None:
     stamp = datetime.now(UTC).strftime("%Y-%m-%d")
     try:
@@ -383,6 +526,7 @@ def main() -> int:
     tabs = write_tables(
         Path(args.ttt), REPO / "results/joint_baseline.jsonl", paper / "tables/generated"
     )
+    tabs += write_dataset_tables(paper / "tables/generated")
     # Both files feed macros now, so both must feed the digest — otherwise a re-run of the joint
     # sweep would change the numbers without changing the provenance that is supposed to detect it.
     joint = REPO / "results/joint_baseline.jsonl"

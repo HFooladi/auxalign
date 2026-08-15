@@ -27,6 +27,7 @@
 name: phase2_design
 
 endpoints: [ld50_zhu]
+curation: v1
 splits: [random, scaffold, umap, mw, logp]
 encoders: [mlp, dmpnn]
 seeds: [0, 1, 2]

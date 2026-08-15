@@ -34,6 +34,14 @@ class Endpoint:
     split: str = "random"
     seed: int = 0
 
+    # Which structure-curation pipeline produced `smiles`. "raw" is the pre-2026-08 behaviour (no
+    # standardization at all); "v1" desalts, strips stereo and resolves duplicate labels. This is a
+    # recorded axis, not a footnote: the molecule set differs between the two, so every split,
+    # scaler and result differs with it.
+    curation: str = "raw"
+    was_multicomponent: np.ndarray | None = None  # (N,) bool — a counterion was stripped
+    curation_stats: dict | None = field(default=None, repr=False, compare=False)
+
     # Per-column input scaler; None for sparse ECFP bits, which need none. Stored so an external
     # evaluation set can be put on the identical scale.
     x_mean: np.ndarray | None = None
@@ -99,6 +107,7 @@ class Endpoint:
         """Compact description for a run record — the shift is data, not a footnote."""
         out = {
             "endpoint": self.name,
+            "curation": self.curation,
             "featurizer": self.featurizer,
             "split": self.split,
             "seed": self.seed,
@@ -114,4 +123,13 @@ class Endpoint:
             out["train_mean_sim"] = float(self.sim_to_train[self.train].mean())
         if self.scaffolds is not None:
             out["n_test_scaffolds"] = len({self.scaffolds[i] for i in self.test})
+        if self.curation_stats is not None:
+            # Five scalars, not the whole stats dict: this feeds record fields and log lines. The
+            # per-reason breakdown is a different record shape and goes to its own file.
+            st = self.curation_stats
+            out["n_raw"] = st["n_raw"]
+            out["n_rejected"] = st["n_rejected"]
+            out["n_merged_rows"] = st["n_merged_rows"]
+            out["n_dropped_conflict"] = st["n_dropped_conflict"]
+            out["n_multicomponent"] = st["n_multicomponent"]
         return out

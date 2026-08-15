@@ -1,0 +1,42 @@
+# Curation sensitivity — are the ladder's conclusions invariant to structure curation?
+#
+# This is the reason `curation` is a recorded axis rather than a silent default. Curation changed
+# the molecule set (AqSolDB 9982 -> 8798, Caco-2 910 -> 819), so every result computed before it is
+# a `raw`-arm result. That is either a footnote or a problem, and the only way to know which is to
+# measure both arms under an otherwise identical configuration.
+#
+# What would make it a problem: the aux-task ordering moving between arms, or a task's cosine
+# crossing the null_random floor in one arm and not the other. What would make it a footnote: the
+# ordering holding with the magnitudes shifting.
+#
+# Two endpoints, because they are the two that actually move. AqSolDB loses 11.9% of its rows
+# (525 inorganic/organometallic, 271 to label conflicts) and its |corr(cLogP, y)| goes 0.609 ->
+# 0.720. Caco-2 loses 10% to deduplication alone — no structural rejections at all, just 60
+# duplicate groups that were previously split across folds. The other three endpoints move by less
+# than 1% and are not worth the compute here.
+#
+# MLP only, and the full registry: the question is about the data, not the encoder, and pinning one
+# encoder halves the cost while leaving the task ordering measurable.
+
+name: curation_sensitivity
+
+endpoints: [aqsoldb, caco2_wang]
+curations: [raw, v1]
+splits: [random, scaffold, umap, mw]
+encoders: [mlp]
+regimes: [probe]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+aux_tasks: []
+
+hidden:
+  mlp: 512
+
+epochs: 60
+patience: 12
+batch_size: 64
+lr: 0.001
+
+device: cuda
+cap: 512

@@ -120,8 +120,13 @@ def test_by_group_splits_and_sorts_by_magnitude():
 
 
 def test_trunk_keys_are_the_documented_ones():
-    """A silent change here would repartition every pooled interval in the project."""
-    assert TRUNK_KEYS == ("endpoint", "split", "encoder", "seed")
+    """A silent change here would repartition every pooled interval in the project.
+
+    `curation` joined the tuple on 2026-08-15. It has to: two curations give a trunk different
+    molecules, so they are different trunks — and `_trunk_key` reads with `record.get`, so leaving
+    it out would not raise, it would quietly merge the two into one bootstrap cluster.
+    """
+    assert TRUNK_KEYS == ("endpoint", "curation", "split", "encoder", "seed")
 
 
 def test_divergence_criterion_is_symmetric_and_counted():

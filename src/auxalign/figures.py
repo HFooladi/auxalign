@@ -55,21 +55,40 @@ SHIFTED = ("scaffold", "umap", "mw", "logp")
 # "across the dataset" rather than "on the training fold"; an earlier draft said the latter and was
 # wrong. The **design rule** in §3.2 is a genuinely different quantity, computed per cell on the
 # train fold alone by `measure.design.target_stats`, and that wording is correct as it stands.
+# Measured on the curated endpoints, and to be regenerated from `compute_clogp_dominance()` rather
+# than edited by hand. The ordering is the only property the design argument rests on; the values
+# span a factor of 7.8.
 CLOGP_DOMINANCE = {
-    "aqsoldb": 0.609,  # 0.608778
-    "lipophilicity": 0.415,  # 0.415450 — was pinned at 0.416, off by more than its own rounding
-    "caco2_wang": 0.354,  # 0.353868
-    "ld50_zhu": 0.221,  # 0.220676
-    "clearance_microsome": 0.090,  # 0.090004
+    "aqsoldb": 0.720,  # 0.720162
+    "lipophilicity": 0.416,  # 0.415787
+    "caco2_wang": 0.333,  # 0.332534
+    "ld50_zhu": 0.221,  # 0.220640
+    "clearance_microsome": 0.092,  # 0.091792
+}
+
+# The same axis measured with no structure curation at all — every result produced before
+# 2026-08-15 sits on these. Kept so the raw-vs-v1 comparison has a reference, not for new work.
+CLOGP_DOMINANCE_RAW = {
+    "aqsoldb": 0.609,
+    "lipophilicity": 0.415,
+    "caco2_wang": 0.354,
+    "ld50_zhu": 0.221,
+    "clearance_microsome": 0.090,
 }
 
 
-def compute_clogp_dominance(names=None, *, split: str = "random", seed: int = 0) -> dict:
+def compute_clogp_dominance(
+    names=None, *, split: str = "random", seed: int = 0, curation: str | None = None
+) -> dict:
     """Recompute :data:`CLOGP_DOMINANCE` from the endpoints.
 
     `split` and `seed` only decide which molecules get *loaded* and in what order — the correlation
     is taken over every molecule in the endpoint, so the result is split-invariant. `random` is the
     default purely because it is the cheapest to construct (no UMAP, no RDKit descriptor pass).
+
+    `curation` is **not** split-invariant: it changes which molecules exist. Left at None it uses the
+    loader's default, which is what :data:`CLOGP_DOMINANCE` records; pass `"raw"` to reproduce
+    :data:`CLOGP_DOMINANCE_RAW`.
     """
     import numpy as np
     from rdkit import Chem
@@ -77,9 +96,10 @@ def compute_clogp_dominance(names=None, *, split: str = "random", seed: int = 0)
 
     from .data.loaders import load_endpoint
 
+    kw = {} if curation is None else {"curation": curation}
     out = {}
     for name in names or CLOGP_DOMINANCE:
-        ep = load_endpoint(name, split=split, seed=seed)
+        ep = load_endpoint(name, split=split, seed=seed, **kw)
         lp = np.full(len(ep.smiles), np.nan)
         for i, s in enumerate(ep.smiles):
             m = Chem.MolFromSmiles(s)

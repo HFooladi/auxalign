@@ -13,20 +13,41 @@ from __future__ import annotations
 
 import pytest
 
-from auxalign.figures import CLOGP_DOMINANCE, compute_clogp_dominance
+from auxalign.figures import CLOGP_DOMINANCE, CLOGP_DOMINANCE_RAW, compute_clogp_dominance
 
 pytestmark = pytest.mark.slow
 
 
-def test_clogp_dominance_matches_data():
-    """Every pinned value reproduces to the precision it is quoted at (3 decimals)."""
-    live = compute_clogp_dominance()
-    assert set(live) == set(CLOGP_DOMINANCE)
-    for name, pinned in CLOGP_DOMINANCE.items():
-        assert live[name] == pytest.approx(pinned, abs=1e-3), (  # the precision they are quoted at
-            f"{name}: pinned {pinned} but the data says {live[name]:.4f} — the paper's x-axis "
+@pytest.mark.parametrize(
+    "pinned,curation",
+    [(CLOGP_DOMINANCE, None), (CLOGP_DOMINANCE_RAW, "raw")],
+    ids=["v1", "raw"],
+)
+def test_clogp_dominance_matches_data(pinned, curation):
+    """Every pinned value reproduces to the precision it is quoted at (3 decimals).
+
+    Both arms are pinned: the curated values are what the paper reports, and the raw values are what
+    every pre-2026-08-15 result was measured on, so the comparison needs them to stay reproducible.
+    """
+    live = compute_clogp_dominance(curation=curation)
+    assert set(live) == set(pinned)
+    for name, value in pinned.items():
+        assert live[name] == pytest.approx(value, abs=1e-3), (  # the precision they are quoted at
+            f"{name}: pinned {value} but the data says {live[name]:.4f} — the paper's x-axis "
             "no longer describes the endpoints it is plotted from"
         )
+
+
+def test_curation_preserves_the_dominance_ordering():
+    """The design argument rests on the *ordering* of the axis, not on the individual values.
+
+    Curation moves AqSolDB by 0.11 and Caco-2 by -0.02, so this is not automatic — it is the
+    property that had to survive for the endpoint design to survive re-curation.
+    """
+    order = list(CLOGP_DOMINANCE)
+    for pinned in (CLOGP_DOMINANCE, CLOGP_DOMINANCE_RAW):
+        values = [pinned[name] for name in order]
+        assert all(a > b for a, b in zip(values, values[1:], strict=False)), values
 
 
 def test_dominance_is_split_invariant():

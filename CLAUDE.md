@@ -235,10 +235,36 @@ directly, which is not test-time training.
    rejects the whole matrix. They get their own cluster — not imputed (that puts structurally unique
    molecules in the middle of chemical space) and not dropped (that shrinks the dataset silently).
 
-### When a split changes, results computed on the old one are dead
+8. **`rdMolStandardize` never tells you it failed — it hands back a plausible molecule.**
+   `ChargeParent` turns `[Cr].[F].[F].[F]` into `[Cr]`, `O.[K].[Li].[Ti]` into **water**, cisplatin
+   into **ammonia** and ferrocene into **cyclopentadiene**, each keeping the label measured on the
+   original compound. Nothing raises. `data/curate.py` therefore audits fragments *before* any
+   standardizer runs, and the order has two traps, both of which produced wrong answers during
+   implementation: an element whitelist applied to the **whole** molecule rejects sodium acetate
+   along with 515 other legitimate AqSolDB carboxylates, and a **bond-based** metal check misses
+   bare metal cations (ferrocene's `[Fe+2]` has no bonds at all). The rule that works is: require an
+   organic parent fragment, then require every *discarded* fragment to be an acceptable counterion.
+   `tests/test_curation.py` names each wrong answer explicitly.
+
+### When a split changes, results computed on the old one are dead — and when the molecules change, so are the splits
 
 Fold *sizes* matching is not the same as fold *membership* matching. The `_grouped_assign` fix left
 AqSolDB's scaffold split at 7984/998/998 — identical sizes, different molecules — so the 145 cells
 already computed on it had to be discarded and re-run, while the 144 `random`-split cells were
 unaffected (`random_split` does not use grouped assignment). Filter the JSONL by `split` and let the
 checkpoint refill; do not mix.
+
+Structure curation is one level further upstream: it changes *which molecules exist*, so it
+invalidates every split, scaler, scaffold and result at once. It is a recorded axis — `curation`,
+`"raw" | "v1"`, default `v1` — living in **five** key-field sets (`KEY_FIELDS`,
+`PHASE2_KEY_FIELDS`, `TTT_KEY_FIELDS`, `JOINT_KEY_FIELDS`, and `stats.pooled.TRUNK_KEYS`). Adding a
+field to `KEY_FIELDS` makes `Checkpoint._key` raise `KeyError` on every legacy row, which is correct
+and must not be softened to `.get()`: that would key a legacy row `(..., None, ...)` and a new one
+`(..., "raw", ...)`, so a re-run would duplicate every historical row instead of resuming.
+`auxalign backfill <path>` migrates a file instead. `TRUNK_KEYS` is the easy one to miss — it reads
+with `record.get`, so leaving `curation` out fails silently by merging two arms into one bootstrap
+cluster. Curation counts, costs and the leakage it fixed are in `docs/08_curation.md`.
+
+`synthetic` is pinned to `curation="raw"` and must stay that way: its generator composes
+`head + chain + tail`, so it emits both `"OC"` and `"CO"` — one molecule, two rows — and curating it
+collapses 240 → 235 while rewriting 125 of 240 SMILES, moving every fast-test fixture.

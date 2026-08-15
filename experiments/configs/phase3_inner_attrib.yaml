@@ -17,6 +17,7 @@
 
 name: phase3_inner_attrib
 endpoints: [aqsoldb]
+curation: v1
 splits: [scaffold, umap]
 encoders: [mlp, dmpnn]
 aux_tasks: [clogp, atom_count, denoise_feat, feat_stat_match, null_random, oracle_residual]
