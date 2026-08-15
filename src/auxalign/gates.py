@@ -494,16 +494,30 @@ def gate_1(
         if rank_n >= 4 and np.ptp(a[ok]) > 0 and np.ptp(b[ok]) > 0:
             rank_corr = float(stats.spearmanr(a[ok], b[ok]).statistic)
 
-    # The ID control: alignment there is a warning sign, since H3 predicts ~0 without shift.
+    # The ID control: alignment on the in-distribution split, where a shift explanation cannot apply.
+    #
+    # **Label-dependent tasks are excluded, because for them this fires by construction.**
+    # `oracle_label` has cos == +1 identically, shift or no shift; `oracle_residual`'s target *is*
+    # the residual, so sign(r_aux) == sign(r_main) up to the head; the `probe_label_*` instruments
+    # are built from the label. Listing those five taught the reader to skim the warning, which
+    # matters because the one entry that would signal a real defect — `null_random`, information-free
+    # but label-free, so any alignment on it is the measurement manufacturing signal — was buried
+    # among them. Keyed on the declared `test_time_available` flag rather than a name list, so a new
+    # label-reading task is handled without editing this.
+    #
     # Written as an explicit loop, not a comprehension: the comprehension form had its `if` clause
     # referencing `enc` before the `for enc` clause that binds it, which silently picked up the
     # leaked loop variable from the survivors loop above and only ever checked one encoder.
-    id_hits = []
+    id_hits, id_hits_label_dependent = [], []
     for aux in aux_names:
+        try:
+            deployable = bool(registry.spec(aux).test_time_available)
+        except Exception:  # noqa: BLE001 - a record may name a task no longer registered
+            deployable = True
         for enc in encoders:
             key = (ID_SPLIT, enc, aux)
             if key in cells and cells[key]["n_sig"] > 0:
-                id_hits.append(f"{enc}/{aux}")
+                (id_hits if deployable else id_hits_label_dependent).append(f"{enc}/{aux}")
 
     undersized = sorted(
         {
@@ -538,6 +552,8 @@ def gate_1(
         "rank_n": rank_n,
         "encoders": encoders,
         "id_split_hits": sorted(set(id_hits)),
+        # Reported separately rather than dropped, so the exclusion stays visible and auditable.
+        "id_split_hits_label_dependent": sorted(set(id_hits_label_dependent)),
         "undersized_folds": undersized,
         "passed": all(c["passed"] for c in checks),
     }
@@ -576,12 +592,27 @@ def format_gate1(result: dict) -> str:
             "Cells this small cannot count as hits — check the split, not the aux task.",
         ]
 
+    n_label = len(result.get("id_split_hits_label_dependent", []))
     if result["id_split_hits"]:
         lines += [
             "",
-            "WARNING: significant alignment on the in-distribution `random` split for: "
+            "NOTE: alignment on the in-distribution `random` split for: "
             + ", ".join(result["id_split_hits"]),
-            "H3 predicts ~0 without shift, so this needs explaining before any shift claim.",
+            "Expected for a label-correlated target: a fitted model shrinks toward the mean, so",
+            "sign(r_main) tracks the label — and therefore the aux target — with no shift at all.",
+            "What matters is the shift RATIO (checked above), not that this is zero.",
+        ]
+        if "null_random" in " ".join(result["id_split_hits"]):
+            lines += [
+                "  ^ `null_random` is in that list. It carries no information, so alignment on it",
+                "    is the measurement manufacturing signal, not a property of the data. Stop and",
+                "    check the head fit before reading anything else on this run.",
+            ]
+    if n_label:
+        lines += [
+            "",
+            f"({n_label} label-dependent cells excluded from the note above — oracles and label",
+            " probes align by construction, on any split.)",
         ]
 
     lines += ["", f"OVERALL: {'PASS' if result['passed'] else 'FAIL'}"]

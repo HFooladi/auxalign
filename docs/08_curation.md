@@ -194,6 +194,22 @@ and it makes the historical corpus the raw arm of the comparison for free. `resu
 and `phase0.json` are pass/fail verdicts about the current data and must be regenerated rather than
 backfilled.
 
+### The in-distribution note in Gate 1
+
+Gate 1 reports alignment on the `random` split. This is **expected**, not a defect, and the wording
+was corrected on 2026-08-15 to say so. A fitted model shrinks toward the mean, so `sign(r_main)`
+tracks the label — and therefore any label-correlated auxiliary target — with no shift at all.
+Measured on the curated AqSolDB in-distribution fold: slope of ŷ on y = **0.741**,
+corr(r_main, y) = **−0.513**, corr(r_main, cLogP) = **+0.230**, giving `rho_sign` = −0.176 with no
+shift involved. What the gate actually tests is the shift *ratio* (≥2×), which cLogP passes at 2.6×.
+
+Label-dependent tasks are excluded from that note: `oracle_label` has cosine ≡ +1 identically,
+`oracle_residual`'s target *is* the residual, and the `probe_label_*` instruments are built from the
+label. Listing those five per encoder taught the reader to skim, which mattered because the one
+entry that would indicate a real defect was buried among them — `null_random` is information-free
+but *label-free*, so alignment on it is the measurement manufacturing signal. It reads **−0.0003**
+in-distribution on curated AqSolDB, and the note now escalates explicitly if it ever does not.
+
 ### Still to do
 
 - Re-run Phase 1 → 2 → 3 → joint at `curation: v1`. Every prior result sits on a different molecule
