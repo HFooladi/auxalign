@@ -33,6 +33,7 @@ from .harness import Checkpoint, results_path
 from .measure.alignment import sample_alignment
 from .measure.decompose import corr_pair
 from .measure.deployable import evaluate_gate, split_by_cluster
+from .measure.design import build_context, target_stats
 from .measure.grads import eval_mode
 from .models.model import build_model
 from .models.trunks import DEFAULT_CAPACITY
@@ -52,9 +53,15 @@ TTT_KEY_FIELDS = [
     "arm",
     "steps",
     "lr",
+    # A latent dedup trap until 2026-08-16: `optimizer` was a DIM field only, so an adam run would
+    # have been skipped as already-done against the sgd row at the same (aux, arm, K, lr) — the
+    # sweep would report "0 cells pending" and write nothing, which reads exactly like a completed
+    # resume. Nothing was wrong in the recorded data because every run so far is sgd; migrate with
+    # `auxalign backfill results/phase3_ttt.jsonl --field optimizer --value sgd`.
+    "optimizer",
 ]
 
-TTT_DIM_FIELDS = TTT_KEY_FIELDS + ["tier", "optimizer"]
+TTT_DIM_FIELDS = TTT_KEY_FIELDS + ["tier"]
 
 TTT_MEASURE_FIELDS = [
     "n",
@@ -98,6 +105,20 @@ TTT_MEASURE_FIELDS = [
     "gate_frac_on",
     "gate_beats_both",
     "aux_informative",
+    # The shift covariates, recorded here rather than joined in from the Phase-2 file.
+    #
+    # "does TTT help more where the shift is larger" needs shift and ΔMAE on one row. Joining the two
+    # files on (endpoint, curation, split, encoder, seed) does work today, but it silently depends on
+    # both sweeps having been run at the same `hidden`, `featurizer` and `regime` — none of which are
+    # in that join key — and a mismatch produces a merged table rather than an error.
+    #
+    # `target_shift` is the aux target's own mean shift from train to test in train-fold SDs, which
+    # is the direction-aware quantity §9 found beats shift *magnitude*; `test_mean_sim`/`val_mean_sim`
+    # are the fold-level Tanimoto distances from train.
+    "target_shift",
+    "target_shift_abs",
+    "test_mean_sim",
+    "val_mean_sim",
     "secs",
 ]
 
@@ -197,7 +218,7 @@ def spec_from_yaml(path: str) -> Phase3Spec:
 
 
 def _measure_ttt(
-    model, task, ep, rows, encoder, arm, steps, lr, spec, align_by_row, aux_fit
+    model, task, ep, rows, encoder, arm, steps, lr, spec, align_by_row, aux_fit, shift=None
 ) -> dict:
     """One (arm, K, lr) cell: adapt, score, and tie the outcome to the label-free gate."""
     cfg = TTTConfig(steps=steps, lr=lr, optimizer=spec.ttt_optimizer, device=spec.device)
@@ -304,6 +325,7 @@ def _measure_ttt(
         "gate_frac_on": gv.get("eval_frac_gated_on"),
         "gate_beats_both": gv["beats_both"],
         "aux_informative": aux_fit.get("aux_informative"),
+        **(shift or {}),
     }
 
 
@@ -342,6 +364,7 @@ def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
                                         arm,
                                         k,
                                         lr,
+                                        spec.ttt_optimizer,
                                     )
                                     if ckpt.has(*key):
                                         continue
@@ -408,6 +431,15 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
         f"({train_secs:.0f}s)"
     )
 
+    # Built once per trunk: `target_stats` needs the train embeddings and the RDKit descriptor basis,
+    # and both are functions of the trunk and endpoint rather than of the aux task.
+    ctx = build_context(model, ep, encoder, spec.device)
+    summary = ep.summary()
+    fold_sim = {
+        "test_mean_sim": summary.get("test_mean_sim"),
+        "val_mean_sim": summary.get("val_mean_sim"),
+    }
+
     # One capped molecule set, shared by every (aux, arm, K) on this trunk, so the arms and step
     # counts are compared on identical molecules rather than on independent subsamples.
     rows = np.asarray(ep.test, dtype=int)
@@ -426,6 +458,15 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
                 by_row[int(i)] = rec
         todo = [(arm, k, lr) for aux, arm, k, lr, ok, _ in pending if ok and aux == task.name]
 
+        # Per aux task: its target's own shift along its own axis. Headless and non-scalar tasks
+        # have no target to be shifted, and `target_stats` returns NaN for them rather than raising.
+        ts = target_stats(task, ep, ctx)
+        shift = {
+            "target_shift": ts.get("target_shift"),
+            "target_shift_abs": ts.get("target_shift_abs"),
+            **fold_sim,
+        }
+
         for arm, k, lr in todo:
             t1 = time.time()
             try:
@@ -441,6 +482,7 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
                     spec,
                     by_row,
                     res.aux_fit.get(task.name, {}),
+                    shift,
                 )
             except Exception as exc:
                 log(f"      {task.name:<16s} {arm:<8s} K={k:<2d} ERROR {type(exc).__name__}: {exc}")

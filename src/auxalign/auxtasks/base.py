@@ -203,12 +203,17 @@ class AuxTask(ABC):
         return [batch] * n_views
 
     # --------------------------------------------------------------- floor --
-    def trivial_floor(self, endpoint) -> Floor:
-        """Loss of the best constant predictor, fit on the train fold.
+    def trivial_floor(self, endpoint, which: str = "test") -> Floor:
+        """Loss of the best constant predictor, fit on the train fold, evaluated on `which`.
 
         For standardized MSE targets that is 1.0 by construction (variance of a z-scored variable),
         which is why the value is computed rather than assumed — a task whose targets are not
         standardized, or whose loss is not MSE, has a different floor.
+
+        The predictor is always fit on **train**; `which` only picks the fold it is scored on. A
+        val-fold floor is what an aux-task selection needs in order to stay blind to test — filtering
+        candidates on a test-fold `aux_informative` would leak the fold the outcome is scored on
+        straight back into the choice.
         """
         if self._targets is None:
             return Floor(
@@ -217,9 +222,9 @@ class AuxTask(ABC):
         t = self._targets
         mean = t[endpoint.train].mean(axis=0)
         return Floor(
-            float(((t[endpoint.test] - mean) ** 2).mean()),
+            float(((t[endpoint.idx(which)] - mean) ** 2).mean()),
             "train-mean",
-            "MSE of the train-fold mean on the test fold",
+            f"MSE of the train-fold mean on the {which} fold",
         )
 
     # -------------------------------------------------------------- report --

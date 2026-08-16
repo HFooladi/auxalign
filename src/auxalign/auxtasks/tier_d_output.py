@@ -39,7 +39,7 @@ class _HeadlessTask(AuxTask):
     def create_head(self, trunk_dim: int):
         return None
 
-    def trivial_floor(self, endpoint) -> Floor:
+    def trivial_floor(self, endpoint, which: str = "test") -> Floor:
         return Floor(float("nan"), "none", "output-space objective has no trivial-predictor floor")
 
 

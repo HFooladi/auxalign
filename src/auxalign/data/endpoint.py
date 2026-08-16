@@ -121,6 +121,11 @@ class Endpoint:
         if self.sim_to_train is not None:
             out["test_mean_sim"] = float(self.sim_to_train[self.test].mean())
             out["train_mean_sim"] = float(self.sim_to_train[self.train].mean())
+            # The val fold's own distance from train, which is NOT interchangeable with the test
+            # fold's. `property_split` sorts and cuts, so on `mw`/`logp` the order is train=lowest,
+            # val=middle, test=highest: val is shifted in the same direction but less far. Anything
+            # that selects on val and scores on test has to be able to quote how much less.
+            out["val_mean_sim"] = float(self.sim_to_train[self.val].mean())
         if self.scaffolds is not None:
             out["n_test_scaffolds"] = len({self.scaffolds[i] for i in self.test})
         if self.curation_stats is not None:

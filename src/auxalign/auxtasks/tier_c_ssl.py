@@ -63,7 +63,7 @@ class MaskAtomTask(AuxTask):
         logits = model.aux_heads[self.name](h_atom.index_select(0, sel))
         return AuxOut(loss=nn.functional.cross_entropy(logits, y), pred=None, target=None)
 
-    def trivial_floor(self, endpoint) -> Floor:
+    def trivial_floor(self, endpoint, which: str = "test") -> Floor:
         """Cross-entropy of the **empirical** element distribution, not ``log k``.
 
         Organic chemistry is ~75% carbon, so the empirical entropy is far below ``log 12``. BindTTT
@@ -152,7 +152,7 @@ class DenoiseFeatTask(AuxTask):
         n_hat = model.forward_aux(batch.inp + noise, self.name)
         return AuxOut(loss=((n_hat - noise) ** 2).mean(), pred=n_hat, target=noise)
 
-    def trivial_floor(self, endpoint) -> Floor:
+    def trivial_floor(self, endpoint, which: str = "test") -> Floor:
         """E[σ²] — predicting zero noise. Zero-mean noise makes this exactly the noise variance."""
         return Floor(float(self.sigma**2), "predict-zero", "variance of the injected noise")
 
@@ -265,7 +265,7 @@ class ContrastiveTask(AuxTask):
         )
         return AuxOut(loss=loss, pred=None, target=None)
 
-    def trivial_floor(self, endpoint) -> Floor:
+    def trivial_floor(self, endpoint, which: str = "test") -> Floor:
         """log(batch_size) — the chance level of an NT-Xent instance-discrimination problem.
 
         Batch-size dependent, so it is only meaningful against a recorded batch size. Reported at 64.

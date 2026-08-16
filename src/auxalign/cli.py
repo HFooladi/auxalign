@@ -210,8 +210,17 @@ def _cmd_backfill(args) -> int:
     Backfilling `curation=raw` is truthful — every row written before that date was measured with no
     structure curation at all — and it turns the historical corpus into the raw arm of the
     raw-vs-curated comparison for free.
+
+    **The backup is named after the field**, not after `curation`. It used to be a hardcoded
+    `.pre_curation.bak` left over from that first migration, so the *second* backfill ever run
+    (`probe_which`, 2026-08-16) silently overwrote the first one's backup — the one file that held
+    the pre-curation state. No measurements were lost that time, because those rows are all still
+    live in the current file, but the next collision would not be so lucky: two backfills of the
+    same field would leave a "backup" taken *after* the change. Refusing to clobber an existing
+    backup is the other half; a migration that cannot prove what it is overwriting should stop.
     """
     import json
+    import os
     import shutil
 
     rows = [json.loads(line) for line in open(args.path) if line.strip()]
@@ -220,16 +229,25 @@ def _cmd_backfill(args) -> int:
     if not missing:
         print("nothing to do")
         return 0
+    backup = f"{args.path}.pre_{args.field}.bak"
     if args.dry_run:
         print(f"(dry run — would set {args.field}={args.value!r} on {len(missing)} rows)")
+        print(f"(dry run — backup would go to {backup})")
         return 0
+    if os.path.exists(backup):
+        print(
+            f"{backup} already exists; refusing to overwrite it.\n"
+            "A backup taken after a previous run of this same migration is not a backup. "
+            "Move or delete it deliberately, then re-run."
+        )
+        return 1
 
-    shutil.copy(args.path, args.path + ".pre_curation.bak")
+    shutil.copy(args.path, backup)
     with open(args.path, "w") as f:
         for r in rows:
             r.setdefault(args.field, args.value)
             f.write(json.dumps(r) + "\n")
-    print(f"wrote {args.path} (backup at {args.path}.pre_curation.bak)")
+    print(f"wrote {args.path} (backup at {backup})")
     return 0
 
 
@@ -358,6 +376,53 @@ def _cmd_joint(args) -> int:
         if rep["mismatched_mlp"]:
             print("  MLP cells must agree exactly; the two files describe different molecule sets.")
             return 1
+    return 0
+
+
+def _cmd_select_aux(args) -> int:
+    """Rank aux tasks per endpoint on the blind arm, and emit the list Phase 3 will run.
+
+    Prints the val/test rank agreement alongside. That number is the protocol's own check — if the
+    blind ranking does not reproduce the informed one, "pickable without test labels" is false, and
+    it should be visible in the same output as the selection rather than looked up later.
+    """
+    from .select import format_selection, rank_agreement, select_aux
+
+    records = _load_arm(args)
+    try:
+        result = select_aux(
+            records,
+            curation=args.curation,
+            probe_which=args.probe_which,
+            top_n=args.top,
+            value_key=args.metric,
+            min_informative_frac=args.min_informative_frac,
+            always_include=tuple(args.always_include or ()),
+        )
+    except ValueError as exc:
+        print(exc)
+        return 1
+
+    print(format_selection(result))
+    agree = rank_agreement(
+        records,
+        curation=args.curation,
+        value_key=args.metric,
+        top_n=args.top,
+        min_informative_frac=args.min_informative_frac,
+        always_include=tuple(args.always_include or ()),
+    )
+    print("Spearman(val ranking, test ranking) — is the blind ranking the informed one?")
+    for ep, d in agree.items():
+        rho = d["spearman"]
+        rho_s = "n/a" if not (rho == rho) else f"{rho:+.3f}"
+        print(f"  {ep:<22s} {rho_s:>7s}  over {d['n_tasks']} tasks")
+    result["rank_agreement"] = agree
+
+    if args.json:
+        with open(args.json, "w") as f:
+            json.dump(result, f, indent=2)
+        print(f"\nwrote {args.json}")
     return 0
 
 
@@ -559,6 +624,40 @@ def main(argv=None) -> int:
         help="Phase-3 jsonl; verifies probe_mae == base_mae so the two files are comparable",
     )
     s.set_defaults(fn=_cmd_joint)
+
+    s = sub.add_parser(
+        "select-aux", help="rank aux tasks per endpoint on the blind (val) arm for Phase 3"
+    )
+    s.add_argument("path")
+    s.add_argument("--curation", required=True, help="curation arm (e.g. v1)")
+    s.add_argument(
+        "--probe-which",
+        dest="probe_which",
+        default="val",
+        help="fold the ranking reads. 'val' keeps the selection blind to the fold TTT is scored on",
+    )
+    s.add_argument("--top", type=int, default=3)
+    s.add_argument(
+        "--metric",
+        default="mean_cosine",
+        help="mean_cosine governs instance-TTT; cos_batch governs batch-TTT (different measurements)",
+    )
+    s.add_argument(
+        "--min-informative-frac",
+        dest="min_informative_frac",
+        type=float,
+        default=0.5,
+        help="fraction of val cells on which the task must beat its trivial-predictor floor",
+    )
+    s.add_argument(
+        "--always-include",
+        dest="always_include",
+        nargs="+",
+        default=["clogp"],
+        help="tasks appended regardless of rank, so every endpoint has a common reference column",
+    )
+    s.add_argument("--json", default=None)
+    s.set_defaults(fn=_cmd_select_aux)
 
     s = sub.add_parser(
         "pooled", help="pooled effect sizes, exclusion bounds and BH-controlled counts"

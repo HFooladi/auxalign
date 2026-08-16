@@ -1,0 +1,62 @@
+# The validation-fold alignment arm — the blind half of the aux-task selection.
+#
+# Why this exists. Ranking aux tasks by their TEST-fold alignment and then running TTT on that same
+# fold uses the fold twice: the task that wins is partly the task that happened to suit those
+# molecules. Probing `val` instead makes the ranking blind to the fold the outcome is scored on, so
+# the deployable claim can be "the aux task is pickable without test labels" rather than "pickable if
+# you already had them".
+#
+# `probe_which` is a KEY field, so these rows sit beside the test-probed ones rather than resuming
+# against them. The existing 14,400 rows were migrated with
+#   auxalign backfill results/phase2_design.jsonl --field probe_which --value test
+# and a re-run of any completed config appends 0 lines, which is how that migration was accepted.
+#
+# What this arm is NOT. It is not a second headline. §12's numbers stay test-probed; nothing here
+# supersedes them. Its output feeds `select-aux`, and the one number it must produce alongside the
+# ranking is Spearman(val ranking, test ranking) per endpoint — if that is low, "pickable without
+# test labels" is false and the paper has to say so.
+#
+# One asymmetry to carry into the read. `property_split` sorts and cuts, so on `mw` and `logp` the
+# order is train=lowest, val=middle, test=highest: val is shifted in the same direction as test but
+# not as far (synthetic/mw measures train 0.605, val 0.392, test 0.248 mean similarity). The grouped
+# splits — scaffold, umap — put whole unseen clusters in val, so there the two folds are shifted
+# alike. `val_mean_sim` is recorded on every row so this is checkable per cell rather than assumed.
+
+name: phase2_design
+
+endpoints: [aqsoldb, lipophilicity, ld50_zhu, caco2_wang, clearance_microsome]
+curation: v1
+probe_which: val
+
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2]
+featurizer: morgan
+regime: probe
+
+# `val` only. The `fixed` arm is the ridge-nuisance control for gate 2c, which is a statement about
+# the instrument and is already answered on the test arm; re-measuring it here would double the run
+# to re-answer a question the selection never asks.
+alpha_modes: [val]
+
+# Empty = the whole registry. The selection filters afterwards (deployable, informative, non-probe);
+# it does not restrict what gets measured, so the excluded tasks stay visible as the field the
+# winners were picked out of.
+aux_tasks: []
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+batch_size: 64
+lr: 0.001
+
+device: cuda
+# Val folds run 82 (caco2) to 880 (aqsoldb) molecules at the 0.8/0.1/0.1 split, so this caps only
+# aqsoldb and ld50. `cos_batch` is computed on the whole fold regardless — it accumulates chunk sums,
+# so its cost does not scale with the subsample.
+cap: 512
+n_boot: 2000
+identity_rows: 16

@@ -288,16 +288,21 @@ def _sgd_fit_head(model, task, endpoint, cfg: TrainConfig, encoder: str) -> str:
 
 @torch.no_grad()
 def _aux_loss_report(model, task, endpoint, cfg: TrainConfig, encoder: str) -> dict:
-    """Aux loss on train and test against the trivial-predictor floor.
+    """Aux loss on train, val and test against the trivial-predictor floor.
 
     ``aux_informative`` is the flag headline tables filter on. BindTTT's denoising aux sat at its
     floor, which made its null ambiguous — recording this separates "the gradient is misaligned"
     from "there was nothing to learn".
+
+    **``aux_informative_val`` is the one a task selection may filter on.** The test-fold flag reads
+    the fold the TTT outcome is later scored on, so using it to choose candidates puts the test fold
+    back into the choice by the side door — which is the whole thing `probe_which="val"` exists to
+    prevent. Both are recorded; which one a caller uses is a claim about what it is blind to.
     """
     was_training = model.training
     model.eval()
     out = {}
-    for which in ("train", "test"):
+    for which in ("train", "val", "test"):
         rows = endpoint.idx(which)
         losses, weights = [], []
         for start in range(0, len(rows), 256):
@@ -313,14 +318,23 @@ def _aux_loss_report(model, task, endpoint, cfg: TrainConfig, encoder: str) -> d
     if was_training:
         model.train()
 
+    def _informative(loss_key: str, floor_value: float) -> bool:
+        return bool(
+            np.isfinite(floor_value)
+            and np.isfinite(out[loss_key])
+            and out[loss_key] < 0.9 * floor_value
+        )
+
     floor = task.trivial_floor(endpoint)
     out["aux_floor"] = floor.value
     out["aux_floor_predictor"] = floor.predictor
-    out["aux_informative"] = bool(
-        np.isfinite(floor.value)
-        and np.isfinite(out["aux_loss_test"])
-        and out["aux_loss_test"] < 0.9 * floor.value
-    )
+    out["aux_informative"] = _informative("aux_loss_test", floor.value)
+
+    # The blind twin. The trivial predictor is still fit on train — only the fold it is scored on
+    # moves — so this is the same question asked without touching the test fold.
+    floor_val = task.trivial_floor(endpoint, "val")
+    out["aux_floor_val"] = floor_val.value
+    out["aux_informative_val"] = _informative("aux_loss_val", floor_val.value)
     return out
 
 

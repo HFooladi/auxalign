@@ -33,7 +33,7 @@ from .data.curate import CURATION_DEFAULT
 from .data.loaders import load_endpoint
 from .harness import Checkpoint, results_path
 from .harness.records import _clean
-from .measure.alignment import probe_samples, summarize
+from .measure.alignment import batch_alignment, probe_samples, summarize
 from .measure.decompose import decompose_alignment
 from .measure.design import build_context, design_predictors, h_closed
 from .models.model import build_model
@@ -53,6 +53,19 @@ PHASE2_KEY_FIELDS = [
     "aux",
     "regime",
     "head_alpha_mode",
+    # Which fold the alignment was probed on. A `val` row and a `test` row are different
+    # measurements of the same trunk, not a re-run of one, so this joins the dedup key rather than
+    # sitting in the measurements — without it the val arm would resume as "already done".
+    #
+    # It exists because selecting an aux task on the test fold and then running TTT on that same
+    # fold uses it twice. Measuring on `val` makes the selection blind to the fold the outcome is
+    # scored on, which is what lets the deployable claim be "pickable without test labels".
+    #
+    # Adding it makes `Checkpoint._key` raise KeyError on every pre-existing row. That is correct
+    # and must not be softened to `.get()`: a legacy row keyed (..., None) and a new one
+    # (..., "test") would duplicate the whole file on the next resume. Migrate instead —
+    # `auxalign backfill results/phase2_design.jsonl --field probe_which --value test`.
+    "probe_which",
     "seed",
 ]
 
@@ -67,6 +80,13 @@ PHASE2_MEASURE_FIELDS = [
     "mean_h",
     "rho_sign",
     "mean_gate",
+    # Level (b), `cos(Σ∇L_main, Σ∇L_aux)` over the probed fold — the quantity that governs
+    # batch-TTT, and NOT the mean of the per-sample cosines. Phase 1 recorded it and Phase 2 did
+    # not, which left the batch arm of any downstream selection being ranked by a per-sample
+    # statistic. Legacy rows carry null; the val arm is where it is actually read.
+    "cos_batch",
+    "norm_main_batch",
+    "norm_aux_batch",
     "ci_lo",
     "ci_hi",
     "p_cluster",
@@ -92,8 +112,16 @@ PHASE2_MEASURE_FIELDS = [
     "aux_loss_test",
     "aux_floor",
     "aux_informative",
+    # The test-blind twin, and the only one an aux-task selection may filter on — see
+    # `train._aux_loss_report`. Legacy rows carry null.
+    "aux_loss_val",
+    "aux_floor_val",
+    "aux_informative_val",
     "test_mae",
     "test_mean_sim",
+    # Recorded beside it, not instead of it: a val-probed row needs its OWN distance from train to
+    # be interpretable, and a reader comparing the two arms needs both on both.
+    "val_mean_sim",
     "n_trunk_params",
     "identity_err",
     "secs",
@@ -130,6 +158,9 @@ class Phase2Spec:
     curation: str = CURATION_DEFAULT
     regime: str = "probe"
     alpha_modes: list[str] = field(default_factory=lambda: ["val", "fixed"])
+    # "test" is the headline condition; "val" is the blind arm a downstream aux-task selection reads,
+    # so that picking a task and then scoring TTT on the test fold does not use that fold twice.
+    probe_which: str = "test"
     hidden: dict | None = None
 
     epochs: int = 60
@@ -196,7 +227,9 @@ def _apply_smoke(spec: Phase2Spec) -> Phase2Spec:
 
 def _measure_cell(model, task, ep, encoder, spec, aux_fit, ctx=None) -> dict:
     """Measured alignment, every a-priori predictor, and the identity check, on one cell."""
-    recs = probe_samples(model, task, ep, encoder, spec.device, cap=spec.cap)
+    recs = probe_samples(
+        model, task, ep, encoder, spec.device, which=spec.probe_which, cap=spec.cap
+    )
     s = summarize(recs)
     d = decompose_alignment(recs)
     clusters = [r["scaffold"] for r in recs]
@@ -223,11 +256,21 @@ def _measure_cell(model, task, ep, encoder, spec, aux_fit, ctx=None) -> dict:
             identity_err = float(max(errs))
             preds["h_closed"] = float(np.mean([g for g in per_row if np.isfinite(g)]))
 
+    # Level (b) on the SAME fold the per-sample records came from — the two must describe one set of
+    # molecules or `Spearman(cos_batch, cos)` compares different populations. Computed on the whole
+    # fold rather than the capped subsample: `batch_alignment` accumulates chunk-sums, so the cost is
+    # two backward passes per chunk regardless of fold size, and the batch-TTT arm adapts on
+    # everything rather than on a sample.
+    agg = batch_alignment(model, task, ep, ep.idx(spec.probe_which), encoder, spec.device)
+
     return {
         **{
             k: s.get(k)
             for k in ("n", "mean_cosine", "frac_positive", "mean_h", "rho_sign", "mean_gate")
         },
+        "cos_batch": agg["cos_batch"],
+        "norm_main_batch": agg["norm_main_batch"],
+        "norm_aux_batch": agg["norm_aux_batch"],
         "n_scaffolds": len(set(clusters)),
         "ci_lo": sig["ci_lo"],
         "ci_hi": sig["ci_hi"],
@@ -244,6 +287,9 @@ def _measure_cell(model, task, ep, encoder, spec, aux_fit, ctx=None) -> dict:
         "aux_loss_test": aux_fit.get("aux_loss_test"),
         "aux_floor": aux_fit.get("aux_floor"),
         "aux_informative": aux_fit.get("aux_informative"),
+        "aux_loss_val": aux_fit.get("aux_loss_val"),
+        "aux_floor_val": aux_fit.get("aux_floor_val"),
+        "aux_informative_val": aux_fit.get("aux_informative_val"),
         "n_trunk_params": model.n_trunk_params,
     }
 
@@ -287,6 +333,7 @@ def run_phase2(spec: Phase2Spec, *, log=print) -> list[dict]:
                                 aux,
                                 spec.regime,
                                 mode,
+                                spec.probe_which,
                                 seed,
                             )
                             if ckpt.has(*key):
@@ -313,6 +360,7 @@ def run_phase2(spec: Phase2Spec, *, log=print) -> list[dict]:
                                         "aux": aux,
                                         "regime": spec.regime,
                                         "head_alpha_mode": mode,
+                                        "probe_which": spec.probe_which,
                                         "seed": seed,
                                         "tier": cls.tier,
                                         "target_kind": cls.target_kind,
@@ -335,10 +383,15 @@ def run_phase2(spec: Phase2Spec, *, log=print) -> list[dict]:
                                 curation=spec.curation,
                             )
                             ep.annotate_shift()
+                            # Names the probed fold rather than always saying "test": a val arm
+                            # whose log claims test-fold sizes is a run you cannot audit afterwards.
+                            s = ep.summary()
+                            w = spec.probe_which
                             log(
                                 f"  {endpoint_name}/{split}/seed{seed}: "
-                                f"{ep.summary()['n_test']} test mols, "
-                                f"sim {ep.summary()['test_mean_sim']:.3f}"
+                                f"{len(ep.idx(w))} {w} mols, "
+                                f"sim {s[f'{w}_mean_sim']:.3f} "
+                                f"(test {s['test_mean_sim']:.3f}, val {s['val_mean_sim']:.3f})"
                             )
 
                         _run_trunk(spec, ep, encoder, hidden, todo_by_mode, seed, ckpt, log)
@@ -435,6 +488,7 @@ def _measure_mode(
             "aux": aux,
             "regime": spec.regime,
             "head_alpha_mode": mode,
+            "probe_which": spec.probe_which,
             "seed": seed,
             "tier": cls.tier,
             "target_kind": cls.target_kind,
@@ -450,6 +504,7 @@ def _measure_mode(
         m.update(
             test_mae=res.test["mae"],
             test_mean_sim=ep.summary().get("test_mean_sim"),
+            val_mean_sim=ep.summary().get("val_mean_sim"),
             secs=train_secs / len(aux_names) + (time.time() - t1),
         )
         ckpt.append(phase2_record(dims, m))

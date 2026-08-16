@@ -50,12 +50,12 @@ class _FingerprintTask(AuxTask):
         # sign(r_aux) to mean "over- or under-predicted this bit".
         return AuxOut(loss=loss, pred=torch.sigmoid(logits), target=z)
 
-    def trivial_floor(self, endpoint) -> Floor:
+    def trivial_floor(self, endpoint, which: str = "test") -> Floor:
         """BCE of the per-bit train base rate. ECFP bit vectors are ~99% zeros, so a task that only
         learns "predict zero" sits essentially at this floor while looking like it is learning."""
         t = self.targets
         p = np.clip(t[endpoint.train].mean(axis=0), 1e-6, 1 - 1e-6)
-        te = t[endpoint.test]
+        te = t[endpoint.idx(which)]
         bce = -(te * np.log(p) + (1 - te) * np.log(1 - p)).mean()
         return Floor(float(bce), "per-bit train base rate", "BCE of the marginal bit frequencies")
 
