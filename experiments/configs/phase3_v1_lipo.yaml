@@ -1,0 +1,49 @@
+# Phase 3 — realized TTT on lipophilicity, aux tasks selected on the VALIDATION fold.
+#
+# RUN ONLY AFTER docs/09_ttt_selection.md is committed. The tasks below were chosen by
+# `auxalign select-aux --probe-which val`, which never reads the test fold; scoring TTT on the test
+# fold is what makes that blindness worth having, and the commit order is the only thing enforcing
+# that the choice came first.
+#
+# The only endpoint where all three selected tasks clear the floor (bound 0.0065, the
+# tightest of the five).
+#
+# Val-fold pooled alignment (24 trunks, shifted splits), floor = this endpoint's own null_random at
+# +0.0007 [-0.0056, +0.0065] -> anything under |0.0065| is unreadable:
+#   selected clogp          +0.0158 [+0.0099, +0.0213]  clears_floor=True
+#   selected delaney4       +0.0106 [+0.0068, +0.0145]  clears_floor=True
+#   selected rdkit2d_pca8   +0.0098 [+0.0039, +0.0153]  clears_floor=True
+#   next     hbd            +0.0097 [+0.0003, +0.0247]  clears_floor=True
+# Selection margin rank3-to-rank4 = +0.0001, 3/3 clear the floor.
+#
+# oracle_residual and null_random are not optional: fig_ceiling computes the headroom TTT is scored
+# against from the oracle, and the floor is what caught two retracted claims in Phase 0.
+
+name: phase3_ttt
+
+endpoints: [lipophilicity]
+curation: v1
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2, 3, 4]
+regime: probe
+featurizer: morgan
+
+aux_tasks: ["clogp", "delaney4", "rdkit2d_pca8", "oracle_residual", "null_random"]
+
+arms: [instance, batch]
+steps: [1, 3, 10, 30]
+ttt_lrs: [0.0001, 0.001, 0.01]
+ttt_optimizer: sgd
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+device: cuda
+# Instance TTT costs n_molecules x K forward/backward passes per cell, so the molecule set is capped
+# and the cap is recorded — a silently truncated evaluation reads as a full one.
+instance_cap: 256
+n_boot: 2000
