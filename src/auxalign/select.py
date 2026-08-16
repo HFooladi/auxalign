@@ -49,7 +49,18 @@ EXCLUDED_TIERS = frozenset({"probe", "control"})
 FLOOR_TASK = "null_random"
 
 
-def _eligible(rows, *, min_informative_frac: float) -> tuple[bool, str]:
+# The informativeness flag matches the fold being probed, and that is the whole rule: a val-probed
+# ranking filters on the val-fold flag and so never reads test, while a test-probed ranking — the
+# INFORMED comparator that `rank_agreement` scores the blind one against — filters on the test flag.
+#
+# Not cosmetic. The 14,400 test rows predate `aux_informative_val` and carry it as null, so keying
+# both arms off the val flag rejected every task on the test arm and made the rank agreement `n/a`
+# over 0 tasks on all five endpoints — the one number that decides whether "pickable without test
+# labels" is a claim or a hope, silently unmeasurable.
+INFORMATIVE_KEY = {"val": "aux_informative_val", "test": "aux_informative"}
+
+
+def _eligible(rows, *, min_informative_frac: float, probe_which: str) -> tuple[bool, str]:
     """Is this (endpoint, aux) group a deployable, informative, non-probe candidate?"""
     r0 = rows[0]
     aux = r0["aux"]
@@ -64,13 +75,14 @@ def _eligible(rows, *, min_informative_frac: float) -> tuple[bool, str]:
     if tier in EXCLUDED_TIERS:
         return False, f"tier {tier} is an instrument probe, not a recommendation"
 
-    flags = [r.get("aux_informative_val") for r in rows]
+    key = INFORMATIVE_KEY.get(probe_which, "aux_informative_val")
+    flags = [r.get(key) for r in rows]
     flags = [bool(f) for f in flags if f is not None]
     if not flags:
-        return False, "no aux_informative_val recorded (run the val arm, or backfill)"
+        return False, f"no {key} recorded (run the {probe_which} arm, or backfill)"
     frac = float(np.mean(flags))
     if frac < min_informative_frac:
-        return False, f"informative on only {frac:.0%} of val cells"
+        return False, f"informative on only {frac:.0%} of {probe_which} cells"
     return True, ""
 
 
@@ -128,7 +140,9 @@ def select_aux(
 
         ranked, rejected = [], []
         for aux, group in by_aux.items():
-            ok, why = _eligible(group, min_informative_frac=min_informative_frac)
+            ok, why = _eligible(
+                group, min_informative_frac=min_informative_frac, probe_which=probe_which
+            )
             if not ok:
                 rejected.append({"aux": aux, "reason": why})
                 continue

@@ -148,6 +148,44 @@ def test_informativeness_is_read_from_the_val_flag_not_the_test_one():
     assert "tpsa" not in r["aux_tasks"], "the selector read the test-fold informativeness flag"
 
 
+def test_the_test_arm_filters_on_the_test_flag():
+    """The informed comparator `rank_agreement` scores against.
+
+    Every test-probed row written before 2026-08-16 carries `aux_informative_val` as null, so keying
+    both arms off the val flag rejected the entire test arm and made the rank agreement `n/a` over
+    0 tasks on all five endpoints — an unmeasurable protocol check that looked like a result.
+    """
+    rows = _rows("tpsa", cos=0.09, probe_which="test") + _rows(
+        "clogp", cos=0.05, probe_which="test"
+    )
+    for r in rows:
+        r["aux_informative_val"] = None  # as every legacy test row actually is
+    r = select_aux(rows, curation="v1", probe_which="test", n_boot=200)["endpoints"]["aqsoldb"]
+    assert r["selected"] == ["tpsa", "clogp"], "the test arm rejected everything"
+
+
+def test_rank_agreement_is_measurable_when_both_arms_are_present():
+    from auxalign.select import rank_agreement
+
+    # Four tasks minimum: `rank_agreement` returns NaN below that rather than reporting a rank
+    # correlation over three points, which would be noise wearing a number.
+    records = []
+    for aux, cos_val, cos_test in (
+        ("tpsa", 0.09, 0.08),
+        ("clogp", 0.05, 0.06),
+        ("hbd", 0.07, 0.07),
+        ("mw", 0.03, 0.02),
+    ):
+        records += _rows(aux, cos=cos_val, probe_which="val")
+        test_rows = _rows(aux, cos=cos_test, probe_which="test")
+        for r in test_rows:
+            r["aux_informative_val"] = None
+        records += test_rows
+    out = rank_agreement(records, curation="v1", n_boot=200)
+    assert np.isfinite(out["aqsoldb"]["spearman"])
+    assert out["aqsoldb"]["n_tasks"] == 4
+
+
 def test_cos_batch_is_selectable_and_can_disagree_with_the_per_sample_ranking():
     """Instance-TTT and batch-TTT are governed by different measurements, so the selection is too."""
     records = _rows("clogp", cos=0.05) + _rows("tpsa", cos=0.09)
