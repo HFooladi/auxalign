@@ -272,7 +272,7 @@ def _cmd_gate2(args) -> int:
     if not records:
         print(f"no records in {args.path}")
         return 1
-    result = gate_2(records, oos_endpoint=args.oos)
+    result = gate_2(records, oos_endpoint=args.oos, fit_exclude=tuple(args.exclude_from_fit or ()))
     print(format_gate2(result))
     if args.json:
         with open(args.json, "w") as f:
@@ -510,6 +510,17 @@ def main(argv=None) -> int:
         "--oos",
         default=None,
         help="endpoint held out of the design-law fit; enables checks 2d-ii and 2d-iii",
+    )
+    s.add_argument(
+        "--exclude-from-fit",
+        dest="exclude_from_fit",
+        nargs="+",
+        default=None,
+        help=(
+            "further endpoints kept out of 2b's form selection but not scored. Pass the OTHER "
+            "pre-registered held-out endpoints here, or they help choose the statistic they will "
+            "later be judged by"
+        ),
     )
     s.set_defaults(fn=_cmd_gate2)
 

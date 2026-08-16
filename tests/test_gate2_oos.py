@@ -141,3 +141,63 @@ def test_unknown_oos_endpoint_is_reported_not_silently_ignored():
     res = gate_2(_endpoint_rows("aqsoldb", flip=False), oos_endpoint="not_an_endpoint")
     assert res["oos"]["tested"] is False
     assert np.isfinite(res["best_form"]["median_spearman"])
+
+
+# --- the second held-out endpoint --------------------------------------------------------- #
+#
+# `--oos` scores ONE endpoint. When two are pre-registered as held out, the unscored one stays in
+# 2b's selection pool unless it is named — the same leak as above, one endpoint over, and it fired
+# on the first curated run: 2b selected `rep_partial+shift` over a pool still containing
+# `clearance_microsome`, against `rep_corr` pre-registered on the three fit endpoints alone.
+
+
+def test_exclude_from_fit_keeps_a_second_held_out_endpoint_out_of_the_selection():
+    records = (
+        _endpoint_rows("aqsoldb", flip=False)
+        + _endpoint_rows("caco2_wang", flip=True)
+        + _endpoint_rows("clearance_microsome", flip=True)
+    )
+    res = gate_2(records, oos_endpoint="caco2_wang", fit_exclude=("clearance_microsome",))
+    assert res["form_fit_endpoints"] == ["aqsoldb"]
+    assert res["form_excluded_endpoints"] == ["caco2_wang", "clearance_microsome"]
+
+
+def test_a_second_held_out_endpoint_cannot_change_the_chosen_form():
+    """The invariant, not the bookkeeping: naming both holdouts must reproduce the form that the
+    fit endpoints alone would have chosen, however the unscored one's ladder is shaped."""
+    fit_only = _endpoint_rows("aqsoldb", flip=False)
+    both_out = (
+        fit_only
+        + _endpoint_rows("caco2_wang", flip=True)
+        + _endpoint_rows("clearance_microsome", flip=True)
+    )
+
+    alone = gate_2(fit_only)
+    guarded = gate_2(both_out, oos_endpoint="caco2_wang", fit_exclude=("clearance_microsome",))
+    assert guarded["best_form"]["form"] == alone["best_form"]["form"]
+    assert guarded["best_form"]["median_spearman"] == pytest.approx(
+        alone["best_form"]["median_spearman"], abs=1e-12
+    )
+
+
+def test_naming_only_one_holdout_leaks_the_other_into_the_selection():
+    """The bug this parameter exists for, pinned so it cannot come back silently."""
+    records = (
+        _endpoint_rows("aqsoldb", flip=False)
+        + _endpoint_rows("caco2_wang", flip=True)
+        + _endpoint_rows("clearance_microsome", flip=True)
+    )
+    leaky = gate_2(records, oos_endpoint="caco2_wang")
+    assert "clearance_microsome" in leaky["form_fit_endpoints"]
+
+
+def test_2d_iii_compares_against_a_fit_endpoint_not_another_holdout():
+    """`others[0]` is alphabetical, so with `aqsoldb` held out the comparison would otherwise fall
+    on the other held-out endpoint rather than on a fit one."""
+    records = (
+        _endpoint_rows("aqsoldb", flip=True)
+        + _endpoint_rows("caco2_wang", flip=True)
+        + _endpoint_rows("lipophilicity", flip=False)
+    )
+    res = gate_2(records, oos_endpoint="aqsoldb", fit_exclude=("caco2_wang",))
+    assert res["oos"]["fit_endpoint"] == "lipophilicity"

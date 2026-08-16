@@ -820,6 +820,7 @@ def gate_2(
     min_alpha_survival: float = 0.5,
     min_probe_ratio: float = 3.0,
     oos_endpoint: str | None = None,
+    fit_exclude: tuple[str, ...] = (),
     min_oos_corr: float = 0.5,
     max_ranking_reuse: float = 0.8,
 ) -> dict:
@@ -841,6 +842,11 @@ def gate_2(
     **2d-i, the dissociation.** ``probe_embed_orth`` forces ``h ≈ 0`` by construction while leaving
     ``rho_sign`` free. If its ``|cos|`` does not collapse relative to `clogp`, the two-factor
     framing is wrong however well the correlation in 2b fitted.
+
+    `oos_endpoint` is the endpoint 2d-ii/2d-iii score. `fit_exclude` names *further* endpoints to
+    keep out of 2b's form selection without scoring them — needed whenever more than one endpoint is
+    pre-registered as held out, since otherwise the unscored ones stay in the pool that chooses the
+    statistic they will later be judged by.
 
     **2d-ii / 2d-iii, out of sample.** The score's ranking must transfer to a second endpoint, *and*
     the measured ranking there must differ from the first endpoint's. The second half is the
@@ -878,9 +884,17 @@ def gate_2(
     # leak rather than a theoretical one. The bias ran toward *passing*, which is why the published
     # FAIL survived it; a future pass would not have been believable.
     #
+    # **`fit_exclude` holds further endpoints out of the selection without scoring them.** When more
+    # than one endpoint is pre-registered as held-out, `--oos` alone is not enough: it scores one and
+    # silently leaves the *others* in 2b's selection pool, which is the same leak `b25e2cb` fixed,
+    # one endpoint over. It is not hypothetical — the first curated run of this gate selected
+    # `rep_partial+shift` over a pool that still contained `clearance_microsome`, while
+    # docs/04 §11 had pre-registered `rep_corr` chosen on the three fit endpoints alone.
+    #
     # 2a, 2c and 2d-i stay pooled over every endpoint: they are instrument checks, not transfer
     # claims, and there is nothing to hold out from them.
-    fit_val = [r for r in val_rows if r["endpoint"] != oos_endpoint] if oos_endpoint else val_rows
+    held_out = {e for e in ((oos_endpoint,) if oos_endpoint else ()) if e} | set(fit_exclude)
+    fit_val = [r for r in val_rows if r["endpoint"] not in held_out] if held_out else val_rows
     shifted_val = [r for r in fit_val if r["split"] in SHIFTED_SPLITS]
     id_val = [r for r in fit_val if r["split"] == ID_SPLIT]
 
@@ -954,7 +968,9 @@ def gate_2(
     # -- 2d-ii / 2d-iii: out of sample --------------------------------------
     oos = {"tested": False}
     if oos_endpoint:
-        oos = _gate2_oos(val_rows, oos_endpoint, best["form"], min_oos_corr, max_ranking_reuse)
+        oos = _gate2_oos(
+            val_rows, oos_endpoint, best["form"], min_oos_corr, max_ranking_reuse, held_out
+        )
 
     checks = [
         {
@@ -1018,6 +1034,10 @@ def gate_2(
         # that the selection sets differed before comparing the values.
         "form_fit_endpoints": sorted({r["endpoint"] for r in shifted_val}),
         "form_excluded_endpoint": oos_endpoint,
+        # The full holdout, which `form_excluded_endpoint` cannot express once more than one
+        # endpoint is pre-registered as held out. Always a list, so a reader comparing two gate runs
+        # sees the selection sets differed rather than inferring it from the scored endpoint.
+        "form_excluded_endpoints": sorted(held_out),
         "h_spread": spread,
         "alpha_survival": alpha_survival,
         "probe": {"probe_embed_orth": orth, "clogp": ref, "ratio": probe_ratio},
@@ -1027,7 +1047,9 @@ def gate_2(
     }
 
 
-def _gate2_oos(val_rows, oos_endpoint, form, min_oos_corr, max_ranking_reuse) -> dict:
+def _gate2_oos(
+    val_rows, oos_endpoint, form, min_oos_corr, max_ranking_reuse, held_out=frozenset()
+) -> dict:
     """Score transfer and ranking divergence between the fit endpoint and a held-out one."""
     from collections import defaultdict
 
@@ -1037,7 +1059,10 @@ def _gate2_oos(val_rows, oos_endpoint, form, min_oos_corr, max_ranking_reuse) ->
     use_shift = form.endswith("+shift")
 
     endpoints = sorted({r["endpoint"] for r in val_rows})
-    others = [e for e in endpoints if e != oos_endpoint]
+    # 2d-iii compares the held-out ranking against a **fit** endpoint's, so every held-out endpoint
+    # is excluded here and not merely the scored one. Comparing two held-out endpoints against each
+    # other would answer a different question than the one the check is written to ask.
+    others = [e for e in endpoints if e != oos_endpoint and e not in held_out]
     if oos_endpoint not in endpoints or not others:
         return {
             "tested": False,

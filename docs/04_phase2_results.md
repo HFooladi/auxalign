@@ -703,13 +703,161 @@ score forms: it needs no trained model, only `corr_train`.
 Scored on the same criterion LD50 was: is the rule's pick the top-aligned deployable task, and does
 it beat `clogp`?
 
+## 12. Results — Caco-2 and clearance, out of sample
+
+Both sweeps are complete: 1800 rows each, 30 cells per endpoint (5 splits × 2 encoders × 3 seeds ×
+30 tasks × 2 α-modes), **0 errors** and 750 recorded `skip_reason` rows per pair — the
+(encoder, aux) incompatibilities, visible rather than absent. `results/phase2_v1_oos.log` finished
+at 00:11 on 2026-08-16, after `8920e0d` at 23:56 and after the fit arm closed at 23:53; the
+filesystem does not record when it *started*, so the ordering rests on that sequence and on the
+commit, exactly as `f493ed3` did. Every number below is `head_alpha_mode=val`, shifted splits only,
+`curation=v1`.
+
+### 12.0 A second leak, found while scoring this
+
+`--oos` scores **one** endpoint, and 2b excludes exactly that one from its form selection. With two
+endpoints pre-registered as held out, running `--oos caco2_wang` alone left `clearance_microsome` —
+also held out — in the pool that chooses the statistic. That is `b25e2cb`'s leak one endpoint over,
+and it fired: the first run selected **`rep_partial+shift`** at +0.232 over 96 trunks, against the
+**`rep_corr`** at +0.300 over 72 trunks that §11.0 pre-registered.
+
+`gate_2` now takes `fit_exclude`, and the CLI `--exclude-from-fit`, naming the *other* held-out
+endpoints. With both named, 2b reproduces the pre-registered selection exactly — `rep_corr`, +0.300,
+72 trunks, id +0.295 — so §11.0's committed form is what §12 scores. The leaked run is reported here
+rather than discarded: it moved 2d-ii on Caco-2 from **+0.188 to +0.054**, i.e. *downward*, so it
+would have made the FAIL look stronger than it is. `tests/test_gate2_oos.py` pins all three
+properties, including one test that asserts the leak still happens when only one holdout is named.
+
+### 12.1 The gate
+
+| Check | Caco-2 | Clearance | Predicted |
+|---|---|---|---|
+| 2a identity (pooled, all endpoints) | **FAIL** 2.64e-04 | **FAIL** 2.64e-04 | — |
+| 2b form ranks the ladder (`rep_corr`, 72 trunks) | FAIL +0.300 | FAIL +0.300 | FAIL, as §11.0 said |
+| 2c \|h\| spread survives a matched ridge | PASS 0.515 | PASS 0.515 | — |
+| 2d-i `probe_embed_orth` collapses \|cos\| | PASS 4.18 | PASS 4.18 | — |
+| **2d-ii score transfers** | **FAIL +0.188** | **FAIL −0.058** | **FAIL both** ✓ |
+| **2d-iii rankings differ** | **PASS −0.536** | **PASS +0.436** | **PASS both** ✓ |
+
+**2d-ii and 2d-iii both came out as predicted, and 2d-ii landed inside both stated intervals**
+(0.0–0.3 for Caco-2, −0.2 to +0.2 for clearance). 2d-iii passed on both but *outside* its intervals
+in each case, and on the safe side: the rankings do not merely differ, Caco-2's **anti**-correlates
+with AqSolDB's at −0.536. The one ordering call in §11.3 — "clearance lower than Caco-2" — is
+**wrong** as stated (+0.436 against −0.536); it is right only if read as magnitudes.
+
+**2a's failure is confined to a single trunk.** All 7 offending rows are
+`caco2_wang / random / dmpnn / seed2`. Excluding that one trunk, the maximum over the remaining
+**8123 rows is 1.34e-07** — four orders of magnitude inside the 1e-5 tolerance. The 7 rows have
+median \|h\| = 0.59 against 0.15 for the rest, so the error concentrates where `w_main` and `w_aux`
+are nearly parallel under `M` and the float32 double-backward in `metric_apply` is computing a
+cosine close to ±1; but |h| ≈ 1 occurs on many clean trunks too, so that is a correlate and not yet
+a mechanism. The tolerance is **not** being relaxed to make this pass — `h_closed` should record its
+denominators `qa`, `qb` so the conditioning is visible instead of inferred, and that cell should be
+re-measured. Until then 2a is a **FAIL with a localized cause**, and it does not touch
+`mean_cosine`, `mean_h` or `rho_sign`, which is what everything below reads.
+
+### 12.2 The measured ladders, against §11.2's predicted rankings
+
+11 gate-eligible tasks, \|mean cosine\| over the 4 shifted splits × 2 encoders × 3 seeds:
+
+| | Caco-2 | cos | pred. rank | | Clearance | cos | pred. rank |
+|---|---|---|---|---|---|---|---|
+| 1 | `tpsa` | +0.0906 | 3 | 1 | `null_random` | +0.0097 | 11 |
+| 2 | `hbd` | +0.0885 | 2 | 2 | `clogp` | +0.0074 | 8 |
+| 3 | `clogp_resid_y` | +0.0327 | 1 | 3 | `clogp_monotone` | +0.0070 | 9 |
+| 4 | `hba` | +0.0324 | 4 | 4 | `clogp_resid_y` | +0.0053 | 7 |
+| 5 | `mw` | +0.0322 | 11 | 5 | `mw` | +0.0052 | 5 |
+| 6 | `null_random` | +0.0257 | 10 | 6 | `hba` | +0.0045 | 1 |
+| 7 | `clogp_monotone` | −0.0059 | 9 | 7 | `rotb` | +0.0039 | 4 |
+| 8 | `aromprop` | +0.0051 | 5 | 8 | `hbd` | +0.0023 | 10 |
+| 9 | `rotb` | +0.0048 | 7 | 9 | `aromprop` | +0.0009 | 3 |
+| 10 | `fcsp3` | +0.0044 | 8 | 10 | `fcsp3` | +0.0004 | 2 |
+| 11 | `clogp` | **−0.0026** | 6 | 11 | `tpsa` | +0.0003 | 6 |
+
+**Spearman(predicted, measured) = +0.518 on Caco-2 and −0.564 on clearance.**
+
+### 12.3 Scoring the pre-registered calls
+
+- **`clogp` is NOT the top deployable task on Caco-2** — §11.3's "single most falsifiable call".
+  Measured **rank 11 of 11**, and negative (−0.0026). On all three fit endpoints it came 1st or 4th.
+  **Correct, and by a wider margin than predicted.**
+- **§11.4, Caco-2 → `hbd`. Half a hit, and the half it misses is inside the noise.** `hbd` is rank
+  **2** at +0.0885, beating `clogp` (−0.0026) decisively — the part §11.4 called the real refutation
+  risk. It is not rank 1: `tpsa` edges it by **+0.0021**, against a per-cell CI half-width of 0.025
+  on this endpoint. The rule picked one of the two hydrogen-bonding descriptors and they finished in
+  a statistical dead heat, with the third-placed task a factor of 2.7 behind both.
+- **§11.4, clearance → `hba`. Miss**, as pre-labelled weak. `hba` is rank 6 and `clogp` rank 2, so
+  the rule's pick does not beat `clogp`. Per §11.4 this is "close to uninformative", and §12.4 says
+  why it is uninformative rather than merely weak.
+- **Directional calls: 4/4 on Caco-2, 2/4 on clearance.** Caco-2: `hbd` #11→#2 and `tpsa` #10→#1
+  both rose (+9 each), `mw` #4→#5 and `fcsp3` #9→#10 both fell. Clearance: `hba` rose (#8→#6) ✓ and
+  `clogp` fell (#1→#2) ✓, but `rotb` fell (#5→#7) ✗ and `hbd` rose (#11→#8) ✗ — a coin flip.
+
+### 12.4 The sanity check failed, and it is the most important number here
+
+§11.3: *"`null_random` must read ≈ 0 on the shifted splits of both endpoints. If an information-free
+target aligns on either new endpoint, the head fit is wrong and nothing else on that run is
+readable."* Pooled with trunk-clustered CIs, 24 trunks each:
+
+| endpoint | `null_random` pooled | excludes 0 | exclusion bound | per-cell resolution |
+|---|---|---|---|---|
+| aqsoldb | −0.0043 [−0.0126, +0.0049] | no | 0.0126 | 0.0154 |
+| lipophilicity | **+0.0085 [+0.0004, +0.0175]** | **yes** | 0.0175 | 0.0123 |
+| ld50_zhu | **−0.0130 [−0.0221, −0.0040]** | **yes** | 0.0221 | 0.0170 |
+| caco2_wang | +0.0257 [−0.0154, +0.0660] | no | **0.0660** | 0.0251 |
+| clearance_microsome | +0.0097 [−0.0067, +0.0261] | no | **0.0261** | 0.0184 |
+
+Three things follow, and none of them were visible before the two small endpoints were added:
+
+1. **The floor is not at zero on any endpoint.** On two of the three *fit* endpoints the
+   information-free control's pooled interval excludes zero. §11.3's criterion, read strictly, fails
+   on lipophilicity and ld50 — the endpoints the design law was fitted on.
+2. **Clearance is not measurable at this rig's resolution.** Its entire ladder spans 0.0003 to
+   0.0097; the null's own interval reaches 0.0261. **Every task on clearance sits inside the
+   information-free control's confidence interval.** The −0.564 rank correlation in §12.2 is not
+   evidence the prediction was backwards; it is noise being ranked. The honest statement is an
+   exclusion bound: *on clearance, deployable-task alignment is excluded above |cos| ≈ 0.026*, and
+   no ordering within that band is supported.
+3. **Caco-2 survives, but only its top two do.** `tpsa` (+0.0906) and `hbd` (+0.0885) clear the
+   null's 0.0660 upper bound by 1.4×. Everything from `clogp_resid_y` (+0.0327) down — including
+   `mw` at +0.0322, which the predicted ranking put last — is at or below it. So Caco-2's readable
+   result is "the two hydrogen-bonding descriptors, tied", not an 11-task ranking.
+
+`null_random` ranking **1st of 11 on clearance and 6th of 11 on Caco-2** is exactly the diagnostic
+the control exists to give, and it is why §11.3 wrote it down in advance as a condition rather than
+reporting it afterwards as a caveat.
+
+### 12.5 What this leaves
+
+The design law fails out of sample for a third and fourth time, now with the form fixed in advance
+and the selection leak closed: 2d-ii reaches +0.188 and −0.058 against a 0.5 bar. 2d-iii passes on
+both, so the confound-breaker holds — the ladders genuinely differ by endpoint, and on Caco-2 they
+anti-correlate.
+
+The **descriptor rule** comes out better than the score forms, which is the reverse of what the
+phase was designed to find. Its Caco-2 prediction was made from train labels alone, with no trained
+model, and it named one of the two tasks that clear the floor while putting `clogp` — the task three
+sibling projects treated as the default — at the bottom of the ladder it predicted 6th. That is one
+pre-registered hit on the endpoint where the rule made a strong claim, one miss on the endpoint where
+it pre-labelled its own claim weak, and one endpoint (clearance) where the rig cannot resolve any
+claim at all.
+
 ## Reproduce
 
 ```bash
-nvidia-smi                      # occupancy moves; GPU 0 was the idle one on 2026-08-08
-CUDA_VISIBLE_DEVICES=0 uv run auxalign phase2 experiments/configs/phase2_design_law.yaml
-uv run auxalign gate2 results/phase2_design.jsonl
+nvidia-smi                      # occupancy moves; GPUs 2 and 3 were the idle ones on 2026-08-16
+CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/phase2_design_law.yaml
+uv run auxalign gate2 results/phase2_design.jsonl --curation v1
 # only after the prediction in §6 is committed:
-CUDA_VISIBLE_DEVICES=0 uv run auxalign phase2 experiments/configs/phase2_lipo_ladder.yaml
-uv run auxalign gate2 results/phase2_design.jsonl --oos lipophilicity
+CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/phase2_lipo_ladder.yaml
+uv run auxalign gate2 results/phase2_design.jsonl --curation v1 --oos lipophilicity
+
+# only after §11 is committed. --exclude-from-fit names the OTHER held-out endpoint, or it helps
+# choose the form it is about to be judged by (§12.0).
+CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/phase2_caco2_ladder.yaml
+CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/phase2_clearance_ladder.yaml
+uv run auxalign gate2 results/phase2_design.jsonl --curation v1 \
+  --oos caco2_wang --exclude-from-fit clearance_microsome
+uv run auxalign gate2 results/phase2_design.jsonl --curation v1 \
+  --oos clearance_microsome --exclude-from-fit caco2_wang
 ```
