@@ -274,7 +274,11 @@ def _cmd_phase2(args) -> int:
     for name in ("device", "results_dir"):
         if getattr(args, name) is not None:
             setattr(spec, name, getattr(args, name))
-    for name in ("seeds", "splits", "encoders", "aux_tasks", "alpha_modes"):
+    # `endpoints` is here so a sweep can be sharded across GPUs by flag rather than by copying the
+    # config. Shards must write to separate `--results-dir` files and be folded back with
+    # `auxalign merge --schema phase2`: two processes appending to one JSONL interleave writes, and
+    # neither sees the other's rows for dedup.
+    for name in ("seeds", "splits", "encoders", "aux_tasks", "alpha_modes", "endpoints"):
         if getattr(args, name):
             setattr(spec, name, getattr(args, name))
     if args.smoke:
@@ -311,9 +315,16 @@ def _cmd_merge(args) -> int:
     """
     import json
 
+    from .phase2 import PHASE2_KEY_FIELDS
     from .phase3 import TTT_KEY_FIELDS
 
-    key_fields = {"phase3": TTT_KEY_FIELDS}[args.schema]
+    # The conflict metric is per schema: two shards that recomputed a cell disagree in whatever that
+    # schema's headline measurement is, and comparing `delta_mae` on a Phase-2 file would compare
+    # None to None and report agreement on every row.
+    key_fields, metric = {
+        "phase2": (PHASE2_KEY_FIELDS, "mean_cosine"),
+        "phase3": (TTT_KEY_FIELDS, "delta_mae"),
+    }[args.schema]
     seen, out, conflicts, dupes = {}, [], [], 0
     for path in args.inputs:
         for line in open(path):
@@ -324,8 +335,8 @@ def _cmd_merge(args) -> int:
             if k in seen:
                 dupes += 1
                 prev = seen[k]
-                if prev.get("delta_mae") != r.get("delta_mae"):
-                    conflicts.append((k, prev.get("delta_mae"), r.get("delta_mae")))
+                if prev.get(metric) != r.get(metric):
+                    conflicts.append((k, prev.get(metric), r.get(metric)))
                 continue
             seen[k] = r
             out.append(r)
@@ -565,6 +576,12 @@ def main(argv=None) -> int:
     s.add_argument("--encoders", nargs="+", default=None)
     s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
     s.add_argument("--alpha-modes", dest="alpha_modes", nargs="+", default=None)
+    s.add_argument(
+        "--endpoints",
+        nargs="+",
+        default=None,
+        help="shard a sweep by endpoint; pair with --results-dir and fold back with `merge`",
+    )
     s.set_defaults(fn=_cmd_phase2)
 
     s = sub.add_parser("gate2", help="evaluate the Phase-2 gate on a results .jsonl")
@@ -603,7 +620,7 @@ def main(argv=None) -> int:
     s = sub.add_parser("merge", help="fold parallel sweep shards into one file, deduplicated")
     s.add_argument("out")
     s.add_argument("inputs", nargs="+")
-    s.add_argument("--schema", default="phase3", choices=["phase3"])
+    s.add_argument("--schema", default="phase3", choices=["phase2", "phase3"])
     s.add_argument("--dry-run", dest="dry_run", action="store_true")
     s.set_defaults(fn=_cmd_merge)
 
