@@ -1,7 +1,7 @@
 %% GENERATED FILE -- do not edit by hand.
 %% Regenerate with: make -C paper artifacts
-%% Built 2026-08-15 from commit 2c16f9f
-%% Input digest: 0720378a2df9  (phase3_ttt.jsonl, joint_baseline.jsonl)
+%% Built 2026-08-17 from commit 204a558
+%% Input digest: 62cb52f9c619  (phase3_ttt.jsonl, joint_baseline.jsonl)
 %%
 %% results/ is NOT version controlled, so the digest above is the provenance: it changes
 %% whenever the underlying records change, which is what makes a stale numbers.tex
@@ -10,59 +10,78 @@
 %% Prose must quote these macros rather than literals, so a statistic cannot be retyped
 %% wrong or drift away from the figure beside it.
 
-\newcommand{\baseMaeAqsoldb}{1.405}  % unadapted MAE
-\newcommand{\baseMaeCaco}{0.567}  % unadapted MAE
-\newcommand{\baseMaeClearance}{0.491}  % unadapted MAE
-\newcommand{\baseMaeLdfifty}{0.666}  % unadapted MAE
-\newcommand{\baseMaeLipo}{0.822}  % unadapted MAE
-\newcommand{\capAqsoldb}{13.6\%}  % clogp / oracle
-\newcommand{\capCaco}{1.7\%}  % clogp / oracle
-\newcommand{\capClearance}{-3.0\%}  % clogp / oracle
-\newcommand{\capLdfifty}{1.6\%}  % clogp / oracle
-\newcommand{\capLipo}{5.9\%}  % clogp / oracle
-\newcommand{\ciWidthMax}{28}  % CI width ratio, multi-task / TTT
-\newcommand{\ciWidthMed}{6}  % CI width ratio, multi-task / TTT
+\newcommand{\baseMaeAqsoldb}{1.169}  % unadapted MAE
+\newcommand{\baseMaeCaco}{0.574}  % unadapted MAE
+\newcommand{\baseMaeClearance}{0.483}  % unadapted MAE
+\newcommand{\baseMaeLdfifty}{0.611}  % unadapted MAE
+\newcommand{\baseMaeLipo}{0.799}  % unadapted MAE
+\newcommand{\boundClearance}{0.1\%}  % |dMAE| excluded above this, selected task
+\newcommand{\boundLdfifty}{0.7\%}  % |dMAE| excluded above this, selected task
+\newcommand{\capAqsoldb}{20.5\%}  % clogp / oracle
+\newcommand{\capCaco}{-0.4\%}  % clogp / oracle
+\newcommand{\capClearance}{0.8\%}  % clogp / oracle
+\newcommand{\capLdfifty}{1.8\%}  % clogp / oracle
+\newcommand{\capLipo}{9.2\%}  % clogp / oracle
+\newcommand{\capSelAqsoldb}{20.5\%}  % selected task / oracle
+\newcommand{\capSelCaco}{21.8\%}  % selected task / oracle
+\newcommand{\capSelClearance}{0.8\%}  % selected task / oracle
+\newcommand{\capSelLdfifty}{5.4\%}  % selected task / oracle
+\newcommand{\capSelLipo}{9.2\%}  % selected task / oracle
+\newcommand{\ciWidthMax}{3}  % CI width ratio, multi-task / TTT
+\newcommand{\ciWidthMed}{3}  % CI width ratio, multi-task / TTT
 \newcommand{\ciWidthMin}{3}  % CI width ratio, multi-task / TTT
-\newcommand{\clogpPctAqsoldb}{1.26\%}  % instance K=10
-\newcommand{\clogpPctCaco}{0.21\%}  % instance K=10
-\newcommand{\clogpPctClearance}{-0.26\%}  % instance K=10
-\newcommand{\clogpPctLdfifty}{0.15\%}  % instance K=10
-\newcommand{\clogpPctLipo}{0.65\%}  % instance K=10
+\newcommand{\clogpPctAqsoldb}{2.42\%}  % instance K=10
+\newcommand{\clogpPctCaco}{-0.07\%}  % instance K=10
+\newcommand{\clogpPctClearance}{0.06\%}  % instance K=10
+\newcommand{\clogpPctLdfifty}{0.19\%}  % instance K=10
+\newcommand{\clogpPctLipo}{0.90\%}  % instance K=10
+\newcommand{\curationArm}{v1}  % the arm every macro above was built from
 \newcommand{\domAqsoldb}{0.72}  % corr_train(clogp, y)
 \newcommand{\domCaco}{0.33}  % corr_train(clogp, y)
 \newcommand{\domClearance}{0.09}  % corr_train(clogp, y)
 \newcommand{\domLdfifty}{0.22}  % corr_train(clogp, y)
 \newcommand{\domLipo}{0.42}  % corr_train(clogp, y)
 \newcommand{\domRangeFold}{8}  % max/min |corr(clogp, y)|
-\newcommand{\jointAtom}{-0.89\%}  % joint - probe, pooled over endpoints
-\newcommand{\jointAtomCI}{[-2.30, +0.80]}  % trunk-clustered
-\newcommand{\jointClogp}{-0.98\%}  % joint - probe, pooled over endpoints
-\newcommand{\jointClogpCI}{[-2.40, +0.48]}  % trunk-clustered
-\newcommand{\jointNull}{+0.38\%}  % joint - probe, pooled over endpoints
-\newcommand{\jointNullCI}{[-0.55, +1.29]}  % trunk-clustered
-\newcommand{\jointNullLipo}{+2.00\%}  % lipophilicity only
-\newcommand{\jointNullLipoCI}{[+0.52, +3.57]}  % trunk-clustered
+\newcommand{\gateAuc}{0.52}  % label-free gate, pooled over trunks
+\newcommand{\gateAucCI}{[0.50, 0.54]}  % trunk-clustered
+\newcommand{\jointAtom}{+0.11\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointAtomCI}{[-1.25, +1.47]}  % trunk-clustered
+\newcommand{\jointClogp}{+2.43\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointClogpCI}{[+0.15, +5.15]}  % trunk-clustered
 \newcommand{\nAuxCandidates}{21}  % candidate aux objectives in the ladder
 \newcommand{\nAuxControls}{3}  % bracket controls
 \newcommand{\nAuxNotDeployable}{6}  % tasks needing the label or the fitted model
 \newcommand{\nAuxProbes}{6}  % design-rule probes
 \newcommand{\nAuxRegistered}{30}  % everything in the registry
-\newcommand{\nCells}{15480}  % phase3_ttt.jsonl
-\newcommand{\nDivergentDropped}{4}  % divergence rule
+\newcommand{\nCells}{33610}  % phase3_ttt.jsonl
+\newcommand{\nDivergentDropped}{5}  % divergence rule
 \newcommand{\nEndpoints}{5}  % headline cells
-\newcommand{\nRowsMulti}{10}  % endpoint x aux rows in Table 2
-\newcommand{\nStarMulti}{2}  % multi-task intervals excluding zero
-\newcommand{\nStarTTT}{6}  % TTT intervals excluding zero
-\newcommand{\oraclePctAqsoldb}{9.25\%}  % instance K=10
-\newcommand{\oraclePctCaco}{12.44\%}  % instance K=10
-\newcommand{\oraclePctClearance}{8.54\%}  % instance K=10
-\newcommand{\oraclePctLdfifty}{9.39\%}  % instance K=10
-\newcommand{\oraclePctLipo}{11.06\%}  % instance K=10
-\newcommand{\vsNullAtom}{-1.33\%}  % joint aux - joint null, same cell
-\newcommand{\vsNullAtomCI}{[-2.57, +0.07]}  % trunk-clustered
-\newcommand{\vsNullClogp}{-1.15\%}  % joint aux - joint null, same cell
-\newcommand{\vsNullClogpCI}{[-2.62, +0.25]}  % trunk-clustered
-\newcommand{\worstCaseClogp}{0.9\%}  % lr 1e-2, K=30, all endpoints
-\newcommand{\worstCaseClogpPhys}{0.8\%}  % lr 1e-2, K=30, fig scope
-\newcommand{\worstCaseNull}{63.8\%}  % lr 1e-2, K=30, all endpoints
-\newcommand{\worstCaseNullPhys}{97.7\%}  % lr 1e-2, K=30, fig scope
+\newcommand{\nHelped}{three}  % endpoints with a selected task above their own null floor (docs/09 §2)
+\newcommand{\nRowsMulti}{1}  % endpoint x aux rows in Table 2
+\newcommand{\nStarMulti}{1}  % multi-task intervals excluding zero
+\newcommand{\nStarTTT}{1}  % TTT intervals excluding zero
+\newcommand{\oraclePctAqsoldb}{11.84\%}  % instance K=10
+\newcommand{\oraclePctCaco}{19.26\%}  % instance K=10
+\newcommand{\oraclePctClearance}{7.12\%}  % instance K=10
+\newcommand{\oraclePctLdfifty}{10.28\%}  % instance K=10
+\newcommand{\oraclePctLipo}{9.77\%}  % instance K=10
+\newcommand{\rankAgreeHi}{0.93}  % max
+\newcommand{\rankAgreeLo}{0.70}  % min Spearman(val ranking, test ranking)
+\newcommand{\selPctAqsoldb}{2.4\%}  % selected task, headline cell
+\newcommand{\selPctCaco}{4.2\%}  % selected task, headline cell
+\newcommand{\selPctClearance}{0.1\%}  % selected task, headline cell
+\newcommand{\selPctLdfifty}{0.6\%}  % selected task, headline cell
+\newcommand{\selPctLipo}{0.9\%}  % selected task, headline cell
+\newcommand{\selTaskAqsoldb}{cLogP}  % docs/09
+\newcommand{\selTaskCaco}{TPSA}  % docs/09
+\newcommand{\selTaskClearance}{cLogP}  % docs/09
+\newcommand{\selTaskLdfifty}{atom count}  % docs/09
+\newcommand{\selTaskLipo}{cLogP}  % docs/09
+\newcommand{\shiftPctId}{0.5\%}  % selected task on the random split
+\newcommand{\shiftPctMw}{3.1\%}  % selected task on the mw split
+\newcommand{\spreadAcross}{4.2}  % max-min of the selected task across endpoints
+\newcommand{\spreadCaco}{4.3}  % max-min across aux tasks, Caco-2
+\newcommand{\worstCaseClogp}{-0.4\%}  % lr 1e-2, K=30, all endpoints
+\newcommand{\worstCaseClogpPhys}{-1.9\%}  % lr 1e-2, K=30, fig scope
+\newcommand{\worstCaseNull}{118.3\%}  % lr 1e-2, K=30, all endpoints
+\newcommand{\worstCaseNullPhys}{123.7\%}  % lr 1e-2, K=30, fig scope

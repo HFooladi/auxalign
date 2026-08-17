@@ -30,10 +30,48 @@ sys.path.insert(0, str(REPO / "src"))
 
 import numpy as np  # noqa: E402
 
-from auxalign.figures import CLOGP_DOMINANCE, build_all, headline_cells, load  # noqa: E402
+from auxalign.figures import (  # noqa: E402
+    CLOGP_DOMINANCE,
+    build_all,
+    headline_cells,
+    load,
+    select_arm,
+)
 from auxalign.stats.pooled import divergence_report, exclusion_bound  # noqa: E402
 
 SHIFTED = ("scaffold", "umap", "mw", "logp")
+
+# The curation arm every artifact is built from. Both result files hold two arms — 15,480 raw and
+# 32,400 v1 rows in phase3_ttt.jsonl — and until 2026-08-17 this script called `load()` with no
+# filter, which would have pooled two different molecule sets into every table and macro. Stale
+# numbers announce themselves through the input digest; pooled ones do not announce themselves at
+# all, which is why this is a constant with a flag rather than a default buried in a call.
+DEFAULT_CURATION = "v1"
+
+
+def load_arm(path, curation: str = DEFAULT_CURATION):
+    """Records for one curation arm. Raises rather than pooling — see `figures.select_arm`."""
+    return select_arm(load(path), curation)
+
+
+# Auxiliary task names as they appear in prose. Values reach LaTeX in TEXT mode, so an underscore
+# is a fatal "Missing $ inserted" rather than a cosmetic problem -- `atom_count` shipped that way
+# once. Anything unmapped falls back to the name with underscores turned into spaces.
+_PRETTY_AUX = {
+    "clogp": "cLogP",
+    "tpsa": "TPSA",
+    "hbd": "H-bond donor count",
+    "hba": "H-bond acceptor count",
+    "mw": "molecular weight",
+    "rotb": "rotatable bonds",
+    "fcsp3": "Fsp$^3$",
+    "aromprop": "aromatic proportion",
+    "atom_count": "atom count",
+    "delaney4": "Delaney-4",
+    "rdkit2d_pca8": "RDKit-2D PCA8",
+    "ecfp1024": "ECFP-1024",
+    "ecfp2048": "ECFP-2048",
+}
 
 # Macro names are LaTeX control sequences: letters only, no digits or underscores.
 _ROMAN = {
@@ -58,7 +96,9 @@ def _fmt(v, nd=2, pct=False):
     return f"{v:.{nd}f}" + ("\\%" if pct else "")
 
 
-def _joint_numbers(joint_path: Path, cells) -> dict[str, tuple[str, str]]:
+def _joint_numbers(
+    joint_path: Path, cells, curation: str = DEFAULT_CURATION
+) -> dict[str, tuple[str, str]]:
     """The multi-task control and its null arm.
 
     Two contrasts, and the difference between them is the whole point of the section. Each auxiliary
@@ -69,7 +109,7 @@ def _joint_numbers(joint_path: Path, cells) -> dict[str, tuple[str, str]]:
     out: dict[str, tuple[str, str]] = {}
     if not joint_path.exists():
         return out
-    J = [json.loads(x) for x in open(joint_path) if x.strip()]
+    J = select_arm([json.loads(x) for x in open(joint_path) if x.strip()], curation)
     J = [x for x in J if not x.get("skip_reason") and x["split"] in SHIFTED]
     if not J:
         return out
@@ -154,9 +194,147 @@ def _joint_numbers(joint_path: Path, cells) -> dict[str, tuple[str, str]]:
     return out
 
 
-def collect_numbers(ttt_path: Path) -> dict[str, tuple[str, str]]:
+def _selection_numbers(cells, sel_path: Path) -> dict[str, tuple[str, str]]:
+    """The per-endpoint validation-selected task, and what it achieved.
+
+    This is the paper's central claim in macro form. `clogp` is NOT the deployable line any more:
+    on Caco-2 it does nothing while the val-selected `tpsa` is the largest deployable effect in the
+    project, so a figure or table that plots only `clogp` tells the falsified story.
+
+    Read from `results/aux_selection_v1.json` rather than hardcoded, so the macros cannot drift from
+    the pre-registration in docs/09 that they describe.
+    """
+    from auxalign.stats.pooled import pool
+
+    out: dict[str, tuple[str, str]] = {}
+    if not sel_path.exists():
+        return out
+    sel = json.loads(sel_path.read_text())["endpoints"]
+
+    pcts, helped, spreads = {}, 0, {}
+    for ep, r in sel.items():
+        if ep not in _ROMAN or not r.get("selected"):
+            continue
+        rom, aux = _ROMAN[ep], r["selected"][0]
+        sub = [c for c in cells if c["endpoint"] == ep]
+        got = [c for c in sub if c["aux"] == aux]
+        orc = [c for c in sub if c["aux"] == "oracle_residual"]
+        if not got or not orc:
+            continue
+        base = float(np.mean([c["base_mae"] for c in got]))
+        m = pool(got, value_key="delta_mae")["mean"]
+        o = pool(orc, value_key="delta_mae")["mean"]
+        pcts[ep] = -100.0 * m / base
+        out[f"selTask{rom}"] = (_PRETTY_AUX.get(aux, aux.replace("_", " ")), "docs/09")
+        out[f"selPct{rom}"] = (_fmt(-100.0 * m / base, 1, pct=True), "selected task, headline cell")
+        out[f"capSel{rom}"] = (
+            _fmt(100.0 * m / o, 1, pct=True) if o < 0 else "n/a",
+            "selected task / oracle",
+        )
+
+        # Spread across auxiliary tasks WITHIN this endpoint. The intro claims Caco-2's exceeds the
+        # across-endpoint spread; it does, and on no other endpoint does it come close, so both
+        # numbers are emitted and the sentence names Caco-2 explicitly.
+        vals = [
+            100.0 * pool([c for c in sub if c["aux"] == a], value_key="delta_mae")["mean"] / base
+            for a in {c["aux"] for c in sub}
+            if a not in ("oracle_residual", "null_random")
+        ]
+        if len(vals) >= 2:
+            spreads[ep] = max(vals) - min(vals)
+
+    if "caco2_wang" in spreads:
+        out["spreadCaco"] = (f"{spreads['caco2_wang']:.1f}", "max-min across aux tasks, Caco-2")
+    if len(pcts) >= 2:
+        out["spreadAcross"] = (
+            f"{max(pcts.values()) - min(pcts.values()):.1f}",
+            "max-min of the selected task across endpoints",
+        )
+    # Counted by the criterion docs/09 §2 already registers -- does ANY selected task clear that
+    # endpoint's own information-free control -- not by a threshold on the outcome. A bare ">= 1% of
+    # baseline" put lipophilicity (0.9%) on the wrong side of a line drawn after seeing the data,
+    # which is exactly the move the floor control exists to make unnecessary.
+    helped = sum(1 for r in sel.values() if r.get("n_clearing_floor", 0) > 0)
+    out["nHelped"] = (
+        {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}.get(helped, str(helped)),
+        "endpoints with a selected task above their own null floor (docs/09 §2)",
+    )
+
+    # The bound a null endpoint actually excludes. CLAUDE.md requires a negative result to name it.
+    for ep in ("clearance_microsome", "ld50_zhu"):
+        r = sel.get(ep)
+        if not r or not r.get("selected"):
+            continue
+        got = [c for c in cells if c["endpoint"] == ep and c["aux"] == r["selected"][0]]
+        if not got:
+            continue
+        base = float(np.mean([c["base_mae"] for c in got]))
+        eb = exclusion_bound(got, value_key="delta_mae", n_boot=4000)
+        out[f"bound{_ROMAN[ep]}"] = (
+            _fmt(100.0 * eb["exclusion_bound"] / base, 1, pct=True),
+            "|dMAE| excluded above this, selected task",
+        )
+
+    agree = json.loads(sel_path.read_text()).get("rank_agreement", {})
+    rhos = [d["spearman"] for d in agree.values() if d.get("spearman") is not None]
+    rhos = [r for r in rhos if np.isfinite(r)]
+    if rhos:
+        out["rankAgreeLo"] = (f"{min(rhos):.2f}", "min Spearman(val ranking, test ranking)")
+        out["rankAgreeHi"] = (f"{max(rhos):.2f}", "max")
+    return out
+
+
+def _shift_and_gate_numbers(records) -> dict[str, tuple[str, str]]:
+    """Benefit against shift severity, and the label-free gate.
+
+    The gate macros exist so §3.4 cannot quietly quote `gate3`'s check-2 PASS. That check counts
+    cells clearing |rho| >= 0.3 out of thousands, which is the multiplicity artifact CLAUDE.md
+    warns about; the pooled number below is the one the prose is allowed to say.
+    """
+    from auxalign.stats.pooled import divergent, pool
+
+    out: dict[str, tuple[str, str]] = {}
+    ok = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("delta_mae") is not None
+        and r.get("arm") == "instance"
+        and r.get("steps") == 10
+        and r.get("lr") == 1e-3
+        and not divergent(r)
+    ]
+    sel_path = REPO / "results/aux_selection_v1.json"
+    if ok and sel_path.exists():
+        sel = json.loads(sel_path.read_text())["endpoints"]
+        top = {ep: r["selected"][0] for ep, r in sel.items() if r.get("selected")}
+        for split, name in (("random", "Id"), ("mw", "Mw")):
+            g = [r for r in ok if r["split"] == split and r["aux"] == top.get(r["endpoint"])]
+            if g:
+                base = float(np.mean([r["base_mae"] for r in g]))
+                out[f"shiftPct{name}"] = (
+                    _fmt(-100.0 * pool(g, value_key="delta_mae")["mean"] / base, 1, pct=True),
+                    f"selected task on the {split} split",
+                )
+
+    dep = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("aux") not in ("oracle_residual",)
+        and r.get("split") in SHIFTED
+    ]
+    auc = [r for r in dep if r.get("gate_auc") is not None and np.isfinite(r["gate_auc"])]
+    if auc:
+        p = pool(auc, value_key="gate_auc")
+        out["gateAuc"] = (f"{p['mean']:.2f}", "label-free gate, pooled over trunks")
+        out["gateAucCI"] = (f"[{p['ci_lo']:.2f}, {p['ci_hi']:.2f}]", "trunk-clustered")
+    return out
+
+
+def collect_numbers(ttt_path: Path, curation: str = DEFAULT_CURATION) -> dict[str, tuple[str, str]]:
     """{macro_name: (value, provenance)} — every statistic the prose is allowed to quote."""
-    records = load(ttt_path)
+    records = load_arm(ttt_path, curation)
     cells, n_dropped = headline_cells(records)
     out: dict[str, tuple[str, str]] = {}
 
@@ -236,7 +414,9 @@ def collect_numbers(ttt_path: Path) -> dict[str, tuple[str, str]]:
                     ),
                     why,
                 )
-    out.update(_joint_numbers(REPO / "results/joint_baseline.jsonl", cells))
+    out.update(_joint_numbers(REPO / "results/joint_baseline.jsonl", cells, curation))
+    out.update(_selection_numbers(cells, REPO / "results/aux_selection_v1.json"))
+    out.update(_shift_and_gate_numbers(records))
     return out
 
 
@@ -269,9 +449,11 @@ def _tabular(rows, header, align, note=None) -> str:
     return "\n".join(out)
 
 
-def write_tables(ttt_path: Path, joint_path: Path, outdir: Path) -> list[str]:
+def write_tables(
+    ttt_path: Path, joint_path: Path, outdir: Path, curation: str = DEFAULT_CURATION
+) -> list[str]:
     """The two tables the paper needs, straight from the records."""
-    records = load(ttt_path)
+    records = load_arm(ttt_path, curation)
     cells, _ = headline_cells(records)
     written = []
 
@@ -625,11 +807,17 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--ttt", default=str(REPO / "results/phase3_ttt.jsonl"))
     ap.add_argument("--paper", default=str(REPO / "paper"))
+    ap.add_argument(
+        "--curation",
+        default=DEFAULT_CURATION,
+        help="curation arm every artifact is built from; the files hold two and pooling them "
+        "would describe two molecule sets as one dataset",
+    )
     ap.add_argument("--check-numbers", action="store_true", help="fail if numbers.tex is stale")
     args = ap.parse_args()
 
     paper = Path(args.paper)
-    numbers = collect_numbers(Path(args.ttt))
+    numbers = collect_numbers(Path(args.ttt), args.curation)
     target = paper / "tables/generated/numbers.tex"
 
     if args.check_numbers:
@@ -647,21 +835,29 @@ def main() -> int:
         print(f"numbers.tex matches the records ({len(numbers)} macros)")
         return 0
 
-    art = build_all(ttt_path=args.ttt, outdir=str(paper / "figures/generated"))
+    art = build_all(
+        ttt_path=args.ttt, outdir=str(paper / "figures/generated"), curation=args.curation
+    )
     tabs = write_tables(
-        Path(args.ttt), REPO / "results/joint_baseline.jsonl", paper / "tables/generated"
+        Path(args.ttt),
+        REPO / "results/joint_baseline.jsonl",
+        paper / "tables/generated",
+        args.curation,
     )
     tabs += write_dataset_tables(paper / "tables/generated")
     tabs += write_auxtask_table(paper / "tables/generated", Path(args.ttt))
     # Both files feed macros now, so both must feed the digest — otherwise a re-run of the joint
     # sweep would change the numbers without changing the provenance that is supposed to detect it.
     joint = REPO / "results/joint_baseline.jsonl"
+    numbers["curationArm"] = (args.curation, "the arm every macro above was built from")
     write_numbers(numbers, target, [args.ttt] + ([str(joint)] if joint.exists() else []))
     print(f"tables: {', '.join(tabs)}")
     print(f"figures: {len(art['ceiling']['paths']) + len(art['overadapt']['paths'])} files")
     print(f"numbers: {len(numbers)} macros -> {target}")
     print(f"divergent cells dropped: {art['ceiling']['n_divergent_dropped']}")
-    rep = divergence_report(headline_cells(load(args.ttt), drop_divergent=False)[0])
+    rep = divergence_report(
+        headline_cells(load_arm(args.ttt, args.curation), drop_divergent=False)[0]
+    )
     print(f"divergence report: {rep['n_divergent']} of {rep['n_total']} headline cells")
     return 0
 

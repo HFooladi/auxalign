@@ -4,18 +4,18 @@ Tier & Task & Target & Encoder & Scalar MSE & Phase 3 \\
 \midrule
 A --- computable descriptor & \texttt{aromprop} & aromatic-atom proportion & either & yes &  \\
  & \texttt{clogp} & RDKit MolLogP & either & yes & \textbf{yes} \\
- & \texttt{delaney4}$^{a}$ & all four Delaney ESOL terms at once & either & --- &  \\
+ & \texttt{delaney4}$^{a}$ & all four Delaney ESOL terms at once & either & --- & \textbf{yes} \\
  & \texttt{fcsp3} & RDKit FractionCSP3 & either & yes &  \\
- & \texttt{hba} & RDKit NumHAcceptors & either & yes &  \\
- & \texttt{hbd} & RDKit NumHDonors & either & yes &  \\
- & \texttt{mw} & RDKit ExactMolWt & either & yes &  \\
- & \texttt{rdkit2d\_pca8} & top 8 PCs of the $\sim$200-descriptor RDKit block & either & --- &  \\
- & \texttt{rotb} & RDKit NumRotatableBonds & either & yes &  \\
- & \texttt{tpsa} & RDKit TPSA & either & yes &  \\
+ & \texttt{hba} & RDKit NumHAcceptors & either & yes & \textbf{yes} \\
+ & \texttt{hbd} & RDKit NumHDonors & either & yes & \textbf{yes} \\
+ & \texttt{mw} & RDKit ExactMolWt & either & yes & \textbf{yes} \\
+ & \texttt{rdkit2d\_pca8} & top 8 PCs of the $\sim$200-descriptor RDKit block & either & --- & \textbf{yes} \\
+ & \texttt{rotb} & RDKit NumRotatableBonds & either & yes & \textbf{yes} \\
+ & \texttt{tpsa} & RDKit TPSA & either & yes & \textbf{yes} \\
 B --- structure reconstruction & \texttt{atom\_count} & per-element heavy-atom composition vector & either & --- & \textbf{yes} \\
  & \texttt{autoencode} & reconstruct the input vector from the pooled trunk & FP only & --- &  \\
  & \texttt{ecfp1024} & own 1024-bit Morgan fingerprint & either & --- &  \\
- & \texttt{ecfp2048} & own 2048-bit Morgan fingerprint & either & --- &  \\
+ & \texttt{ecfp2048} & own 2048-bit Morgan fingerprint & either & --- & \textbf{yes} \\
 C --- self-supervised & \texttt{bit\_mlm} & masked-bit modelling on the fingerprint & FP only & --- &  \\
  & \texttt{contrastive} & NT-Xent invariance between two stochastic views & either & --- &  \\
  & \texttt{denoise\_feat} & predict injected Gaussian noise from a corrupted input & either & --- & \textbf{yes} \\
