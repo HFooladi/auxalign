@@ -119,6 +119,37 @@ def compute_clogp_dominance(
     return out
 
 
+# Auxiliary task names as they appear in figures and prose. Values reach LaTeX in TEXT mode from
+# build_artifacts, so an underscore is a fatal "Missing $ inserted" there rather than a cosmetic
+# problem -- `atom_count` shipped that way once.
+PRETTY_AUX = {
+    "clogp": "cLogP",
+    "tpsa": "TPSA",
+    "hbd": "H-bond donors",
+    "hba": "H-bond acceptors",
+    "mw": "molecular weight",
+    "rotb": "rotatable bonds",
+    "fcsp3": "Fsp$^3$",
+    "aromprop": "aromatic proportion",
+    "atom_count": "atom count",
+    "delaney4": "Delaney-4",
+    "rdkit2d_pca8": "RDKit-2D PCA8",
+    "ecfp1024": "ECFP-1024",
+    "ecfp2048": "ECFP-2048",
+    "denoise_feat": "denoising (SSL)",
+    "mask_atom": "atom masking (SSL)",
+    "contrastive": "contrastive (SSL)",
+    "null_random": "random target",
+    "oracle_residual": "oracle residual",
+}
+
+TIER_LABEL = {
+    "A_computable": "computable descriptor",
+    "B_structure": "structure reconstruction",
+    "C_ssl": "self-supervised",
+    "D_output": "output-space",
+}
+
 PRETTY = {
     "aqsoldb": "AqSolDB\n(logS)",
     "lipophilicity": "Lipophilicity\n(logD)",
@@ -573,6 +604,256 @@ def fig_shift(records, outdir: Path, *, context: str = "workshop", selection: di
     return {"rows": rows, "paths": [str(p) for p in paths]}
 
 
+def fig_selection(
+    phase2_path, outdir: Path, *, context: str = "workshop", curation: str = "v1", top_n: int = 3
+):
+    """How the auxiliary task was chosen — the appendix figure behind every headline number.
+
+    Gradient alignment between each candidate auxiliary task and the main task, measured on the
+    **validation** fold so nothing here has seen the test data the outcome is later scored on. One
+    panel per endpoint; the bold marker is the pooled cosine over the four shifted splits with a
+    trunk-clustered interval, and the faint marks behind it are the individual splits.
+
+    Three things the reader should be able to read off it directly, because each is a claim the paper
+    makes:
+
+    **The ladder is endpoint-specific.** Tasks sit in one fixed vertical order across all five
+    panels — sorted by mean |cos| over endpoints — so the shape of each panel is comparable. If
+    alignment were a property of the task alone, the five panels would look alike. They do not:
+    `tpsa` and `hbd` rise on Caco-2 and sit near zero on AqSolDB, which is why the selection runs per
+    endpoint rather than once.
+
+    **Self-supervised objectives sit at zero everywhere.** They are coloured as a tier, and on every
+    endpoint the SSL block is inside the floor band — the H2 null, visible rather than tabulated.
+
+    **The floor is not zero.** The shaded band is that endpoint's own `null_random` interval, and
+    anything inside it is unreadable however large it looks. On ld50 and clearance the band swallows
+    the entire ladder, which is the reason those two endpoints report an exclusion bound instead of
+    a ranking.
+
+    Filled markers are the `top_n` the selection took; open markers were measured and not taken.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
+
+    from .auxtasks import registry
+    from .stats.pooled import pool
+
+    recs = select_arm(load(phase2_path), curation)
+    v = [
+        r
+        for r in recs
+        if r.get("probe_which") == "val"
+        and r.get("head_alpha_mode") == "val"
+        and not r.get("skip_reason")
+        and r.get("split") in SHIFTED
+        and r.get("mean_cosine") is not None
+    ]
+    if not v:
+        return {"rows": [], "paths": []}
+
+    sel_path = Path(phase2_path).parent / "aux_selection_v1.json"
+    sel = json.loads(sel_path.read_text())["endpoints"] if sel_path.exists() else {}
+    if not sel:
+        return {"rows": [], "paths": []}
+    chosen = {ep: set(r["selected"][:top_n]) for ep, r in sel.items()}
+    eligible = {ep: {d["aux"] for d in r["ranking"]} for ep, r in sel.items()}
+
+    eps = [e for e in CLOGP_DOMINANCE if e in sel]
+    tasks = sorted(set().union(*eligible.values()))
+    tiers = {}
+    for a in tasks:
+        try:
+            tiers[a] = registry.spec(a).tier
+        except Exception:  # noqa: BLE001 - a record may name a task no longer registered
+            tiers[a] = "?"
+
+    stat = {}
+    for e in eps:
+        for a in tasks:
+            g = [r for r in v if r["endpoint"] == e and r["aux"] == a]
+            if g:
+                stat[(e, a)] = pool(g, value_key="mean_cosine")
+
+    # One vertical order for every panel: without it the panels cannot be compared, and comparing
+    # them is the point. Sorted by mean |pooled cosine| across endpoints -- the quantity the
+    # selection actually ranks on.
+    order = sorted(
+        tasks,
+        key=lambda a: (
+            -np.mean(
+                [
+                    abs(stat[(e, a)]["mean"])
+                    for e in eps
+                    if (e, a) in stat and np.isfinite(stat[(e, a)]["mean"])
+                ]
+                or [0.0]
+            )
+        ),
+    )
+    ypos = {a: len(order) - 1 - i for i, a in enumerate(order)}
+    tier_color = {
+        "A_computable": CATEGORICAL_COLORS[0],
+        "B_structure": CATEGORICAL_COLORS[1],
+        "C_ssl": CATEGORICAL_COLORS[2],
+        "D_output": CATEGORICAL_COLORS[4],
+    }
+
+    # Alignment is in units of each endpoint's OWN information-free floor, not as a raw cosine. Raw
+    # cosines are not comparable across these panels -- the floor runs 0.0065 on lipophilicity to
+    # 0.0632 on Caco-2, a factor of ten -- so a shared raw axis flattens three endpoints onto a line
+    # and a free raw axis invites the reader to compare panel widths that do not mean the same
+    # thing. Dividing by the floor makes the axis comparable AND makes the selection criterion
+    # literal: |x| < 1 is inside that endpoint's own noise, however large the raw cosine looks.
+    # Pooled from the records directly, NOT from `stat`: `stat` is keyed on the ELIGIBLE task set,
+    # which excludes controls by construction, so looking `null_random` up there silently returns
+    # None and every scaled coordinate comes out NaN -- a figure with axes, a floor band, and no
+    # data in it. That is exactly what the first render of this panel produced.
+    floor = {}
+    for e in eps:
+        g = [r for r in v if r["endpoint"] == e and r["aux"] == "null_random"]
+        fl = pool(g, value_key="mean_cosine") if g else None
+        floor[e] = (
+            max(abs(fl["ci_lo"]), abs(fl["ci_hi"]))
+            if fl and np.isfinite(fl["ci_lo"]) and np.isfinite(fl["ci_hi"])
+            else np.nan
+        )
+    if not any(np.isfinite(x) and x > 0 for x in floor.values()):
+        raise ValueError("no null_random floor on any endpoint; cannot scale the axis")
+
+    def scaled(e, val):
+        return val / floor[e] if np.isfinite(floor[e]) and floor[e] > 0 else np.nan
+
+    with style_context(context):
+        fig, axes = plt.subplots(
+            1,
+            len(eps),
+            figsize=figure_size(context, width="text", aspect=0.82),
+            sharey=True,
+            sharex=True,
+        )
+        for ax, e in zip(axes, eps, strict=True):
+            ax.axvspan(-1, 1, color=NEUTRAL, alpha=0.15, linewidth=0, zorder=1)
+            for xv in (-1, 1):
+                ax.axvline(xv, color=NEUTRAL, linewidth=0.7, alpha=0.85, zorder=2)
+            ax.axvline(0.0, color=NEUTRAL, linewidth=0.6, linestyle=":", zorder=2)
+
+            for a in order:
+                if (e, a) not in stat or a not in eligible[e] or a == "null_random":
+                    continue
+                p_, y, c = stat[(e, a)], ypos[a], tier_color.get(tiers[a], NEUTRAL)
+                for sp in SHIFTED:
+                    g = [r for r in v if r["endpoint"] == e and r["aux"] == a and r["split"] == sp]
+                    if g and np.isfinite(floor[e]) and floor[e] > 0:
+                        ax.plot(
+                            scaled(e, float(np.mean([r["mean_cosine"] for r in g]))),
+                            y,
+                            marker="|",
+                            markersize=3.2,
+                            color=c,
+                            alpha=0.45,
+                            linewidth=0,
+                            zorder=3,
+                        )
+                is_sel = a in chosen.get(e, ())
+                ax.plot(
+                    [scaled(e, p_["ci_lo"]), scaled(e, p_["ci_hi"])],
+                    [y, y],
+                    color=c,
+                    linewidth=0.9,
+                    alpha=0.75,
+                    zorder=4,
+                    solid_capstyle="butt",
+                )
+                ax.plot(
+                    scaled(e, p_["mean"]),
+                    y,
+                    marker="o",
+                    markersize=3.8 if is_sel else 3.0,
+                    color=c,
+                    markerfacecolor=c if is_sel else "white",
+                    markeredgewidth=1.0,
+                    linewidth=0,
+                    zorder=5,
+                )
+
+            ax.set_title(PRETTY[e].replace("\n", " "), fontsize=6.3, pad=4)
+            ax.tick_params(axis="x", labelsize=5.4)
+            ax.set_ylim(-0.8, len(order) - 0.2)
+            ax.set_xlim(-2.2, 3.9)
+            ax.grid(axis="x", linewidth=0.4, alpha=0.45)
+            ax.grid(axis="y", visible=False)
+
+        axes[0].set_yticks([ypos[a] for a in order])
+        axes[0].set_yticklabels(
+            [PRETTY_AUX.get(a, a.replace("_", " ")) for a in order], fontsize=5.8
+        )
+        fig.supxlabel(
+            "Validation-fold gradient alignment, in units of that endpoint's information-free floor",
+            fontsize=6.5,
+            y=0.085,
+        )
+        handles = [
+            Patch(facecolor=tier_color[t], edgecolor="none", label=TIER_LABEL[t])
+            for t in ("A_computable", "B_structure", "C_ssl")
+            if any(tiers[a] == t for a in order)
+        ]
+        handles += [
+            Line2D(
+                [],
+                [],
+                color=NEUTRAL,
+                marker="o",
+                markerfacecolor=NEUTRAL,
+                linewidth=0,
+                markersize=3.8,
+                label=f"selected (top {top_n})",
+            ),
+            Line2D(
+                [],
+                [],
+                color=NEUTRAL,
+                marker="o",
+                markerfacecolor="white",
+                linewidth=0,
+                markeredgewidth=1.0,
+                markersize=3.0,
+                label="measured, not selected",
+            ),
+            Patch(facecolor=NEUTRAL, alpha=0.15, edgecolor="none", label="inside the floor"),
+        ]
+        fig.legend(
+            handles=handles,
+            loc="lower center",
+            ncol=3,
+            frameon=False,
+            fontsize=5.9,
+            bbox_to_anchor=(0.5, 0.008),
+            handlelength=1.4,
+            columnspacing=1.5,
+        )
+        fig.subplots_adjust(left=0.205, right=0.985, top=0.935, bottom=0.165, wspace=0.10)
+        paths = save_publication_figure(fig, outdir / "fig_selection")
+        plt.close(fig)
+
+    return {
+        "rows": [
+            {
+                "endpoint": e,
+                "aux": a,
+                "mean": stat[(e, a)]["mean"],
+                "selected": a in chosen.get(e, ()),
+                "tier": tiers[a],
+            }
+            for e in eps
+            for a in order
+            if (e, a) in stat
+        ],
+        "paths": [str(p) for p in paths],
+    }
+
+
 def fig_overadapt(records, outdir: Path, *, context: str = "workshop", tasks=None):
     """The safety result: a real task has a helpful regime; the floor has none and eventually destroys.
 
@@ -651,6 +932,9 @@ def fig_overadapt(records, outdir: Path, *, context: str = "workshop", tasks=Non
     return {"paths": [str(p) for p in paths]}
 
 
+REPO_RESULTS = Path("results")
+
+
 def build_all(
     ttt_path="results/phase3_ttt.jsonl",
     outdir="paper/figures/generated",
@@ -670,8 +954,12 @@ def build_all(
     return {
         "n_records": len(records),
         "curation": curation,
-        "selection": selection,
+        # The endpoint -> task mapping, distinct from the "selection" FIGURE below.
+        "selected_tasks": selection,
         "ceiling": fig_ceiling(records, out, selection=selection),
         "overadapt": fig_overadapt(records, out),
         "shift": fig_shift(records, out, selection=selection),
+        "selection": fig_selection(REPO_RESULTS / "phase2_design.jsonl", out, curation=curation)
+        if (REPO_RESULTS / "phase2_design.jsonl").exists()
+        else {"rows": [], "paths": []},
     }
