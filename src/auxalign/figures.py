@@ -1094,6 +1094,155 @@ def fig_encoders(
     }
 
 
+def fig_threeway(
+    ttt_records, joint_path, outdir: Path, *, context: str = "workshop", curation: str = "v1"
+):
+    """Multi-task training against test-time training, paired cell by cell.
+
+    The objection every TTT result faces is "why not add the auxiliary loss to the *training*
+    objective and pay nothing at inference?". `joint_baseline.jsonl` was built to answer it: the
+    multi-task arm's `probe_mae` is the same no-adaptation baseline as the TTT arm's `base_mae`,
+    cell for cell, so the two are a paired comparison rather than two unrelated numbers. This is that
+    pairing drawn.
+
+    One panel per endpoint; one point per (split, encoder, seed); axes are improvement over the same
+    single-task baseline, so the origin is "neither helped" and the diagonal is "both helped
+    equally". Points **above** the diagonal are cells where adapting at test time beat training on
+    the same loss.
+
+    The answer is conditional, which is why this is a figure rather than a sentence. On the two
+    endpoints where TTT has a real effect it also beats multi-task training on the same task
+    (AqSolDB 18/24 cells, p = 0.011; Caco-2 17/24, p = 0.016). On lipophilicity it is a trend
+    (18/24, p = 0.074). On LD50 the two are indistinguishable (13/24, p = 0.36). And on clearance the
+    comparison **reverses**: multi-task training gains +0.7% of baseline where TTT gains nothing, so
+    on the endpoint with no aligned auxiliary task the training objective is the better place to put
+    the loss.
+    """
+    import matplotlib.pyplot as plt
+    from scipy import stats as _st
+
+    sel_path = Path(joint_path).parent / "aux_selection_v1.json"
+    if not Path(joint_path).exists() or not sel_path.exists():
+        return {"rows": [], "paths": []}
+    sel = json.loads(sel_path.read_text())["endpoints"]
+    top = {e: r["selected"][0] for e, r in sel.items() if r.get("selected")}
+    J = [
+        x
+        for x in select_arm([json.loads(x) for x in open(joint_path) if x.strip()], curation)
+        if not x.get("skip_reason") and x["split"] in SHIFTED
+    ]
+    cells, _ = headline_cells(ttt_records)
+    eps = [e for e in CLOGP_DOMINANCE if e in top]
+
+    data = {}
+    for e in eps:
+        a = top[e]
+        pairs = []
+        for j in J:
+            if j["endpoint"] != e or j["aux"] != a:
+                continue
+            t = [
+                c
+                for c in cells
+                if c["endpoint"] == e
+                and c["aux"] == a
+                and c["split"] == j["split"]
+                and c["encoder"] == j["encoder"]
+                and c["seed"] == j["seed"]
+            ]
+            if t:
+                # Sign flipped to improvement so up and right are both "better", matching every
+                # other figure in the paper.
+                pairs.append(
+                    (
+                        -100 * j["joint_delta_mae"] / j["probe_mae"],
+                        -100 * t[0]["delta_mae"] / t[0]["base_mae"],
+                    )
+                )
+        if pairs:
+            data[e] = np.array(pairs)
+
+    if not data:
+        return {"rows": [], "paths": []}
+    lo = min(float(v.min()) for v in data.values())
+    hi = max(float(v.max()) for v in data.values())
+    pad = 0.08 * (hi - lo)
+    lo, hi = lo - pad, hi + pad
+
+    with style_context(context):
+        fig, axes = plt.subplots(
+            1,
+            len(data),
+            figsize=figure_size(context, width="text", aspect=0.30),
+            sharey=True,
+            sharex=True,
+        )
+        out = {}
+        for ax, e in zip(axes, [x for x in eps if x in data], strict=True):
+            pts = data[e]
+            # The half-plane where test-time training wins, shaded rather than left to be inferred
+            # from which side of a line each point falls on.
+            ax.fill_between(
+                [lo, hi],
+                [lo, hi],
+                [hi, hi],
+                color=CATEGORICAL_COLORS[0],
+                alpha=0.07,
+                linewidth=0,
+                zorder=1,
+            )
+            ax.plot([lo, hi], [lo, hi], color=NEUTRAL, linewidth=0.8, linestyle="--", zorder=2)
+            ax.axhline(0, color=NEUTRAL, linewidth=0.6, linestyle=":", zorder=2)
+            ax.axvline(0, color=NEUTRAL, linewidth=0.6, linestyle=":", zorder=2)
+            ax.scatter(
+                pts[:, 0],
+                pts[:, 1],
+                s=8,
+                color=CATEGORICAL_COLORS[0],
+                alpha=0.75,
+                linewidths=0,
+                zorder=4,
+            )
+            wins = int(np.sum(pts[:, 1] > pts[:, 0]))
+            pval = float(_st.wilcoxon(pts[:, 1], pts[:, 0]).pvalue) if len(pts) >= 6 else np.nan
+            out[e] = {"n": len(pts), "ttt_wins": wins, "p": pval}
+            ax.set_title(
+                f"{PRETTY_SHORT.get(e, e)}\n({PRETTY_AUX.get(top[e], top[e])})",
+                fontsize=6.0,
+                pad=3,
+                linespacing=1.25,
+            )
+            ax.text(
+                0.05,
+                0.95,
+                f"{wins}/{len(pts)}\n$p$={pval:.3f}" if np.isfinite(pval) else f"{wins}/{len(pts)}",
+                transform=ax.transAxes,
+                fontsize=5.4,
+                va="top",
+                linespacing=1.3,
+                color="black" if np.isfinite(pval) and pval < 0.05 else NEUTRAL,
+                fontweight="bold" if np.isfinite(pval) and pval < 0.05 else "normal",
+            )
+            ax.set_xlim(lo, hi)
+            ax.set_ylim(lo, hi)
+            ax.set_aspect("equal", adjustable="box")
+            ax.tick_params(labelsize=5.2)
+        axes[0].set_ylabel("TTT", fontsize=6.4)
+        # The shading legend lives in the axis label, not as floating text above the panels: at this
+        # panel height a centred caption lands on the middle panel's two-line title.
+        fig.supxlabel(
+            "Multi-task training — MAE reduction over the shared single-task baseline (%).   "
+            "Shaded half-plane: test-time training wins.",
+            fontsize=6.3,
+            y=0.05,
+        )
+        fig.subplots_adjust(left=0.065, right=0.99, top=0.83, bottom=0.245, wspace=0.14)
+        paths = save_publication_figure(fig, outdir / "fig_threeway")
+        plt.close(fig)
+
+    return {"rows": out, "paths": [str(p) for p in paths]}
+
+
 def fig_overadapt(records, outdir: Path, *, context: str = "workshop", tasks=None):
     """The safety result: a real task has a helpful regime; the floor has none and eventually destroys.
 
@@ -1207,4 +1356,7 @@ def build_all(
         )
         if (REPO_RESULTS / "phase2_design.jsonl").exists()
         else {"rows": [], "paths": []},
+        "threeway": fig_threeway(
+            records, REPO_RESULTS / "joint_baseline.jsonl", out, curation=curation
+        ),
     }
