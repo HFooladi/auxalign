@@ -377,6 +377,95 @@ unadapted baseline, so the two columns describe the same molecules.
   \input{tables/generated/tab_multitask}
 \end{table}
 
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figures/generated/fig_threeway}
+  \caption{\textbf{The same comparison, paired cell by cell.} One point per
+  (split, encoder, seed); both axes are MAE reduction over the \emph{shared} single-task baseline,
+  so the origin is ``neither helped'', the diagonal is ``both helped equally'', and the shaded
+  half-plane is where adapting at test time beat training on the same loss. The answer is
+  conditional. On the two endpoints where \ttt{} has a real effect it also beats multi-task training
+  on the same task (AqSolDB 18/24 cells, $p = 0.011$; Caco-2 17/24, $p = 0.016$, Wilcoxon
+  signed-rank). Lipophilicity is a trend (18/24, $p = 0.074$) and LD50 indistinguishable (13/24,
+  $p = 0.36$). On clearance the comparison \emph{reverses}: multi-task gains where \ttt{} does not,
+  so on an endpoint with no aligned auxiliary task the training objective is the better place to put
+  the loss.}
+  \label{fig:threeway}
+\end{figure}
+
+\section{How the auxiliary task was selected}
+\label{app:selection}
+
+Every headline number depends on which auxiliary task was chosen for each endpoint, and the choice
+was made on the \emph{validation} fold before the adaptation runs it predicts. Figure~\ref{fig:selection}
+is that choice in full: all candidate tasks, all five endpoints, with the floor each was judged
+against.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figures/generated/fig_selection}
+  \caption{\textbf{Validation-fold gradient alignment for every candidate auxiliary task.} Bold
+  marker is the pooled cosine over the four shifted splits with a trunk-clustered interval; faint
+  ticks are the individual splits; filled markers are the three the selection took. Tasks are in one
+  fixed vertical order across panels so their shapes can be compared. The axis is in units of each
+  endpoint's own information-free floor rather than raw cosine --- the floors differ by a factor of
+  ten across endpoints --- so $|x| < 1$, the shaded band, is inside that endpoint's own noise however
+  large the raw cosine. Three things follow. The ladder is endpoint-specific: TPSA and H-bond donors
+  clear the floor on Caco-2 and sit at zero on AqSolDB. Self-supervised objectives sit inside the
+  floor on all five. And on LD50 and clearance the band swallows the entire ladder, including the
+  selected tasks, which is why those two endpoints report an exclusion bound rather than a ranking.}
+  \label{fig:selection}
+\end{figure}
+
+\section{The two encoders do not agree}
+\label{app:encoders}
+
+The body pools the fingerprint MLP and the D-MPNN. That is a modelling decision and this is what it
+averages over. Our fourth hypothesis set a $0.5$ bar on the cross-encoder rank correlation of the
+auxiliary ladder; it clears on \nEncAgree{} of \nEndpoints{} endpoints.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figures/generated/fig_encoders}
+  \caption{\textbf{Architecture comparison.} \emph{Top:} each task at its (MLP, D-MPNN) alignment,
+  in units of the endpoint's floor; agreement would place the points on the diagonal, and $\rho$ is
+  bold where it clears $0.5$. \emph{Bottom:} realized \ttt{} benefit on the selected task for each
+  architecture, with trunk-clustered intervals. The gap is not cosmetic and not one-directional: on
+  Caco-2 the D-MPNN gains \selPctCacoDmpnn{} against the MLP's \selPctCacoMlp{} and wins 17 of 20
+  paired folds ($p = 0.003$), while on clearance the MLP is ahead and wins 18 of 20 ($p < 0.001$).
+  The ceiling runs the other way: pooled over endpoints the oracle recovers \oraclePctMlp{} on the
+  MLP against \oraclePctDmpnn{} on the D-MPNN, so the MLP has roughly twice the headroom and
+  captures far less of it.}
+  \label{fig:encoders}
+\end{figure}
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{Per-architecture split.} Cross-encoder agreement on the auxiliary ladder and
+  realized benefit per architecture on the selected task. ``D-MPNN wins'' counts folds where the
+  D-MPNN gained more than the MLP on the same molecules.}
+  \label{tab:encoders}
+  \small
+  \input{tables/generated/tab_encoders}
+\end{table}
+
+\section{Benefit against shift severity}
+\label{app:shift}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{figures/generated/fig_shift}
+  \caption{\textbf{\ttt{} benefit against distance from the training distribution.} One trajectory
+  per endpoint over its five folds ordered by distance from train, with the in-distribution fold as
+  an open marker; small multiples carry every cell on free $y$-axes, with the range printed because
+  the endpoints differ by roughly $50\times$ in effect size. Benefit does rise with shift --- every
+  endpoint's in-distribution fold sits at the low-benefit end, and pooled improvement runs
+  \shiftPctId{} of baseline in distribution against \shiftPctMw{} on the most shifted split --- but
+  the trajectories are not monotone. AqSolDB's UMAP fold is its most distant and among its least
+  helped. Distance predicts \emph{that} there is benefit to be had, not how much.}
+  \label{fig:shift}
+\end{figure}
+
 \section{Controls}
 \label{app:controls}
 
