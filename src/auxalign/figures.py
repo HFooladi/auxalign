@@ -123,6 +123,30 @@ def load(path: str | Path) -> list[dict]:
     return [json.loads(line) for line in open(path) if line.strip()]
 
 
+def select_arm(records, curation: str | None):
+    """One curation arm, refusing to pool two.
+
+    `results/phase3_ttt.jsonl` has held both arms since the v1 TTT run landed — 15,480 raw rows and
+    32,400 v1 ones. Pooling them draws a figure over two different molecule sets and nothing in the
+    output would say so, which is the same rule `cli._load_arm` enforces for the tables. A figure is
+    a claim; it does not get a laxer rule than a table.
+    """
+    present = {r.get("curation") for r in records}
+    if curation is None:
+        if len(present) > 1:
+            raise ValueError(
+                f"{sorted(map(str, present))} curation arms in these records and pooling them would "
+                "describe two molecule sets as one dataset. Pass curation=..."
+            )
+        return records
+    out = [r for r in records if r.get("curation") == curation]
+    if not out:
+        raise ValueError(
+            f"no rows with curation={curation!r}; present: {sorted(map(str, present))}"
+        )
+    return out
+
+
 def headline_cells(records, *, arm="instance", steps=10, lr=1e-3, drop_divergent=True):
     """The headline configuration, with the divergence rule applied and counted."""
     out = [
@@ -140,9 +164,21 @@ def headline_cells(records, *, arm="instance", steps=10, lr=1e-3, drop_divergent
     return out, n_before - len(out)
 
 
-def fig_ceiling(records, outdir: Path, *, context: str = "workshop"):
-    """Flat ceiling, collapsing capture — the paper's central claim in one panel."""
+def fig_ceiling(records, outdir: Path, *, context: str = "workshop", selection: dict | None = None):
+    """Flat ceiling, and what is captured of it — the paper's central claim in one panel.
+
+    `selection` maps endpoint -> the aux task chosen for it on the validation fold
+    (`results/aux_selection_v1.json`). Passing it adds a third series, and that series is the point
+    of the whole five-endpoint run: **`clogp` is the wrong task on Caco-2**, where it captures
+    −0.4% of the ceiling while the val-selected `tpsa` captures 21.8%.
+
+    Without it this figure plots `clogp` alone as "the computable task" and reproduces the
+    `docs/05` story — capture collapsing monotonically with cLogP dominance. That story is an
+    artifact of always using cLogP. Once each endpoint gets the task its own labels point at, the
+    collapse breaks: Caco-2 sits at rank 3 of 5 on cLogP dominance and captures the MOST.
+    """
     cells, n_dropped = headline_cells(records)
+    selection = selection or {}
 
     rows = []
     for ep, dom in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
@@ -153,21 +189,35 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop"):
         base = float(np.mean([r["base_mae"] for r in clogp]))
         ec = exclusion_bound(clogp, value_key="delta_mae", n_boot=2000)
         eo = exclusion_bound(oracle, value_key="delta_mae", n_boot=2000)
-        rows.append(
-            {
-                "endpoint": ep,
-                "dom": dom,
-                # Sign flipped to "improvement", so up is better and the reader does not have to
-                # hold a negative-is-good convention in their head for the whole figure.
-                "clogp": -100 * ec["mean"] / base,
-                "clogp_lo": -100 * ec["ci_hi"] / base,
-                "clogp_hi": -100 * ec["ci_lo"] / base,
-                "oracle": -100 * eo["mean"] / base,
-                "oracle_lo": -100 * eo["ci_hi"] / base,
-                "oracle_hi": -100 * eo["ci_lo"] / base,
-                "capture": 100 * ec["mean"] / eo["mean"] if eo["mean"] < 0 else float("nan"),
-            }
-        )
+        row = {
+            "endpoint": ep,
+            "dom": dom,
+            # Sign flipped to "improvement", so up is better and the reader does not have to
+            # hold a negative-is-good convention in their head for the whole figure.
+            "clogp": -100 * ec["mean"] / base,
+            "clogp_lo": -100 * ec["ci_hi"] / base,
+            "clogp_hi": -100 * ec["ci_lo"] / base,
+            "oracle": -100 * eo["mean"] / base,
+            "oracle_lo": -100 * eo["ci_hi"] / base,
+            "oracle_hi": -100 * eo["ci_lo"] / base,
+            "capture": 100 * ec["mean"] / eo["mean"] if eo["mean"] < 0 else float("nan"),
+        }
+        aux = selection.get(ep)
+        sel_cells = [r for r in cells if r["endpoint"] == ep and r["aux"] == aux] if aux else []
+        if sel_cells:
+            es = exclusion_bound(sel_cells, value_key="delta_mae", n_boot=2000)
+            row.update(
+                selected_aux=aux,
+                selected=-100 * es["mean"] / base,
+                selected_lo=-100 * es["ci_hi"] / base,
+                selected_hi=-100 * es["ci_lo"] / base,
+                # The capture the paper claims: the selected task's, not cLogP's.
+                capture=100 * es["mean"] / eo["mean"] if eo["mean"] < 0 else float("nan"),
+                capture_clogp=row["capture"],
+            )
+        rows.append(row)
+
+    has_sel = any("selected" in r for r in rows)
 
     with style_context(context):
         import matplotlib.pyplot as plt
@@ -176,10 +226,19 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop"):
         x = np.arange(len(rows))
         oracle_c, clogp_c = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
 
-        for key, color, label, marker in (
-            ("oracle", oracle_c, "Oracle (adapts on the true residual)", "o"),
-            ("clogp", clogp_c, "cLogP (computable at test time)", "s"),
-        ):
+        series = [("oracle", oracle_c, "Oracle (adapts on the true residual)", "o")]
+        if has_sel:
+            # The selected task takes the second categorical slot and cLogP drops to a reference
+            # line: the argument is now "the right task per endpoint", with cLogP as the baseline
+            # that argument is against.
+            series.append(
+                ("selected", CATEGORICAL_COLORS[2], "Selected on validation (per endpoint)", "D")
+            )
+        series.append(("clogp", clogp_c, "cLogP (the fixed default)", "s"))
+
+        for key, color, label, marker in series:
+            if not all(key in r for r in rows):
+                continue
             y = [r[key] for r in rows]
             lo = [r[key] - r[f"{key}_lo"] for r in rows]
             hi = [r[f"{key}_hi"] - r[key] for r in rows]
@@ -199,9 +258,10 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop"):
 
         # The gap between the lines is the finding, so shade it rather than leaving the reader to
         # measure it.
+        gap_key = "selected" if has_sel else "clogp"
         ax.fill_between(
             x,
-            [r["clogp"] for r in rows],
+            [r[gap_key] for r in rows],
             [r["oracle"] for r in rows],
             color=NEUTRAL,
             alpha=0.10,
@@ -219,7 +279,7 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop"):
                 # gap is widest there, so it has room. The bare percentages stay centred.
                 ax.annotate(
                     label,
-                    (xi, r["clogp"] + 0.34 * (r["oracle"] - r["clogp"])),
+                    (xi, r[gap_key] + 0.34 * (r["oracle"] - r[gap_key])),
                     ha="left" if i == 0 else "center",
                     va="center",
                     fontsize=7,
@@ -251,18 +311,39 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop"):
     return {"rows": rows, "n_divergent_dropped": n_dropped, "paths": [str(p) for p in paths]}
 
 
-def fig_overadapt(records, outdir: Path, *, context: str = "workshop"):
-    """The safety result: cLogP has a helpful regime; the nulls have none and eventually destroy."""
+OVERADAPT_TITLES = {
+    "clogp": "cLogP",
+    "denoise_feat": "Denoising (SSL)",
+    "feat_stat_match": "Feature-stat matching",
+    "null_random": "Random target (floor)",
+    "tpsa": "TPSA (Caco-2 pick)",
+    "hbd": "H-bond donors",
+    "atom_count": "Atom count",
+    "delaney4": "Delaney-4",
+    "rdkit2d_pca8": "RDKit-2D PCA8",
+    "ecfp2048": "ECFP-2048",
+    "oracle_residual": "Oracle residual",
+}
+
+
+def fig_overadapt(records, outdir: Path, *, context: str = "workshop", tasks=None):
+    """The safety result: a real task has a helpful regime; the floor has none and eventually destroys.
+
+    `tasks` defaults to whatever the records actually contain, ending on `null_random`. It used to be
+    a hardcoded list from the raw arm — `denoise_feat` and `feat_stat_match` — and the v1 run carries
+    neither, because that run measures the tasks the validation fold *selected* rather than a fixed
+    six. Hardcoding produced two silently blank panels, which reads as "no effect" rather than as
+    "not measured".
+    """
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    tasks = ["clogp", "denoise_feat", "feat_stat_match", "null_random"]
-    titles = {
-        "clogp": "cLogP",
-        "denoise_feat": "Denoising (SSL)",
-        "feat_stat_match": "Feature-stat matching",
-        "null_random": "Random target (floor)",
-    }
+    if tasks is None:
+        present = {r["aux"] for r in records if not r.get("skip_reason")}
+        preferred = [t for t in ("clogp", "tpsa", "atom_count", "denoise_feat") if t in present]
+        rest = sorted(present - set(preferred) - {"null_random", "oracle_residual"})
+        tasks = (preferred + rest)[:3] + (["null_random"] if "null_random" in present else [])
+    titles = OVERADAPT_TITLES
     lrs = [1e-4, 1e-3, 1e-2]
     # lr is a MAGNITUDE, so it gets a sequential ramp, not categorical hues.
     ramp = plt.get_cmap("Blues")([0.42, 0.62, 0.88])
@@ -303,7 +384,9 @@ def fig_overadapt(records, outdir: Path, *, context: str = "workshop"):
             ax.set_xscale("log")
             ax.set_xticks([1, 3, 10, 30])
             ax.set_xticklabels(["1", "3", "10", "30"])
-            ax.set_title(titles[task], fontsize=8)
+            # `.get` with the raw name as fallback: a task added to the ladder must appear in the
+            # figure under its own name rather than crashing the build for want of a pretty label.
+            ax.set_title(titles.get(task, task), fontsize=8)
             ax.set_xlabel("TTT steps $K$")
         axes[0].set_ylabel("ΔMAE (% of baseline)\nnegative = TTT helped")
         # Symlog: the destructive tail spans two orders of magnitude and a linear axis would flatten
@@ -321,12 +404,26 @@ def fig_overadapt(records, outdir: Path, *, context: str = "workshop"):
     return {"paths": [str(p) for p in paths]}
 
 
-def build_all(ttt_path="results/phase3_ttt.jsonl", outdir="paper/figures/generated") -> dict:
+def build_all(
+    ttt_path="results/phase3_ttt.jsonl",
+    outdir="paper/figures/generated",
+    *,
+    curation: str | None = "v1",
+) -> dict:
     apply_publication_style(context="workshop")
     out = Path(outdir)
-    records = load(ttt_path)
+    records = select_arm(load(ttt_path), curation)
+    # The per-endpoint choice the figure's third series plots. Read from the selection artifact
+    # rather than hardcoded, so the figure cannot drift from the pre-registration it depicts.
+    selection = {}
+    sel_path = Path("results/aux_selection_v1.json")
+    if curation == "v1" and sel_path.exists():
+        sel = json.loads(sel_path.read_text())["endpoints"]
+        selection = {ep: r["selected"][0] for ep, r in sel.items() if r.get("selected")}
     return {
         "n_records": len(records),
-        "ceiling": fig_ceiling(records, out),
+        "curation": curation,
+        "selection": selection,
+        "ceiling": fig_ceiling(records, out, selection=selection),
         "overadapt": fig_overadapt(records, out),
     }
