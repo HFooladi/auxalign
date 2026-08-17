@@ -12,12 +12,9 @@
 \label{sec:intro}
 
 Test-time training adapts a model to each unlabeled test input during inference by descending an
-auxiliary loss before predicting. It has been validated against distribution shift in vision
-\citep{sun2020ttt, gandelsman2022ttt}, video \citep{wang2025ttt}, and in structural biology on
-proteins \citep{bushuiev2024proteinttt}; the wider family of test-time adaptation now runs to
-several hundred papers \citep{xiao2024ttasurvey}, and learning at test time has become a mechanism
-for long-context language modelling and few-shot reasoning in its own right
-\citep{sun2024ttt, akyurek2024ttt}.
+auxiliary loss before predicting. It lowers error under distribution shift in vision
+\citep{sun2020ttt, gandelsman2022ttt}, video \citep{wang2025ttt}, language \citep{hardt2024ttt} and
+proteins \citep{bushuiev2024proteinttt}; \citet{xiao2024ttasurvey} survey the wider literature.
 
 Small-molecule property prediction under chemical-space shift looks like the natural next
 application: a held-out scaffold series or a new chemical cluster is exactly the regime the method

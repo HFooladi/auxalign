@@ -15,12 +15,12 @@
 
 \begin{abstract}
   Test-time training (\ttt{}) adapts a model to each unlabeled test input by descending an auxiliary
-  loss before predicting, and has been validated against distribution shift in vision, video and
-  language \citep{sun2020ttt, gandelsman2022ttt, wang2025ttt, sun2024ttt, akyurek2024ttt}, and
-  recently on proteins \citep{bushuiev2024proteinttt}. Small-molecule property prediction under
-  chemical-space shift looks like the natural next application --- a held-out scaffold series is
-  exactly the regime the method was designed for, and physicochemical descriptors are computable for
-  any molecule without a label --- but whether it helps there has not been established.
+  loss before predicting, and lowers error under distribution shift in vision, video, language and
+  proteins \citep{sun2020ttt, gandelsman2022ttt, wang2025ttt, hardt2024ttt, bushuiev2024proteinttt}.
+  Small-molecule property prediction under chemical-space shift looks like the natural next
+  application --- a held-out scaffold series is exactly the regime the method was designed for, and
+  physicochemical descriptors are computable for any molecule without a label --- but whether it
+  helps there has not been established.
 
   We measure realized error reduction across \nEndpoints{} regression endpoints, four shift types and
   an in-distribution control, two encoders and five seeds. \ttt{} does help, and the benefit tracks
