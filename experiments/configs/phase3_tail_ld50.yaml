@@ -1,0 +1,42 @@
+# Phase 3 — the SELECTION CONTROL for ld50_zhu: validation ranks 4-8.
+#
+# docs/09 selected ranks 1-3 and TTT was run only on those, so the paper can currently show that the
+# selected set CONTAINS the best task but not that unselected tasks do worse. Without this arm the
+# central claim is correlational: the val ranking reproduces the test ranking (a proxy-to-proxy
+# result), not that ranking beats not ranking.
+#
+# These five are ranks 4-8 on the same validation-fold alignment, same filters, same pool:
+#   selected (1-3): ['atom_count', 'rdkit2d_pca8', 'ecfp2048']
+#   this run (4-8): ['hba', 'delaney4', 'hbd', 'mw', 'tpsa']
+#
+# The grid is identical to phase3_v1_ld50.yaml so the two arms are directly comparable; the
+# checkpoint skips any cell already measured, so overlap between an endpoint's tail and another's
+# head costs nothing. Controls are not repeated here — oracle_residual and null_random are already
+# measured for this endpoint at the same grid.
+
+name: phase3_ttt
+
+endpoints: [ld50_zhu]
+curation: v1
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2, 3, 4]
+regime: probe
+featurizer: morgan
+
+aux_tasks: ["hba", "delaney4", "hbd", "mw", "tpsa"]
+
+arms: [instance, batch]
+steps: [1, 3, 10, 30]
+ttt_lrs: [0.0001, 0.001, 0.01]
+ttt_optimizer: sgd
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+n_boot: 2000

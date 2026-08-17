@@ -121,3 +121,52 @@ uv run auxalign select-aux results/phase2_design.jsonl --curation v1 --probe-whi
 # only after this file is committed:
 ./scripts/run_ttt_sharded.sh
 ```
+
+---
+
+## 6. Addendum — the selection control (ranks 4–8), pre-registered 2026-08-17
+
+Committed before `experiments/configs/phase3_tail_*.yaml` are run.
+
+**Why this arm exists.** §2 selected ranks 1–3 and `docs/10` measured TTT on those only. That
+supports "the selected set contains the best task" (5/5) but *not* "selecting beats not selecting",
+because no unselected task has outcome data — the sole exception is `clogp`, which was carried as a
+reference column rather than as a control. As it stands the paper's central claim is
+proxy-to-proxy: the validation ranking reproduces the test-fold *alignment* ranking (Spearman
++0.70–0.93), not the test-fold *outcome*.
+
+This arm runs validation ranks **4–8** on the identical grid:
+
+| endpoint | selected (1–3) | this arm (4–8) |
+|---|---|---|
+| aqsoldb | `clogp` `delaney4` `rdkit2d_pca8` | `atom_count` `mw` `rotb` `contrastive` `aromprop` |
+| caco2_wang | `tpsa` `hbd` `hba` | `rdkit2d_pca8` `mw` `atom_count` `delaney4` `rotb` |
+| ld50_zhu | `atom_count` `rdkit2d_pca8` `ecfp2048` | `hba` `delaney4` `hbd` `mw` `tpsa` |
+| lipophilicity | `clogp` `delaney4` `rdkit2d_pca8` | `hbd` `contrastive` `atom_count` `denoise_feat` `mw` |
+| clearance_microsome | `clogp` `delaney4` `rdkit2d_pca8` | `denoise_feat` `mw` `rotb` `atom_count` `hbd` |
+
+### Predictions
+
+- **The selected group outperforms the tail on ≥4 of 5 endpoints**, comparing mean ΔMAE at the
+  headline configuration. This is the claim the arm exists to license, and a failure is a direct
+  refutation of the selection procedure rather than a detail.
+- **Spearman(validation alignment rank, realized ΔMAE) over the full 8-task set lands in 0.2–0.6**,
+  pooled. `docs/10` §6 could not test this — 3–4 tasks per endpoint makes ±1 a one-in-three
+  coincidence — and this arm is what makes it measurable. Above 0.6 would beat every proxy-outcome
+  correlation measured in this project or its three siblings, including MolTTT's −0.403.
+- **The separation is weakest on ld50 and clearance**, whose ladders clear no floor at all (§3), so
+  their ranks 1–3 and 4–8 should be statistically indistinguishable. A clean separation *there*
+  would suggest the ranking is tracking something the alignment floor analysis says is absent.
+- **`tpsa` on ld50 and `rdkit2d_pca8` on caco2 are the interesting cells**: each is a top task on a
+  *different* endpoint appearing in this endpoint's tail. If task identity travelled across
+  endpoints they would do well here; §12 of `docs/04` says the ladders anti-correlate, so they
+  should not.
+
+### The multi-task control at `curation=v1`
+
+`results/joint_baseline.jsonl` holds 360 rows, all `curation="raw"`, while the headline is v1 — so
+Table 4 currently describes a different molecule set from every other table. Re-run at v1 with
+`tpsa` added to `clogp` and `atom_count`: the control answers "why not train on the auxiliary loss
+instead?", and it has to answer it for the task the headline uses, which on Caco-2 is `tpsa` and not
+`clogp`. No prediction is registered — `docs/06` established the comparison is unresolved at this
+sample size, and nothing here changes the power.

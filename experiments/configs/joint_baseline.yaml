@@ -23,7 +23,11 @@ endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome]
 curation: v1
 splits: [scaffold, umap, mw, logp]
 encoders: [mlp, dmpnn]
-aux_tasks: [clogp, atom_count]
+# `tpsa` added 2026-08-17. The control answers "why not put the aux loss in the training objective
+# and pay nothing at inference?", and it has to answer it for the task the headline actually uses:
+# on Caco-2 that is `tpsa` (-4.2% of baseline) and NOT `clogp`, which does nothing there. Without it
+# the control covers every endpoint except the one the paper leads with.
+aux_tasks: [clogp, atom_count, tpsa]
 seeds: [0, 1, 2]
 aux_weights: [1.0]
 instance_cap: 256
