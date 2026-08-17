@@ -1,12 +1,17 @@
 """The paper's figures, regenerated from the JSONLs. No number is ever typed by hand.
 
-Two figures carry the argument:
+Three figures carry the argument:
 
 **fig_ceiling** — the headline. Available headroom against realized benefit, across five endpoints
 ordered by how strongly the aux target correlates with the label. The oracle line is flat; the
 `clogp` line collapses. Both are plotted on **one axis** in the same units (% of baseline MAE), so
 the widening gap *is* the finding and no dual scale is needed — the capture percentage is annotated
 rather than given a second y-axis.
+
+**fig_shift** — the premise. TTT is a method for distribution shift, so benefit ought to rise with
+the shift; most papers assert that rather than measuring it. One trajectory per endpoint over its
+five folds ordered by distance from train, with the in-distribution fold as an open marker at the
+low end, above five free-axis small multiples carrying every cell.
 
 **fig_overadapt** — the safety result. ΔMAE against step count, one panel per aux task, three lines
 per panel for the learning rate. The learning rate is a *magnitude*, so it takes a sequential ramp
@@ -37,6 +42,10 @@ from .viz import (
 )
 
 SHIFTED = ("scaffold", "umap", "mw", "logp")
+# The in-distribution control. `headline_cells` drops it because every other figure is about the
+# shifted condition; fig_shift re-admits it, since "benefit rises with shift" is unreadable without
+# the point that has no shift.
+ID_SPLIT = "random"
 
 # |corr(clogp, y)| over the **whole dataset** — the axis the argument is ordered by. Pinned here so a
 # figure cannot silently reorder itself if a loader changes; `compute_clogp_dominance` derives them
@@ -326,6 +335,244 @@ OVERADAPT_TITLES = {
 }
 
 
+def fig_shift(records, outdir: Path, *, context: str = "workshop", selection: dict | None = None):
+    """Does test-time training help more where the shift is worse? — the third headline figure.
+
+    The claim TTT is built on and which most papers assert rather than measure. Both halves of it are
+    here because neither alone is honest:
+
+    **The trend is real but weak per cell.** Pooled Spearman over the 250 headline cells is +0.11,
+    and within endpoints it runs +0.07 to +0.43 — positive on all five, so there is no Simpson
+    reversal, but nowhere near tight enough to draw a confident line through. The faint background
+    points are those cells, and they are plotted precisely so the scatter is visible rather than
+    averaged away.
+
+    **It is clean at the fold level.** The bold markers are (endpoint, split) means over 10 cells
+    (2 encoders x 5 seeds); at that resolution the in-distribution control sits at the low-distance,
+    low-benefit corner on every endpoint, and the property splits sit at the far end.
+
+    **The endpoint's own ceiling dominates the shift.** Caco-2 reaches +26.7% on a single cell while
+    clearance never clears +0.5% at any distance. That is why the small multiples use free y-axes
+    with the range printed on each: a shared axis renders three endpoints as flat lines through
+    zero, which is true but unreadable, and a reader who is not told the scales differ will compare
+    heights across panels. The range label is the price of the free axis, not decoration.
+
+    **The trajectories are not monotone, and that is the second finding.** AqSolDB's `umap` fold is
+    its most distant (0.69) and among its least helped (+0.3%), while `mw` at 0.64 is its best
+    (+6.5%) — so the line rises and falls rather than climbing. Distance from train predicts *that*
+    there is benefit to be had, not *how much*: what a property split does is move the test fold
+    along a known chemical axis, and `docs/04` §9 measured shift direction along the target's own
+    axis as the stronger predictor. A figure that showed a clean monotone climb here would be
+    showing a fit, not the data.
+
+    x is 1 - mean top-k Tanimoto similarity of the test fold to train, which is a property of the
+    *fold* rather than of the aux task, so the same axis is comparable across endpoints.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    selection = selection or {}
+    cells, _ = headline_cells(records)
+    cells = [
+        r
+        for r in cells
+        if r.get("test_mean_sim") is not None
+        and np.isfinite(r["test_mean_sim"])
+        and r.get("aux") == selection.get(r["endpoint"])
+        and r.get("base_mae")
+    ]
+    if not cells:
+        return {"rows": [], "paths": []}
+
+    # `headline_cells` keeps only the shifted splits; the in-distribution control is the reference
+    # this figure is *about*, so it is re-admitted here rather than left out.
+    ident = ("arm", "steps", "lr")
+    ref = {k: cells[0][k] for k in ident}
+    id_cells = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and all(r.get(k) == v for k, v in ref.items())
+        and r.get("split") == ID_SPLIT
+        and r.get("aux") == selection.get(r["endpoint"])
+        and r.get("test_mean_sim") is not None
+        and r.get("base_mae")
+        and not divergent(r)
+    ]
+    cells = cells + id_cells
+
+    def xy(r):
+        return 1.0 - r["test_mean_sim"], -100.0 * r["delta_mae"] / r["base_mae"]
+
+    eps = [e for e in CLOGP_DOMINANCE if any(r["endpoint"] == e for r in cells)]
+    colors = {e: CATEGORICAL_COLORS[i % len(CATEGORICAL_COLORS)] for i, e in enumerate(eps)}
+
+    rows = []
+    for e in eps:
+        for sp in (ID_SPLIT, *SHIFTED):
+            g = [r for r in cells if r["endpoint"] == e and r["split"] == sp]
+            if not g:
+                continue
+            pts = np.array([xy(r) for r in g])
+            rows.append(
+                {
+                    "endpoint": e,
+                    "split": sp,
+                    "aux": selection.get(e),
+                    "dist": float(pts[:, 0].mean()),
+                    "improve": float(pts[:, 1].mean()),
+                    # SE over cells, not SD: the marker is a mean and the bar is its uncertainty.
+                    "se": float(pts[:, 1].std(ddof=1) / np.sqrt(len(pts))) if len(pts) > 1 else 0.0,
+                    "n": len(pts),
+                }
+            )
+
+    with style_context(context):
+        fig = plt.figure(figsize=figure_size(context, width="text", aspect=0.80))
+        gs = fig.add_gridspec(
+            2,
+            len(eps),
+            height_ratios=[1.95, 1.0],
+            hspace=0.50,
+            wspace=0.30,
+            left=0.095,
+            right=0.985,
+            top=0.965,
+            bottom=0.115,
+        )
+        ax = fig.add_subplot(gs[0, :])
+        ax.axhline(0.0, color=NEUTRAL, linewidth=0.8, linestyle=":", zorder=1)
+
+        # One trajectory per endpoint, its five folds ordered by distance. A cloud of 25 points makes
+        # the reader do the sorting; a line does it for them, and the question this figure asks —
+        # does benefit rise with distance *within* an endpoint — is a question about one line at a
+        # time. Individual cells are left to the small multiples: three Caco-2 outliers reach +27%
+        # and stretch a shared axis until every mean sits flat on zero.
+        for e in eps:
+            r_e = sorted([r for r in rows if r["endpoint"] == e], key=lambda r: r["dist"])
+            xs = [r["dist"] for r in r_e]
+            ys = [r["improve"] for r in r_e]
+            ax.plot(xs, ys, color=colors[e], linewidth=1.5, alpha=0.85, zorder=3)
+            ax.errorbar(
+                xs,
+                ys,
+                yerr=[r["se"] for r in r_e],
+                color=colors[e],
+                linewidth=0,
+                elinewidth=0.9,
+                capsize=1.8,
+                zorder=4,
+            )
+            for r in r_e:
+                is_id = r["split"] == ID_SPLIT
+                ax.plot(
+                    r["dist"],
+                    r["improve"],
+                    marker="o" if is_id else "s",
+                    markersize=4.0 if is_id else 3.4,
+                    color=colors[e],
+                    markerfacecolor="white" if is_id else colors[e],
+                    markeredgewidth=1.1,
+                    linewidth=0,
+                    zorder=5,
+                )
+
+        ax.set_xlabel("Distance of the test fold from train  (1 − mean Tanimoto similarity)")
+        ax.set_ylabel("MAE reduction (% of baseline)")
+        handles = [
+            Line2D(
+                [],
+                [],
+                color=colors[e],
+                marker="s",
+                linewidth=1.5,
+                markersize=3.6,
+                label=PRETTY[e].replace("\n", " "),
+            )
+            for e in eps
+        ]
+        handles += [
+            Line2D(
+                [],
+                [],
+                color=NEUTRAL,
+                marker="o",
+                markerfacecolor="white",
+                markeredgewidth=1.1,
+                linewidth=0,
+                markersize=4.0,
+                label="in-distribution fold",
+            )
+        ]
+        ax.legend(
+            handles=handles,
+            loc="upper left",
+            frameon=True,
+            fontsize=6.2,
+            ncol=2,
+            handlelength=1.6,
+            columnspacing=1.0,
+            borderpad=0.4,
+        )
+        ax.margins(x=0.05, y=0.16)
+
+        # Small multiples: every cell, free y. The endpoints differ by ~50x in effect size, so one
+        # shared axis would draw three of them as a flat line on zero — true, and unreadable.
+        for i, e in enumerate(eps):
+            axs = fig.add_subplot(gs[1, i])
+            g = [r for r in cells if r["endpoint"] == e]
+            pts = np.array([xy(r) for r in g])
+            axs.axhline(0.0, color=NEUTRAL, linewidth=0.7, linestyle=":", zorder=1)
+            axs.scatter(
+                pts[:, 0], pts[:, 1], s=4, color=colors[e], alpha=0.22, linewidths=0, zorder=2
+            )
+            r_e = sorted([r for r in rows if r["endpoint"] == e], key=lambda r: r["dist"])
+            axs.plot(
+                [r["dist"] for r in r_e],
+                [r["improve"] for r in r_e],
+                color=colors[e],
+                linewidth=1.2,
+                zorder=3,
+            )
+            for r in r_e:
+                is_id = r["split"] == ID_SPLIT
+                axs.plot(
+                    r["dist"],
+                    r["improve"],
+                    marker="o" if is_id else "s",
+                    markersize=3.4 if is_id else 2.9,
+                    color=colors[e],
+                    markerfacecolor="white" if is_id else colors[e],
+                    markeredgewidth=1.0,
+                    linewidth=0,
+                    zorder=4,
+                )
+            axs.set_title(PRETTY[e].replace("\n", " "), fontsize=6.2, pad=3)
+            # A free axis is only legible if its range is stated; without this the reader compares
+            # panel heights and concludes clearance behaves like Caco-2.
+            axs.text(
+                0.03,
+                0.96,
+                f"{pts[:, 1].min():+.1f} to {pts[:, 1].max():+.1f}%",
+                transform=axs.transAxes,
+                fontsize=5.2,
+                color=NEUTRAL,
+                va="top",
+            )
+            axs.tick_params(axis="x", labelsize=5.2, pad=1.5)
+            axs.tick_params(axis="y", labelsize=5.2, pad=1.5, length=2)
+            axs.margins(y=0.20)
+            if i == 0:
+                axs.set_ylabel("MAE red. (%)", fontsize=5.8)
+
+        # No tight_layout: it cannot reconcile a gridspec whose rows have different column counts,
+        # and warns the result may be wrong. The spacing above is set explicitly instead.
+        paths = save_publication_figure(fig, outdir / "fig_shift")
+        plt.close(fig)
+
+    return {"rows": rows, "paths": [str(p) for p in paths]}
+
+
 def fig_overadapt(records, outdir: Path, *, context: str = "workshop", tasks=None):
     """The safety result: a real task has a helpful regime; the floor has none and eventually destroys.
 
@@ -426,4 +673,5 @@ def build_all(
         "selection": selection,
         "ceiling": fig_ceiling(records, out, selection=selection),
         "overadapt": fig_overadapt(records, out),
+        "shift": fig_shift(records, out, selection=selection),
     }
