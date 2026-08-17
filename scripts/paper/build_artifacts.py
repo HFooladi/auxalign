@@ -598,6 +598,169 @@ _AUX_TEX = {
 }
 
 
+def write_encoder_table(
+    ttt_path: Path, phase2_path: Path, outdir: Path, curation: str = DEFAULT_CURATION
+) -> tuple[list[str], dict[str, tuple[str, str]]]:
+    """The appendix table behind the pooling caveat, plus the macros the main text quotes.
+
+    The body pools the fingerprint MLP and the D-MPNN everywhere. That is a modelling decision, not
+    a neutral one, and this is the table that lets a reader audit it: per endpoint, whether the two
+    architectures rank the auxiliary ladder alike, and what each of them actually gains from TTT on
+    the selected task.
+
+    They do not rank it alike. H4 sets a 0.5 bar on the cross-encoder rank correlation and it clears
+    on two of five endpoints. And on Caco-2 -- the endpoint the paper leads with -- the D-MPNN gains
+    roughly six times what the MLP does, so the pooled headline is an average over a real
+    disagreement rather than over noise.
+    """
+    from scipy import stats as _st
+
+    from auxalign.figures import PRETTY_SHORT
+    from auxalign.stats.pooled import pool
+
+    SHIFTED_ = SHIFTED
+    v = [
+        r
+        for r in load_arm(phase2_path, curation)
+        if r.get("probe_which") == "val"
+        and r.get("head_alpha_mode") == "val"
+        and not r.get("skip_reason")
+        and r.get("split") in SHIFTED_
+        and r.get("mean_cosine") is not None
+    ]
+    sel_path = REPO / "results/aux_selection_v1.json"
+    if not v or not sel_path.exists():
+        return [], {}
+    sel = json.loads(sel_path.read_text())["endpoints"]
+    cells, _ = headline_cells(load_arm(ttt_path, curation))
+
+    rows, out, agree = [], {}, 0
+    for ep in CLOGP_DOMINANCE:
+        if ep not in sel or not sel[ep].get("selected"):
+            continue
+        aux = sel[ep]["selected"][0]
+        pairs = []
+        for d in sel[ep]["ranking"]:
+            a = d["aux"]
+            gm = [r for r in v if r["endpoint"] == ep and r["aux"] == a and r["encoder"] == "mlp"]
+            gd = [r for r in v if r["endpoint"] == ep and r["aux"] == a and r["encoder"] == "dmpnn"]
+            if gm and gd:
+                pairs.append(
+                    (
+                        abs(pool(gm, value_key="mean_cosine")["mean"]),
+                        abs(pool(gd, value_key="mean_cosine")["mean"]),
+                    )
+                )
+        rho = (
+            float(_st.spearmanr([q[0] for q in pairs], [q[1] for q in pairs]).statistic)
+            if len(pairs) >= 4
+            else float("nan")
+        )
+        agree += bool(np.isfinite(rho) and rho >= 0.5)
+
+        pct = {}
+        for enc in ("mlp", "dmpnn"):
+            g = [
+                r for r in cells if r["endpoint"] == ep and r["aux"] == aux and r["encoder"] == enc
+            ]
+            if g:
+                base = float(np.mean([r["base_mae"] for r in g]))
+                e_ = exclusion_bound(g, value_key="delta_mae", n_boot=4000)
+                pct[enc] = (
+                    -100 * e_["mean"] / base,
+                    -100 * e_["ci_hi"] / base,
+                    -100 * e_["ci_lo"] / base,
+                )
+        if len(pct) < 2:
+            continue
+        # Paired on the fold, so the two architectures are compared on identical molecules rather
+        # than on two independent samples of them.
+        pm, pd = [], []
+        for sp in SHIFTED_:
+            for sd in sorted({r["seed"] for r in cells}):
+                m = [
+                    r
+                    for r in cells
+                    if r["endpoint"] == ep
+                    and r["aux"] == aux
+                    and r["split"] == sp
+                    and r["seed"] == sd
+                    and r["encoder"] == "mlp"
+                ]
+                d_ = [
+                    r
+                    for r in cells
+                    if r["endpoint"] == ep
+                    and r["aux"] == aux
+                    and r["split"] == sp
+                    and r["seed"] == sd
+                    and r["encoder"] == "dmpnn"
+                ]
+                if m and d_:
+                    pm.append(-100 * m[0]["delta_mae"] / m[0]["base_mae"])
+                    pd.append(-100 * d_[0]["delta_mae"] / d_[0]["base_mae"])
+        wins = int(np.sum(np.array(pd) > np.array(pm))) if pm else 0
+        pval = float(_st.wilcoxon(pd, pm).pvalue) if len(pm) >= 6 else float("nan")
+
+        rom = _ROMAN[ep]
+        out[f"rhoEnc{rom}"] = (f"{rho:+.2f}", "Spearman(MLP, D-MPNN) over the eligible ladder")
+        out[f"selPct{rom}Mlp"] = (_fmt(pct["mlp"][0], 1, pct=True), "selected task, MLP only")
+        out[f"selPct{rom}Dmpnn"] = (
+            _fmt(pct["dmpnn"][0], 1, pct=True),
+            "selected task, D-MPNN only",
+        )
+        rows.append(
+            [
+                PRETTY_SHORT.get(ep, ep),
+                _PRETTY_AUX.get(aux, aux.replace("_", " ")),
+                f"{rho:+.2f}" if np.isfinite(rho) else "n/a",
+                f"{pct['mlp'][0]:+.2f} [{pct['mlp'][1]:+.2f}, {pct['mlp'][2]:+.2f}]",
+                f"{pct['dmpnn'][0]:+.2f} [{pct['dmpnn'][1]:+.2f}, {pct['dmpnn'][2]:+.2f}]",
+                f"{wins}/{len(pm)}" + (f", $p$={pval:.3f}" if np.isfinite(pval) else ""),
+            ]
+        )
+
+    # The ceiling, pooled over endpoints -- it runs the opposite way to the realized benefit and is
+    # the cleanest single statement of the paper's thesis, so it is a macro rather than prose.
+    for enc, rom in (("mlp", "Mlp"), ("dmpnn", "Dmpnn")):
+        g = [r for r in cells if r["aux"] == "oracle_residual" and r["encoder"] == enc]
+        if g:
+            base = float(np.mean([r["base_mae"] for r in g]))
+            e_ = exclusion_bound(g, value_key="delta_mae", n_boot=4000)
+            out[f"oraclePct{rom}"] = (
+                _fmt(-100 * e_["mean"] / base, 1, pct=True),
+                f"oracle ceiling, {enc} only, pooled over endpoints",
+            )
+    out["nEncAgree"] = (
+        {0: "none", 1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}.get(agree, str(agree)),
+        "endpoints whose cross-encoder rank correlation clears the 0.5 bar H4 states",
+    )
+
+    tab = _tabular(
+        rows,
+        [
+            "Endpoint",
+            "Selected task",
+            r"$\rho$(MLP, D-MPNN)",
+            r"MLP $\Delta$MAE (\%)",
+            r"D-MPNN $\Delta$MAE (\%)",
+            "D-MPNN wins",
+        ],
+        "llrrrr",
+        note=(
+            r"Cross-encoder agreement on the auxiliary ladder (validation fold, $|\cos|$ over the "
+            r"eligible tasks) and realized TTT benefit per architecture on the selected task "
+            r"(instance, $K{=}10$, lr $10^{-3}$, shifted splits; positive is improvement, "
+            r"trunk-clustered intervals). The body of the paper pools the two encoders; this table "
+            r"is what that pooling averages over. H4 sets a $0.5$ bar on $\rho$. "
+            r"``D-MPNN wins'' counts folds where the D-MPNN gained more than the MLP on the same "
+            r"molecules, with a Wilcoxon signed-rank $p$."
+        ),
+    )
+    (outdir / "tab_encoders.tex").write_text(tab + "\n")
+    return ["tab_encoders"], out
+
+
 def write_auxtask_table(outdir: Path, ttt_path: Path) -> list[str]:
     """The ladder: every candidate auxiliary objective, by tier.
 
@@ -846,6 +1009,14 @@ def main() -> int:
     )
     tabs += write_dataset_tables(paper / "tables/generated")
     tabs += write_auxtask_table(paper / "tables/generated", Path(args.ttt))
+    enc_tabs, enc_macros = write_encoder_table(
+        Path(args.ttt),
+        REPO / "results/phase2_design.jsonl",
+        paper / "tables/generated",
+        args.curation,
+    )
+    tabs += enc_tabs
+    numbers.update(enc_macros)
     # Both files feed macros now, so both must feed the digest — otherwise a re-run of the joint
     # sweep would change the numbers without changing the provenance that is supposed to detect it.
     joint = REPO / "results/joint_baseline.jsonl"

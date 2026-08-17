@@ -40,6 +40,14 @@ auxiliary task is adapted on. On Caco-2 permeability, adapting on \selTaskCaco{}
 molecules, same step budget. Reporting \ttt{} results for a fixed auxiliary task therefore measures
 the task as much as the method.
 
+Results pool the fingerprint MLP and the D-MPNN throughout, and that pooling averages over a real
+disagreement rather than over noise. The two architectures rank the auxiliary ladder alike on
+\nEncAgree{} of \nEndpoints{} endpoints against the $0.5$ bar we set in advance, and on Caco-2 the
+D-MPNN gains \selPctCacoDmpnn{} of baseline where the MLP gains \selPctCacoMlp{}. The direction is
+not consistent either: on clearance the MLP is ahead. Appendix~\ref{app:encoders} gives the per
+architecture split for every endpoint; we pool in the body because no result below turns on which
+architecture is used, not because the two behave alike.
+
 That makes auxiliary-task \emph{selection} the operative question, and it has a label-free answer.
 Ranking candidate tasks by the cosine between their gradient and the main task's, measured on the
 \emph{validation} fold, reproduces the ranking the test fold would give at Spearman

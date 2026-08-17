@@ -1,0 +1,12 @@
+\begin{tabular}{llrrrr}
+\toprule
+Endpoint & Selected task & $\rho$(MLP, D-MPNN) & MLP $\Delta$MAE (\%) & D-MPNN $\Delta$MAE (\%) & D-MPNN wins \\
+\midrule
+AqSolDB & cLogP & +0.65 & +1.79 [+1.08, +2.50] & +3.15 [+1.65, +4.90] & 12/20, $p$=0.154 \\
+Lipophilicity & cLogP & +0.10 & +1.00 [+0.53, +1.52] & +0.75 [+0.51, +1.01] & 9/20, $p$=0.674 \\
+Caco-2 & TPSA & +0.74 & +1.14 [+0.16, +2.12] & +7.17 [+3.59, +11.15] & 17/20, $p$=0.003 \\
+LD50 & atom count & -0.14 & +0.29 [+0.19, +0.40] & +0.82 [+0.52, +1.10] & 17/20, $p$=0.004 \\
+Clearance & cLogP & +0.05 & +0.16 [+0.10, +0.24] & -0.06 [-0.16, +0.01] & 2/20, $p$=0.000 \\
+\bottomrule
+\multicolumn{6}{@{}p{0.98\linewidth}@{}}{\footnotesize Cross-encoder agreement on the auxiliary ladder (validation fold, $|\cos|$ over the eligible tasks) and realized TTT benefit per architecture on the selected task (instance, $K{=}10$, lr $10^{-3}$, shifted splits; positive is improvement, trunk-clustered intervals). The body of the paper pools the two encoders; this table is what that pooling averages over. H4 sets a $0.5$ bar on $\rho$. ``D-MPNN wins'' counts folds where the D-MPNN gained more than the MLP on the same molecules, with a Wilcoxon signed-rank $p$.} \\
+\end{tabular}

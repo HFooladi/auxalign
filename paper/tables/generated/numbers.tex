@@ -1,7 +1,7 @@
 %% GENERATED FILE -- do not edit by hand.
 %% Regenerate with: make -C paper artifacts
-%% Built 2026-08-17 from commit 204a558
-%% Input digest: 62cb52f9c619  (phase3_ttt.jsonl, joint_baseline.jsonl)
+%% Built 2026-08-17 from commit 4dc19dc
+%% Input digest: 1d36a49c44e5  (phase3_ttt.jsonl, joint_baseline.jsonl)
 %%
 %% results/ is NOT version controlled, so the digest above is the provenance: it changes
 %% whenever the underlying records change, which is what makes a stale numbers.tex
@@ -27,9 +27,9 @@
 \newcommand{\capSelClearance}{0.8\%}  % selected task / oracle
 \newcommand{\capSelLdfifty}{5.4\%}  % selected task / oracle
 \newcommand{\capSelLipo}{9.2\%}  % selected task / oracle
-\newcommand{\ciWidthMax}{3}  % CI width ratio, multi-task / TTT
-\newcommand{\ciWidthMed}{3}  % CI width ratio, multi-task / TTT
-\newcommand{\ciWidthMin}{3}  % CI width ratio, multi-task / TTT
+\newcommand{\ciWidthMax}{30}  % CI width ratio, multi-task / TTT
+\newcommand{\ciWidthMed}{7}  % CI width ratio, multi-task / TTT
+\newcommand{\ciWidthMin}{2}  % CI width ratio, multi-task / TTT
 \newcommand{\clogpPctAqsoldb}{2.42\%}  % instance K=10
 \newcommand{\clogpPctCaco}{-0.07\%}  % instance K=10
 \newcommand{\clogpPctClearance}{0.06\%}  % instance K=10
@@ -44,34 +44,52 @@
 \newcommand{\domRangeFold}{8}  % max/min |corr(clogp, y)|
 \newcommand{\gateAuc}{0.52}  % label-free gate, pooled over trunks
 \newcommand{\gateAucCI}{[0.50, 0.54]}  % trunk-clustered
-\newcommand{\jointAtom}{+0.11\%}  % joint - probe, pooled over endpoints
-\newcommand{\jointAtomCI}{[-1.25, +1.47]}  % trunk-clustered
-\newcommand{\jointClogp}{+2.43\%}  % joint - probe, pooled over endpoints
-\newcommand{\jointClogpCI}{[+0.15, +5.15]}  % trunk-clustered
+\newcommand{\jointAtom}{+0.18\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointAtomCI}{[-0.93, +1.33]}  % trunk-clustered
+\newcommand{\jointClogp}{+0.39\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointClogpCI}{[-0.63, +1.45]}  % trunk-clustered
 \newcommand{\nAuxCandidates}{21}  % candidate aux objectives in the ladder
 \newcommand{\nAuxControls}{3}  % bracket controls
 \newcommand{\nAuxNotDeployable}{6}  % tasks needing the label or the fitted model
 \newcommand{\nAuxProbes}{6}  % design-rule probes
 \newcommand{\nAuxRegistered}{30}  % everything in the registry
-\newcommand{\nCells}{33610}  % phase3_ttt.jsonl
+\newcommand{\nCells}{40138}  % phase3_ttt.jsonl
 \newcommand{\nDivergentDropped}{5}  % divergence rule
+\newcommand{\nEncAgree}{two}  % endpoints whose cross-encoder rank correlation clears the 0.5 bar H4 states
 \newcommand{\nEndpoints}{5}  % headline cells
 \newcommand{\nHelped}{three}  % endpoints with a selected task above their own null floor (docs/09 §2)
-\newcommand{\nRowsMulti}{1}  % endpoint x aux rows in Table 2
-\newcommand{\nStarMulti}{1}  % multi-task intervals excluding zero
-\newcommand{\nStarTTT}{1}  % TTT intervals excluding zero
+\newcommand{\nRowsMulti}{8}  % endpoint x aux rows in Table 2
+\newcommand{\nStarMulti}{0}  % multi-task intervals excluding zero
+\newcommand{\nStarTTT}{6}  % TTT intervals excluding zero
 \newcommand{\oraclePctAqsoldb}{11.84\%}  % instance K=10
 \newcommand{\oraclePctCaco}{19.26\%}  % instance K=10
 \newcommand{\oraclePctClearance}{7.12\%}  % instance K=10
+\newcommand{\oraclePctDmpnn}{7.7\%}  % oracle ceiling, dmpnn only, pooled over endpoints
 \newcommand{\oraclePctLdfifty}{10.28\%}  % instance K=10
 \newcommand{\oraclePctLipo}{9.77\%}  % instance K=10
+\newcommand{\oraclePctMlp}{14.9\%}  % oracle ceiling, mlp only, pooled over endpoints
 \newcommand{\rankAgreeHi}{0.93}  % max
 \newcommand{\rankAgreeLo}{0.70}  % min Spearman(val ranking, test ranking)
+\newcommand{\rhoEncAqsoldb}{+0.65}  % Spearman(MLP, D-MPNN) over the eligible ladder
+\newcommand{\rhoEncCaco}{+0.74}  % Spearman(MLP, D-MPNN) over the eligible ladder
+\newcommand{\rhoEncClearance}{+0.05}  % Spearman(MLP, D-MPNN) over the eligible ladder
+\newcommand{\rhoEncLdfifty}{-0.14}  % Spearman(MLP, D-MPNN) over the eligible ladder
+\newcommand{\rhoEncLipo}{+0.10}  % Spearman(MLP, D-MPNN) over the eligible ladder
 \newcommand{\selPctAqsoldb}{2.4\%}  % selected task, headline cell
+\newcommand{\selPctAqsoldbDmpnn}{3.2\%}  % selected task, D-MPNN only
+\newcommand{\selPctAqsoldbMlp}{1.8\%}  % selected task, MLP only
 \newcommand{\selPctCaco}{4.2\%}  % selected task, headline cell
+\newcommand{\selPctCacoDmpnn}{7.2\%}  % selected task, D-MPNN only
+\newcommand{\selPctCacoMlp}{1.1\%}  % selected task, MLP only
 \newcommand{\selPctClearance}{0.1\%}  % selected task, headline cell
+\newcommand{\selPctClearanceDmpnn}{-0.1\%}  % selected task, D-MPNN only
+\newcommand{\selPctClearanceMlp}{0.2\%}  % selected task, MLP only
 \newcommand{\selPctLdfifty}{0.6\%}  % selected task, headline cell
+\newcommand{\selPctLdfiftyDmpnn}{0.8\%}  % selected task, D-MPNN only
+\newcommand{\selPctLdfiftyMlp}{0.3\%}  % selected task, MLP only
 \newcommand{\selPctLipo}{0.9\%}  % selected task, headline cell
+\newcommand{\selPctLipoDmpnn}{0.7\%}  % selected task, D-MPNN only
+\newcommand{\selPctLipoMlp}{1.0\%}  % selected task, MLP only
 \newcommand{\selTaskAqsoldb}{cLogP}  % docs/09
 \newcommand{\selTaskCaco}{TPSA}  % docs/09
 \newcommand{\selTaskClearance}{cLogP}  % docs/09

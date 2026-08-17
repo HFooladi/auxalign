@@ -17,7 +17,7 @@ B --- structure reconstruction & \texttt{atom\_count} & per-element heavy-atom c
  & \texttt{ecfp1024} & own 1024-bit Morgan fingerprint & either & --- &  \\
  & \texttt{ecfp2048} & own 2048-bit Morgan fingerprint & either & --- & \textbf{yes} \\
 C --- self-supervised & \texttt{bit\_mlm} & masked-bit modelling on the fingerprint & FP only & --- &  \\
- & \texttt{contrastive} & NT-Xent invariance between two stochastic views & either & --- &  \\
+ & \texttt{contrastive} & NT-Xent invariance between two stochastic views & either & --- & \textbf{yes} \\
  & \texttt{denoise\_feat} & predict injected Gaussian noise from a corrupted input & either & --- & \textbf{yes} \\
  & \texttt{mask\_atom} & predict the element of masked-out atoms & graph only & --- &  \\
 D --- output-space & \texttt{aug\_consistency} & agree between main predictions on two views & either & --- &  \\
