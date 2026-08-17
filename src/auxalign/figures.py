@@ -150,6 +150,16 @@ TIER_LABEL = {
     "D_output": "output-space",
 }
 
+# Single-line endpoint names for tight axes. Deriving these by splitting PRETTY on its newline
+# works for four of the five and silently truncates "Microsomal clearance" to "Microsomal".
+PRETTY_SHORT = {
+    "aqsoldb": "AqSolDB",
+    "lipophilicity": "Lipophilicity",
+    "caco2_wang": "Caco-2",
+    "ld50_zhu": "LD50",
+    "clearance_microsome": "Clearance",
+}
+
 PRETTY = {
     "aqsoldb": "AqSolDB\n(logS)",
     "lipophilicity": "Lipophilicity\n(logD)",
@@ -854,6 +864,236 @@ def fig_selection(
     }
 
 
+def fig_encoders(
+    phase2_path, ttt_records, outdir: Path, *, context: str = "workshop", curation: str = "v1"
+):
+    """Do the two architectures behave alike? — H4, and the answer is only partly.
+
+    Every other figure in the paper pools the fingerprint MLP and the D-MPNN. That is defensible
+    only if they agree, and Phase 1 reported Spearman +0.89 across encoders on AqSolDB, which was
+    read as settling it. On five endpoints it does not settle:
+
+    **Top row — the alignment ranking.** One panel per endpoint, each task plotted at (MLP, D-MPNN)
+    alignment in units of that endpoint's floor. Agreement would put the points on the diagonal.
+    Spearman clears the 0.5 bar H4 states on **two of five** endpoints (AqSolDB +0.65, Caco-2 +0.74)
+    and fails on the other three, reaching -0.14 on LD50. The top-ranked task differs between
+    encoders on four of five.
+
+    **Bottom — the realized outcome.** The selected task's TTT benefit on each encoder. The gap is
+    not cosmetic: on Caco-2, the paper's headline endpoint, the D-MPNN gains +7.2% of baseline
+    against the MLP's +1.1%, and paired on the same 20 folds the D-MPNN wins 17 of them
+    (Wilcoxon p = 0.003). The pooled +4.2% the abstract quotes is an average over two architectures
+    that do not agree, and the figure exists so that is visible rather than buried.
+
+    The ceiling differs too, in the other direction: pooled over endpoints `oracle_residual` recovers
+    +14.9% on the MLP against +7.7% on the D-MPNN. The MLP has roughly twice the headroom and
+    captures much less of it.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from scipy import stats as _st
+
+    from .stats.pooled import pool
+
+    recs = select_arm(load(phase2_path), curation)
+    v = [
+        r
+        for r in recs
+        if r.get("probe_which") == "val"
+        and r.get("head_alpha_mode") == "val"
+        and not r.get("skip_reason")
+        and r.get("split") in SHIFTED
+        and r.get("mean_cosine") is not None
+    ]
+    sel_path = Path(phase2_path).parent / "aux_selection_v1.json"
+    if not v or not sel_path.exists():
+        return {"rows": [], "paths": []}
+    sel = json.loads(sel_path.read_text())["endpoints"]
+    eps = [e for e in CLOGP_DOMINANCE if e in sel]
+    top = {e: sel[e]["selected"][0] for e in eps if sel[e].get("selected")}
+
+    ENC = (("mlp", "fingerprint MLP"), ("dmpnn", "D-MPNN"))
+    enc_color = {"mlp": CATEGORICAL_COLORS[0], "dmpnn": CATEGORICAL_COLORS[1]}
+
+    align, rho = {}, {}
+    for e in eps:
+        g0 = [r for r in v if r["endpoint"] == e and r["aux"] == "null_random"]
+        fl = pool(g0, value_key="mean_cosine") if g0 else None
+        bound = (
+            max(abs(fl["ci_lo"]), abs(fl["ci_hi"]))
+            if fl and np.isfinite(fl["ci_lo"]) and np.isfinite(fl["ci_hi"])
+            else np.nan
+        )
+        pts = []
+        for d in sel[e]["ranking"]:
+            a = d["aux"]
+            gm = [r for r in v if r["endpoint"] == e and r["aux"] == a and r["encoder"] == "mlp"]
+            gd = [r for r in v if r["endpoint"] == e and r["aux"] == a and r["encoder"] == "dmpnn"]
+            if gm and gd and np.isfinite(bound) and bound > 0:
+                pts.append(
+                    (
+                        a,
+                        abs(pool(gm, value_key="mean_cosine")["mean"]) / bound,
+                        abs(pool(gd, value_key="mean_cosine")["mean"]) / bound,
+                    )
+                )
+        align[e] = pts
+        if len(pts) >= 4:
+            rho[e] = float(_st.spearmanr([q[1] for q in pts], [q[2] for q in pts]).statistic)
+
+    D = [
+        r
+        for r in ttt_records
+        if not r.get("skip_reason")
+        and r.get("delta_mae") is not None
+        and r.get("split") in SHIFTED
+        and r.get("arm") == "instance"
+        and r.get("steps") == 10
+        and r.get("lr") == 1e-3
+        and not divergent(r)
+    ]
+    outcome = {}
+    for e in eps:
+        a = top.get(e)
+        row = {}
+        for enc, _ in ENC:
+            g = [r for r in D if r["endpoint"] == e and r["aux"] == a and r["encoder"] == enc]
+            if g:
+                base = float(np.mean([r["base_mae"] for r in g]))
+                p_ = pool(g, value_key="delta_mae")
+                row[enc] = (
+                    -100 * p_["mean"] / base,
+                    -100 * p_["ci_hi"] / base,
+                    -100 * p_["ci_lo"] / base,
+                )
+        if len(row) == 2:
+            outcome[e] = row
+
+    with style_context(context):
+        fig = plt.figure(figsize=figure_size(context, width="text", aspect=0.66))
+        # Two gridspecs, not one: the bottom panel needs a wide left margin for its endpoint labels
+        # and the square top panels need the full width. One gridspec forces the same margin on
+        # both, which either clips the labels or wastes a third of the scatter row.
+        gs = fig.add_gridspec(
+            1, len(eps), wspace=0.30, left=0.075, right=0.985, top=0.93, bottom=0.545
+        )
+        gsb = fig.add_gridspec(1, 1, left=0.235, right=0.985, top=0.40, bottom=0.135)
+
+        lim = 3.9
+        for i, e in enumerate(eps):
+            ax = fig.add_subplot(gs[0, i])
+            ax.axhspan(-1, 1, color=NEUTRAL, alpha=0.10, linewidth=0, zorder=1)
+            ax.axvspan(-1, 1, color=NEUTRAL, alpha=0.10, linewidth=0, zorder=1)
+            ax.plot(
+                [-0.2, lim], [-0.2, lim], color=NEUTRAL, linewidth=0.7, linestyle="--", zorder=2
+            )
+            for a, xm, yd in align[e]:
+                is_sel = a in sel[e]["selected"][:3]
+                ax.plot(
+                    xm,
+                    yd,
+                    marker="o",
+                    markersize=3.6 if is_sel else 2.8,
+                    color=CATEGORICAL_COLORS[0],
+                    markerfacecolor=CATEGORICAL_COLORS[0] if is_sel else "white",
+                    markeredgewidth=0.9,
+                    linewidth=0,
+                    zorder=4,
+                )
+            ax.set_title(PRETTY[e].replace("\n", " "), fontsize=6.2, pad=3)
+            r_ = rho.get(e, float("nan"))
+            ax.text(
+                0.05,
+                0.95,
+                f"$\\rho$ = {r_:+.2f}",
+                transform=ax.transAxes,
+                fontsize=6.0,
+                va="top",
+                color=NEUTRAL if abs(r_) < 0.5 else "black",
+                fontweight="normal" if abs(r_) < 0.5 else "bold",
+            )
+            ax.set_xlim(-0.25, lim)
+            ax.set_ylim(-0.25, lim)
+            ax.tick_params(labelsize=5.2)
+            ax.set_aspect("equal", adjustable="box")
+            if i == 0:
+                ax.set_ylabel("D-MPNN", fontsize=6.2)
+
+        axb = fig.add_subplot(gsb[0, 0])
+        ys = np.arange(len(eps))[::-1]
+        for y, e in zip(ys, eps, strict=True):
+            if e not in outcome:
+                continue
+            m, d = outcome[e]["mlp"], outcome[e]["dmpnn"]
+            axb.plot([m[0], d[0]], [y, y], color=NEUTRAL, linewidth=1.0, alpha=0.6, zorder=2)
+            for enc, val in (("mlp", m), ("dmpnn", d)):
+                axb.plot(
+                    [val[1], val[2]],
+                    [y, y],
+                    color=enc_color[enc],
+                    linewidth=0.9,
+                    alpha=0.55,
+                    zorder=3,
+                    solid_capstyle="butt",
+                )
+                axb.plot(
+                    val[0],
+                    y,
+                    marker="o" if enc == "mlp" else "s",
+                    markersize=4.2,
+                    color=enc_color[enc],
+                    linewidth=0,
+                    zorder=4,
+                )
+        axb.axvline(0.0, color=NEUTRAL, linewidth=0.7, linestyle=":", zorder=1)
+        axb.set_yticks(ys)
+        axb.set_yticklabels(
+            [
+                f"{PRETTY_SHORT.get(e, e)}  ({PRETTY_AUX.get(top.get(e), top.get(e, ''))})"
+                for e in eps
+            ],
+            fontsize=6.0,
+        )
+        axb.set_xlabel("MAE reduction from TTT on the selected task (% of baseline)", fontsize=6.4)
+        axb.tick_params(axis="x", labelsize=5.6)
+        axb.grid(axis="x", linewidth=0.4, alpha=0.45)
+        axb.grid(axis="y", visible=False)
+        axb.margins(y=0.18)
+        axb.legend(
+            handles=[
+                Line2D(
+                    [],
+                    [],
+                    color=enc_color[k],
+                    marker="o" if k == "mlp" else "s",
+                    linewidth=0,
+                    markersize=4.2,
+                    label=lab,
+                )
+                for k, lab in ENC
+            ],
+            loc="lower right",
+            frameon=True,
+            fontsize=6.0,
+        )
+        fig.text(
+            0.53,
+            0.472,
+            "Validation-fold alignment (MLP horizontal, D-MPNN vertical), in units of the "
+            "endpoint's floor",
+            ha="center",
+            fontsize=6.3,
+        )
+        paths = save_publication_figure(fig, outdir / "fig_encoders")
+        plt.close(fig)
+
+    return {
+        "rho": rho,
+        "outcome": {e: {k: v_[0] for k, v_ in r.items()} for e, r in outcome.items()},
+        "paths": [str(p) for p in paths],
+    }
+
+
 def fig_overadapt(records, outdir: Path, *, context: str = "workshop", tasks=None):
     """The safety result: a real task has a helpful regime; the floor has none and eventually destroys.
 
@@ -960,6 +1200,11 @@ def build_all(
         "overadapt": fig_overadapt(records, out),
         "shift": fig_shift(records, out, selection=selection),
         "selection": fig_selection(REPO_RESULTS / "phase2_design.jsonl", out, curation=curation)
+        if (REPO_RESULTS / "phase2_design.jsonl").exists()
+        else {"rows": [], "paths": []},
+        "encoders": fig_encoders(
+            REPO_RESULTS / "phase2_design.jsonl", records, out, curation=curation
+        )
         if (REPO_RESULTS / "phase2_design.jsonl").exists()
         else {"rows": [], "paths": []},
     }
