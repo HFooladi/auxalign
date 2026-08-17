@@ -1,7 +1,7 @@
 %% GENERATED FILE -- do not edit by hand.
 %% Regenerate with: make -C paper artifacts
-%% Built 2026-08-17 from commit 4dc19dc
-%% Input digest: 1d36a49c44e5  (phase3_ttt.jsonl, joint_baseline.jsonl)
+%% Built 2026-08-17 from commit 402394f
+%% Input digest: 21474d398899  (phase3_ttt.jsonl, joint_baseline.jsonl)
 %%
 %% results/ is NOT version controlled, so the digest above is the provenance: it changes
 %% whenever the underlying records change, which is what makes a stale numbers.tex
@@ -28,7 +28,7 @@
 \newcommand{\capSelLdfifty}{5.4\%}  % selected task / oracle
 \newcommand{\capSelLipo}{9.2\%}  % selected task / oracle
 \newcommand{\ciWidthMax}{30}  % CI width ratio, multi-task / TTT
-\newcommand{\ciWidthMed}{7}  % CI width ratio, multi-task / TTT
+\newcommand{\ciWidthMed}{6}  % CI width ratio, multi-task / TTT
 \newcommand{\ciWidthMin}{2}  % CI width ratio, multi-task / TTT
 \newcommand{\clogpPctAqsoldb}{2.42\%}  % instance K=10
 \newcommand{\clogpPctCaco}{-0.07\%}  % instance K=10
@@ -48,12 +48,18 @@
 \newcommand{\jointAtomCI}{[-0.93, +1.33]}  % trunk-clustered
 \newcommand{\jointClogp}{+0.39\%}  % joint - probe, pooled over endpoints
 \newcommand{\jointClogpCI}{[-0.63, +1.45]}  % trunk-clustered
+\newcommand{\jointNull}{-0.14\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointNullCI}{[-1.13, +0.82]}  % trunk-clustered
+\newcommand{\jointNullLipo}{+0.77\%}  % lipophilicity only
+\newcommand{\jointNullLipoCI}{[-0.67, +2.25]}  % trunk-clustered
+\newcommand{\jointTpsa}{+0.36\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointTpsaCI}{[-0.27, +1.11]}  % trunk-clustered
 \newcommand{\nAuxCandidates}{21}  % candidate aux objectives in the ladder
 \newcommand{\nAuxControls}{3}  % bracket controls
 \newcommand{\nAuxNotDeployable}{6}  % tasks needing the label or the fitted model
 \newcommand{\nAuxProbes}{6}  % design-rule probes
 \newcommand{\nAuxRegistered}{30}  % everything in the registry
-\newcommand{\nCells}{40138}  % phase3_ttt.jsonl
+\newcommand{\nCells}{42875}  % phase3_ttt.jsonl
 \newcommand{\nDivergentDropped}{5}  % divergence rule
 \newcommand{\nEncAgree}{two}  % endpoints whose cross-encoder rank correlation clears the 0.5 bar H4 states
 \newcommand{\nEndpoints}{5}  % headline cells
@@ -99,6 +105,10 @@
 \newcommand{\shiftPctMw}{3.1\%}  % selected task on the mw split
 \newcommand{\spreadAcross}{4.2}  % max-min of the selected task across endpoints
 \newcommand{\spreadCaco}{4.3}  % max-min across aux tasks, Caco-2
+\newcommand{\vsNullAtom}{+0.14\%}  % joint aux - joint null, same cell
+\newcommand{\vsNullAtomCI}{[-1.02, +1.40]}  % trunk-clustered
+\newcommand{\vsNullClogp}{+0.33\%}  % joint aux - joint null, same cell
+\newcommand{\vsNullClogpCI}{[-0.61, +1.29]}  % trunk-clustered
 \newcommand{\worstCaseClogp}{-0.4\%}  % lr 1e-2, K=30, all endpoints
 \newcommand{\worstCaseClogpPhys}{-1.9\%}  % lr 1e-2, K=30, fig scope
 \newcommand{\worstCaseNull}{118.3\%}  % lr 1e-2, K=30, all endpoints

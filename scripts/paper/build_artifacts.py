@@ -126,7 +126,12 @@ def _joint_numbers(
         e = exclusion_bound(v, value_key=key, n_boot=4000)
         return f"{e['mean']:+.2f}\\%", f"[{e['ci_lo']:+.2f}, {e['ci_hi']:+.2f}]"
 
-    for aux, name in (("clogp", "Clogp"), ("atom_count", "Atom"), ("null_random", "Null")):
+    for aux, name in (
+        ("clogp", "Clogp"),
+        ("atom_count", "Atom"),
+        ("tpsa", "Tpsa"),
+        ("null_random", "Null"),
+    ):
         v = [x for x in J if x["aux"] == aux]
         if not v:
             continue
@@ -499,10 +504,31 @@ def write_tables(
 
     # --- Table 2: the multi-task control. Wide intervals are the point, so they are shown. ---
     if joint_path.exists():
-        J = [json.loads(x) for x in open(joint_path) if x.strip()]
+        # select_arm, not a bare read: this file holds 360 raw rows and 480 v1 ones, and pooling
+        # them puts two molecule sets in one table. `_joint_numbers` was fixed for this; the table
+        # kept its own unfiltered read and had to be fixed separately.
+        J = select_arm([json.loads(x) for x in open(joint_path) if x.strip()], curation)
+        # Rows are whichever tasks BOTH arms measured, with each endpoint's val-selected task first
+        # and marked. Hardcoding ("clogp", "atom_count") predated per-endpoint selection and left
+        # Caco-2 compared on `clogp` -- the task that does nothing there -- while the TTT column it
+        # is being compared against used `tpsa`.
+        sel_path = REPO / "results/aux_selection_v1.json"
+        chosen = {}
+        if sel_path.exists():
+            chosen = {
+                e: r["selected"][0]
+                for e, r in json.loads(sel_path.read_text())["endpoints"].items()
+                if r.get("selected")
+            }
         rows2 = []
         for ep, _ in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
-            for aux in ("clogp", "atom_count"):
+            in_joint = {x["aux"] for x in J if x["endpoint"] == ep and not x.get("skip_reason")}
+            in_ttt = {x["aux"] for x in cells if x["endpoint"] == ep}
+            both = in_joint & in_ttt - {"null_random"}
+            pick = chosen.get(ep)
+            aux_order = ([pick] if pick in both else []) + sorted(both - {pick})
+            first = True
+            for aux in aux_order:
                 j = [
                     x
                     for x in J
@@ -524,16 +550,26 @@ def write_tables(
 
                 rows2.append(
                     [
-                        _TEX_NAME[ep] if aux == "clogp" else "",
-                        aux.replace("_", "\\_"),
+                        _TEX_NAME[ep] if first else "",
+                        _PRETTY_AUX.get(aux, aux.replace("_", " "))
+                        + ("$^{\\dagger}$" if aux == pick else ""),
                         f"{100 * ej['mean'] / jb:+.2f} [{100 * ej['ci_lo'] / jb:+.2f}, {100 * ej['ci_hi'] / jb:+.2f}]{star(ej)}",
                         f"{100 * et['mean'] / tb:+.2f} [{100 * et['ci_lo'] / tb:+.2f}, {100 * et['ci_hi'] / tb:+.2f}]{star(et)}",
                     ]
                 )
+                first = False
         t2 = _tabular(
             rows2,
             ["Endpoint", "Aux.", "Multi-task $\\Delta$ (\\%)", "TTT $\\Delta$ (\\%)"],
             "llrr",
+            note=(
+                r"Adding the auxiliary loss to the \emph{training} objective (multi-task) against "
+                r"descending it at test time (TTT), on the same endpoints, splits and seeds; "
+                r"negative is improvement and $^{*}$ marks a trunk-clustered interval excluding "
+                r"zero. $^{\dagger}$ is the task the validation-fold selection chose for that "
+                r"endpoint --- the one the TTT results in the body use. Rows are the tasks measured "
+                r"in both arms."
+            ),
         )
         (outdir / "tab_multitask.tex").write_text(t2 + "\n")
         written.append("tab_multitask")
