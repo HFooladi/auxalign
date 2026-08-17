@@ -62,17 +62,14 @@
 %%   \nHelped          three           % endpoints with a practically usable effect (>= ~1\%)
 %%   \spreadCaco       4.3 points      % max-min across aux tasks on caco2 (-4.21 .. +0.07)
 %%   \spreadAcross     4.1 points      % max-min of the BEST task across the five endpoints
-%%   \sslWorst         0.2\%           % largest |dMAE| of denoise_feat on any endpoint
 %%
-%% \sslWorst{} comes from the curation=raw arm, which is the only one carrying the SSL tasks: the v1
-%% run measures the tasks the validation fold SELECTED, and no self-supervised task was selected on
-%% any endpoint. denoise_feat reads +0.04, +0.06, +0.16, -0.05, -0.05 % of baseline across the five.
-%% If the intro keeps this sentence, §\ref{sec:overadapt} or the appendix must say the number is
-%% measured on the raw arm, or it will not reconcile with the v1 tables beside it.
-%%
-%% AND DO NOT STRENGTHEN IT to "self-supervision fails, computable supervision works". On the same
-%% raw arm `feat_stat_match` -- an output-space objective with NO target -- reads -1.33% on Caco-2
-%% and -0.79% on AqSolDB. Whatever separates the winners from the losers, it is not supervision.
+%% NOT a macro, but recorded so it is not re-derived: do NOT write "self-supervision fails,
+%% computable supervision works". It is the sentence this data invites and it is wrong. On the raw
+%% arm (the only one carrying SSL tasks) `denoise_feat` reads +0.04/+0.06/+0.16/-0.05/-0.05% of
+%% baseline -- a clean null -- but `feat_stat_match`, an output-space objective with NO target,
+%% reads -1.33% on Caco-2 and -0.79% on AqSolDB. Whatever separates winners from losers, it is not
+%% supervision. The intro cites ProteinTTT as prior work and stops there; proteins are a different
+%% modality and the paper does not compare against them.
 %%
 %% CAUTION on \spreadCaco{} vs \spreadAcross{}: the intro claims the first exceeds the second, and it
 %% does --- but only on Caco-2. The other four endpoints span 0.31, 0.40, 0.72 and 1.45 points, all

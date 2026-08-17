@@ -13,23 +13,15 @@
 
 Test-time training adapts a model to each unlabeled test input during inference by descending an
 auxiliary loss before predicting. It has been validated against distribution shift in vision
-\citep{sun2020ttt, gandelsman2022ttt}, video \citep{wang2025ttt}, and language and few-shot reasoning
-\citep{sun2024ttt, akyurek2024ttt}, and has recently reached structural biology: ProteinTTT adapts a
-protein language model to one target protein at a time and improves structure, fitness and function
-prediction \citep{bushuiev2024proteinttt}.
+\citep{sun2020ttt, gandelsman2022ttt}, video \citep{wang2025ttt}, language and few-shot reasoning
+\citep{sun2024ttt, akyurek2024ttt}, and in structural biology on proteins
+\citep{bushuiev2024proteinttt}.
 
 Small-molecule property prediction under chemical-space shift looks like the natural next
 application: a held-out scaffold series or a new chemical cluster is exactly the regime the method
 was designed for, and useful auxiliary targets --- physicochemical descriptors --- are computable for
 any molecule without a label. Whether it actually helps there, and under what conditions, has not
-been established. The nearest precedent differs in a way this setting makes salient. ProteinTTT
-adapts on a language model's own self-supervised objective, whereas a small molecule offers
-\emph{computable supervision} --- a descriptor whose value is known exactly for any input --- and the
-two need not behave alike. In our measurements a reconstruction-style self-supervised objective moves
-error by at most \sslWorst{} of baseline on any endpoint, while the best computable descriptor
-reaches \selPctCaco{}. We do not claim this settles the comparison: an output-space objective with no
-target at all also helps on some endpoints (\S\ref{sec:overadapt}), so the operative distinction is
-not simply supervision versus self-supervision.
+been established.
 
 The standard experimental design cannot answer it. A typical experiment fixes one endpoint, one
 auxiliary task and one step size, and reports a mean improvement. That number does not tell a reader
