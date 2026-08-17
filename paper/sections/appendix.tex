@@ -393,6 +393,70 @@ unadapted baseline, so the two columns describe the same molecules.
   \label{fig:threeway}
 \end{figure}
 
+\section{The procedure, in full}
+\label{app:algorithm}
+
+Algorithms~\ref{alg:select} and~\ref{alg:ttt} are the two halves of what the body describes:
+choosing the auxiliary task without test labels, and adapting on it at inference. They are written
+against the implementation rather than the idea of it, so the details that decide whether a
+reproduction behaves the same way --- which parameters move, what is frozen, when state is restored
+--- are on the page.
+
+Three of those details are load-bearing and easy to omit. The \textbf{main head never adapts}:
+letting it move would fit the auxiliary objective by shifting the output directly, which is not
+test-time training. The \textbf{auxiliary head does not adapt either} --- only the trunk does, so
+the auxiliary loss can only be reduced by changing the representation. And the model is
+\textbf{restored after every molecule}, in a \texttt{finally}, so a crashed adaptation cannot leak
+into the next prediction; with $K = 0$ the procedure is bitwise a no-op, which is the invariant we
+test rather than assert.
+
+\begin{algorithm}[!ht]
+\caption{Auxiliary-task selection. Reads the training and validation folds only.}
+\label{alg:select}
+\begin{algorithmic}[1]
+  \Require trunk $f_\theta$ and main head $\wmain$ trained on the main loss alone; candidate tasks
+  $\mathcal{A}$; folds $\mathcal{D}_{\mathrm{tr}}, \mathcal{D}_{\mathrm{va}}$
+  \For{each $a \in \mathcal{A}$}
+    \State fit head $\waux^{a}$ by ridge on $f_\theta(\mathcal{D}_{\mathrm{tr}})$, penalty chosen on
+    $\mathcal{D}_{\mathrm{va}}$ \Comment{trunk frozen}
+    \If{$\mathcal{L}_a$ on $\mathcal{D}_{\mathrm{va}} \geq 0.9 \times$ its trivial-predictor floor}
+      \State \textbf{discard} $a$ \Comment{uninformative: nothing was learned}
+    \EndIf
+    \State $c_a \gets \operatorname{mean}_{x \in \mathcal{D}_{\mathrm{va}}}
+      \cos\!\big(\gradmain(x),\, \gradaux[a](x)\big)$ \Comment{trunk gradients, read not applied}
+  \EndFor
+  \State $b \gets \max_{a} |c_a|$ over the information-free control \Comment{the endpoint's own floor}
+  \State \Return the $k$ tasks with largest $|c_a|$, each flagged with whether $|c_a| > b$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[!ht]
+\caption{Test-time training on one molecule. Reads no label.}
+\label{alg:ttt}
+\begin{algorithmic}[1]
+  \Require molecule $x$; selected task $a$; steps $K$; learning rate $\eta$
+  \State $\sigma \gets$ \textsc{Snapshot}$(f_\theta, \wmain, \waux^{a})$
+  \State $\hat y_{\mathrm{before}} \gets \wmain^{\top} f_\theta(x)$ \Comment{eval mode}
+  \State freeze all parameters; unfreeze $\theta$ only
+  \Statex \hspace{\algorithmicindent}\emph{$\wmain$ and $\waux^{a}$ stay frozen throughout}
+  \State disable dropout; build a fresh optimiser over $\theta$
+  \Statex \hspace{\algorithmicindent}\emph{fresh per molecule, so no momentum carries over}
+  \For{$k = 1 \ldots K$}
+    \State $g \gets \nabla_\theta \mathcal{L}_a\big(\waux^{a\top} f_\theta(x)\big)$
+    \Comment{auxiliary target is computable from $x$}
+    \State clip $\lVert g \rVert$ to $1$; $\theta \gets \theta - \eta \, g$ (SGD, momentum $0.9$)
+  \EndFor
+  \State $\hat y_{\mathrm{after}} \gets \wmain^{\top} f_\theta(x)$ \Comment{eval mode}
+  \State \textsc{Restore}$(\sigma)$ \Comment{in a \texttt{finally}: always, even on failure}
+  \State \Return $\hat y_{\mathrm{after}}$
+\end{algorithmic}
+\end{algorithm}
+
+The batch arm differs in one line: the loop of Algorithm~\ref{alg:ttt} runs once over the whole
+shifted test set rather than per molecule, and all predictions are read from the single adapted
+state before restoring. Both arms are reported throughout; the per-molecule arm is stronger on every
+endpoint we measured.
+
 \section{How the auxiliary task was selected}
 \label{app:selection}
 

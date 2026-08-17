@@ -9,6 +9,13 @@
 \usetikzlibrary{positioning, arrows.meta, calc, decorations.pathreplacing}
 \usepackage{xcolor}
 
+%% algorithm + algpseudocode carry Appendix~\ref{app:algorithm}. Added against the rule below and
+%% worth naming why: the alternative is hand-rolling pseudocode in tabular, which reads worse and
+%% drifts from the code it describes. Both ship in texlive-latex-extra and in every full MacTeX /
+%% TeXLive scheme; if a co-author's install lacks them the fix is that package, not a rewrite.
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
 %% Kept deliberately small and close to paper/preamble/packages.tex. Every
 %% extra package is a way for a co-author's TeX install to fail to build this
 %% three days before the deadline -- neurips_2026.sty already needs environ +

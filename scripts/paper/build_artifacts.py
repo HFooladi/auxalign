@@ -260,8 +260,10 @@ def _selection_numbers(cells, sel_path: Path) -> dict[str, tuple[str, str]]:
     # baseline" put lipophilicity (0.9%) on the wrong side of a line drawn after seeing the data,
     # which is exactly the move the floor control exists to make unnecessary.
     helped = sum(1 for r in sel.values() if r.get("n_clearing_floor", 0) > 0)
+    # A numeral, not a word: \nEndpoints is `str(len(...))`, so a spelled-out companion renders
+    # "three of 5" in the prose that pairs them. Both reached the PDF before this was caught.
     out["nHelped"] = (
-        {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}.get(helped, str(helped)),
+        str(helped),
         "endpoints with a selected task above their own null floor (docs/09 §2)",
     )
 
@@ -768,7 +770,7 @@ def write_encoder_table(
                 f"oracle ceiling, {enc} only, pooled over endpoints",
             )
     out["nEncAgree"] = (
-        {0: "none", 1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}.get(agree, str(agree)),
+        str(agree),
         "endpoints whose cross-encoder rank correlation clears the 0.5 bar H4 states",
     )
 
