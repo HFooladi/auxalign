@@ -1,7 +1,7 @@
 %% GENERATED FILE -- do not edit by hand.
 %% Regenerate with: make -C paper artifacts
-%% Built 2026-08-17 from commit c10c8cc
-%% Input digest: d45cc7984f86  (phase3_ttt.jsonl, joint_baseline.jsonl)
+%% Built 2026-08-17 from commit 12681ce
+%% Input digest: f1e4ab3daf2d  (phase3_ttt.jsonl, joint_baseline.jsonl)
 %%
 %% results/ is NOT version controlled, so the digest above is the provenance: it changes
 %% whenever the underlying records change, which is what makes a stale numbers.tex
@@ -59,14 +59,15 @@
 \newcommand{\nAuxNotDeployable}{6}  % tasks needing the label or the fitted model
 \newcommand{\nAuxProbes}{6}  % design-rule probes
 \newcommand{\nAuxRegistered}{30}  % everything in the registry
-\newcommand{\nCells}{44832}  % phase3_ttt.jsonl
+\newcommand{\nCells}{47410}  % phase3_ttt.jsonl
 \newcommand{\nDivergentDropped}{5}  % divergence rule
 \newcommand{\nEncAgree}{2}  % endpoints whose cross-encoder rank correlation clears the 0.5 bar H4 states
 \newcommand{\nEndpoints}{5}  % headline cells
 \newcommand{\nHelped}{3}  % endpoints with a selected task above their own null floor (docs/09 §2)
-\newcommand{\nRowsMulti}{8}  % endpoint x aux rows in Table 2
+\newcommand{\nRowsMulti}{9}  % endpoint x aux rows in Table 2
 \newcommand{\nStarMulti}{0}  % multi-task intervals excluding zero
 \newcommand{\nStarTTT}{6}  % TTT intervals excluding zero
+\newcommand{\nTwSig}{2}  % endpoints where TTT significantly beats multi-task
 \newcommand{\oraclePctAqsoldb}{11.84\%}  % instance K=10
 \newcommand{\oraclePctCaco}{19.26\%}  % instance K=10
 \newcommand{\oraclePctClearance}{7.12\%}  % instance K=10
@@ -105,6 +106,16 @@
 \newcommand{\shiftPctMw}{3.1\%}  % selected task on the mw split
 \newcommand{\spreadAcross}{4.2}  % max-min of the selected task across endpoints
 \newcommand{\spreadCaco}{4.3}  % max-min across aux tasks, Caco-2
+\newcommand{\twPAqsoldb}{0.011}  % Wilcoxon signed-rank, TTT vs multi-task
+\newcommand{\twPCaco}{0.016}  % Wilcoxon signed-rank, TTT vs multi-task
+\newcommand{\twPClearance}{0.152}  % Wilcoxon signed-rank, TTT vs multi-task
+\newcommand{\twPLdfifty}{0.360}  % Wilcoxon signed-rank, TTT vs multi-task
+\newcommand{\twPLipo}{0.074}  % Wilcoxon signed-rank, TTT vs multi-task
+\newcommand{\twWinsAqsoldb}{18/24}  % cells where TTT beat multi-task, paired
+\newcommand{\twWinsCaco}{17/24}  % cells where TTT beat multi-task, paired
+\newcommand{\twWinsClearance}{8/24}  % cells where TTT beat multi-task, paired
+\newcommand{\twWinsLdfifty}{13/24}  % cells where TTT beat multi-task, paired
+\newcommand{\twWinsLipo}{18/24}  % cells where TTT beat multi-task, paired
 \newcommand{\vsNullAtom}{+0.14\%}  % joint aux - joint null, same cell
 \newcommand{\vsNullAtomCI}{[-1.02, +1.40]}  % trunk-clustered
 \newcommand{\vsNullClogp}{+0.33\%}  % joint aux - joint null, same cell

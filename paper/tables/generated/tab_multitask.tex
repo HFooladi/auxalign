@@ -11,6 +11,7 @@ Caco-2 (log $P_{app}$) & TPSA$^{\dagger}$ & +0.18 [-1.94, +2.72] & -4.21 [-6.61,
 LD50 (acute tox.) & atom count$^{\dagger}$ & +1.49 [-1.21, +4.32] & -0.56 [-0.74, -0.38]$^{*}$ \\
  & cLogP & +0.90 [-0.58, +2.56] & -0.19 [-0.27, -0.11]$^{*}$ \\
 Microsomal clearance & cLogP$^{\dagger}$ & -0.91 [-2.81, +1.18] & -0.06 [-0.12, +0.01] \\
+ & atom count & -1.09 [-3.24, +0.81] & -0.21 [-0.57, +0.08] \\
 \bottomrule
 \multicolumn{4}{@{}p{0.98\linewidth}@{}}{\footnotesize Adding the auxiliary loss to the \emph{training} objective (multi-task) against descending it at test time (TTT), on the same endpoints, splits and seeds; negative is improvement and $^{*}$ marks a trunk-clustered interval excluding zero. $^{\dagger}$ is the task the validation-fold selection chose for that endpoint --- the one the TTT results in the body use. Rows are the tasks measured in both arms.} \\
 \end{tabular}

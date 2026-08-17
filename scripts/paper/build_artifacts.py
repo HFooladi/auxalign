@@ -636,6 +636,61 @@ _AUX_TEX = {
 }
 
 
+def _threeway_numbers(
+    ttt_path: Path, joint_path: Path, curation: str
+) -> dict[str, tuple[str, str]]:
+    """Paired multi-task-vs-TTT tests, as macros.
+
+    These were typed into two figure captions before this existed, which is the one rule the rest of
+    the paper does not break: a hand-typed statistic can silently disagree with the figure beside it.
+    """
+    from scipy import stats as _st
+
+    out: dict[str, tuple[str, str]] = {}
+    sel_path = REPO / "results/aux_selection_v1.json"
+    if not joint_path.exists() or not sel_path.exists():
+        return out
+    sel = json.loads(sel_path.read_text())["endpoints"]
+    top = {e: r["selected"][0] for e, r in sel.items() if r.get("selected")}
+    J = [
+        x
+        for x in select_arm([json.loads(x) for x in open(joint_path) if x.strip()], curation)
+        if not x.get("skip_reason") and x["split"] in SHIFTED
+    ]
+    cells, _ = headline_cells(load_arm(ttt_path, curation))
+    n_ttt_wins = 0
+    for ep, aux in top.items():
+        if ep not in _ROMAN:
+            continue
+        mt, tt = [], []
+        for j in J:
+            if j["endpoint"] != ep or j["aux"] != aux:
+                continue
+            t = [
+                c
+                for c in cells
+                if c["endpoint"] == ep
+                and c["aux"] == aux
+                and c["split"] == j["split"]
+                and c["encoder"] == j["encoder"]
+                and c["seed"] == j["seed"]
+            ]
+            if t:
+                mt.append(-100 * j["joint_delta_mae"] / j["probe_mae"])
+                tt.append(-100 * t[0]["delta_mae"] / t[0]["base_mae"])
+        if len(mt) < 6:
+            continue
+        mt_, tt_ = np.asarray(mt), np.asarray(tt)
+        wins = int(np.sum(tt_ > mt_))
+        pval = float(_st.wilcoxon(tt_, mt_).pvalue)
+        rom = _ROMAN[ep]
+        out[f"twWins{rom}"] = (f"{wins}/{len(mt_)}", "cells where TTT beat multi-task, paired")
+        out[f"twP{rom}"] = (f"{pval:.3f}", "Wilcoxon signed-rank, TTT vs multi-task")
+        n_ttt_wins += bool(pval < 0.05 and wins > len(mt_) / 2)
+    out["nTwSig"] = (str(n_ttt_wins), "endpoints where TTT significantly beats multi-task")
+    return out
+
+
 def write_encoder_table(
     ttt_path: Path, phase2_path: Path, outdir: Path, curation: str = DEFAULT_CURATION
 ) -> tuple[list[str], dict[str, tuple[str, str]]]:
@@ -1055,6 +1110,9 @@ def main() -> int:
     )
     tabs += enc_tabs
     numbers.update(enc_macros)
+    numbers.update(
+        _threeway_numbers(Path(args.ttt), REPO / "results/joint_baseline.jsonl", args.curation)
+    )
     # Both files feed macros now, so both must feed the digest — otherwise a re-run of the joint
     # sweep would change the numbers without changing the provenance that is supposed to detect it.
     joint = REPO / "results/joint_baseline.jsonl"

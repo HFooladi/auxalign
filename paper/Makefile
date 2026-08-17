@@ -59,16 +59,30 @@ check-numbers:
 # The limit is on the BODY, so a total-page count either fails a compliant paper (refs and appendix
 # push it over) or passes a non-compliant one. What matters is the page the bibliography starts on:
 # everything before it is body, and that page is shared, so body pages = that page number.
+# Off by one until 2026-08-17: it compared the page References *starts on* against the limit, so a
+# body filling all five pages -- with References beginning cleanly at the top of page six -- was
+# reported OVER. That is a compliant paper ("5 pages max excluding references"), and the check would
+# have had content cut to satisfy it. Found by hitting the boundary, which is the only way an
+# off-by-one in a bound is ever found.
+#
+# The two cases are distinguishable: if "References" is the FIRST line of its page, the body occupies
+# the pages before it; if it appears partway down, the body occupies that page too. The line-number
+# gutter this class prints comes out of pdftotext as bare digits ahead of the text, so those are
+# dropped before reading the first line -- without that, "first" is always a number and the check
+# silently falls through to the wrong branch.
 pages: $(MAIN).pdf
 	@n=$$(pdfinfo $(MAIN).pdf | awk '/^Pages:/{print $$2}'); \
 	ref=$$(for p in $$(seq 1 $$n); do \
 	        if pdftotext -f $$p -l $$p $(MAIN).pdf - 2>/dev/null | grep -q '^References'; \
 	        then echo $$p; break; fi; done); \
-	echo "$(MAIN).pdf: $$n pages total, body ends p$${ref:-?} (limit $(PAGE_LIMIT) excl. refs + appendix)"; \
 	if [ -z "$$ref" ]; then \
-	  echo "  no bibliography found -- cannot separate body from refs"; exit 1; \
-	elif [ "$$ref" -le "$(PAGE_LIMIT)" ]; then echo "  OK -- body within the limit"; \
-	else echo "  OVER: body runs to p$$ref"; exit 1; fi
+	  echo "$(MAIN).pdf: no bibliography found -- cannot separate body from refs"; exit 1; fi; \
+	first=$$(pdftotext -f $$ref -l $$ref $(MAIN).pdf - 2>/dev/null \
+	         | grep -v '^[[:space:]]*$$' | grep -vE '^[0-9]+$$' | head -1); \
+	case "$$first" in References*) body=$$((ref - 1)) ;; *) body=$$ref ;; esac; \
+	echo "$(MAIN).pdf: $$n pages total, body occupies $$body page(s), References starts p$$ref (limit $(PAGE_LIMIT) excl. refs + appendix)"; \
+	if [ "$$body" -le "$(PAGE_LIMIT)" ]; then echo "  OK -- body within the limit"; \
+	else echo "  OVER: body occupies $$body pages"; exit 1; fi
 
 # Double-blind is not just an empty author block. LaTeX embeds \jobname paths, matplotlib can bake
 # filesystem paths into figure PDFs, and a repo URL pasted from a README sails through
