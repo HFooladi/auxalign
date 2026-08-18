@@ -207,13 +207,35 @@ def test_null_random_is_near_zero(endpoint_random):
 
     Fitted head, random split — so neither an uncalibrated head nor a shift can be blamed. A
     nonzero result here would mean the instrument manufactures signal.
-    """
-    from auxalign.train import TrainConfig, fit_aux_heads
 
-    task, model = build_fitted("null_random", endpoint_random)
-    fit_aux_heads(model, [task], endpoint_random, TrainConfig(device="cpu"), "mlp")
-    recs = [
-        sample_alignment(model, task, endpoint_random, int(i), "mlp", "cpu", dtype=DTYPE)
-        for i in endpoint_random.test
-    ]
-    assert abs(float(np.mean([r["cos_full"] for r in recs]))) < 0.35
+    Averaged over seeds, and at a wider trunk than the identity tests use, because the single-seed
+    form at `hidden=8` was a coin flip that happened to be landing on the right side. Measured over
+    20 seeds it produced |cos| > 0.35 on 20% of draws under the ordering this repo shipped for
+    months, and 25% under the corrected one — so the assertion was passing by luck, and the
+    main-head ordering fix moved the pinned draw across the line without changing the control's
+    behaviour. At `hidden=8` the trunk is near-rank-1 on this 64-molecule fixture, which inflates
+    |h| for *any* target (`CLAUDE.md`, the CPU/GPU trunk note); at `hidden=32` the mean falls from
+    -0.22 to -0.10 and no draw in 12 exceeded the threshold.
+
+    The claim being tested is about the expectation, not about one draw, so the mean over seeds is
+    what the assertion reads.
+    """
+    from auxalign.train import TrainConfig, fit_aux_heads, train_model
+
+    means = []
+    for seed in range(5):
+        task, model = build_fitted("null_random", endpoint_random, hidden=32, seed=seed)
+        train_model(
+            endpoint_random,
+            model,
+            [task],
+            encoder="mlp",
+            cfg=TrainConfig(device="cpu", seed=seed, epochs=8, patience=8),
+        )
+        fit_aux_heads(model, [task], endpoint_random, TrainConfig(device="cpu"), "mlp")
+        recs = [
+            sample_alignment(model, task, endpoint_random, int(i), "mlp", "cpu", dtype=DTYPE)
+            for i in endpoint_random.test
+        ]
+        means.append(float(np.mean([r["cos_full"] for r in recs])))
+    assert abs(float(np.mean(means))) < 0.35, f"per-seed means: {means}"

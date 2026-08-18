@@ -26,13 +26,22 @@ class AuxAlignModel(nn.Module):
     """Shared trunk + main regression head + a head per aux task that needs one."""
 
     def __init__(
-        self, trunk: nn.Module, encoder: str, aux_heads: dict[str, nn.Module] | None = None
+        self,
+        trunk: nn.Module,
+        encoder: str,
+        aux_heads: dict[str, nn.Module] | None = None,
+        main_head: nn.Module | None = None,
     ):
         super().__init__()
         self.trunk = trunk
         self.encoder = encoder
         self.hidden = int(trunk.hidden)
-        self.main_head = nn.Linear(self.hidden, 1)
+        # `main_head` is accepted rather than always built here so the caller can construct it
+        # BEFORE any auxiliary head. Built here, it drew from the RNG after every aux head had
+        # drawn, so its initialisation moved with the length of the auxiliary task list -- and since
+        # the trunk is trained by backprop through it, two configs listing different aux tasks
+        # trained different trunks at the same seed. See `build_model` and test_init_independence.
+        self.main_head = nn.Linear(self.hidden, 1) if main_head is None else main_head
         self.aux_heads = nn.ModuleDict(aux_heads or {})
 
     # ------------------------------------------------------------- forward --
@@ -119,9 +128,16 @@ def build_model(
     if seed is not None:
         torch.manual_seed(seed)
     trunk = build_trunk(encoder, in_dim=in_dim, hidden=hidden, depth=depth, dropout=dropout)
+    # The main head is built HERE, immediately after the trunk and before any auxiliary head, so
+    # that the pair the main task is actually trained with -- trunk plus main head -- depends only
+    # on (encoder, capacity, seed). Building it after the aux heads made its initialisation a
+    # function of how many auxiliary tasks the config happened to list, which propagated through
+    # training into the trunk itself. The ordering is structural rather than a re-seed so that
+    # adding another module here cannot quietly reintroduce it.
+    main_head = nn.Linear(int(trunk.hidden), 1)
     heads: dict[str, nn.Module] = {}
     for task in aux_tasks:
         head = task.create_head(int(trunk.hidden))
         if head is not None:
             heads[task.name] = head
-    return AuxAlignModel(trunk, encoder, heads)
+    return AuxAlignModel(trunk, encoder, heads, main_head=main_head)

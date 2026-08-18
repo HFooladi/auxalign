@@ -61,7 +61,16 @@ TTT_KEY_FIELDS = [
     "optimizer",
 ]
 
-TTT_DIM_FIELDS = TTT_KEY_FIELDS + ["tier"]
+# Settings that change the numbers but are NOT part of the dedup key, and so were previously
+# invisible: a row carried no record of the featurizer, training budget or molecule cap that
+# produced it. Two configs differing on any of these produce different results under identical
+# keys, so a resume or a merge would silently interleave them. They are recorded as dimensions
+# rather than promoted into the key because the key is what makes a sweep resumable -- adding to it
+# invalidates every historical row -- while `_provenance_guard` gets the same protection by
+# refusing the mix outright.
+TTT_PROVENANCE_FIELDS = ["featurizer", "epochs", "patience", "instance_cap", "device_kind"]
+
+TTT_DIM_FIELDS = TTT_KEY_FIELDS + ["tier"] + TTT_PROVENANCE_FIELDS
 
 # A SECOND record shape, in its own file: one row per (cell, distance bin) rather than per cell.
 # `docs/09` measures whether a *fold* further from train benefits more, over 25 fold means with the
@@ -262,6 +271,54 @@ def spec_from_yaml(path: str) -> Phase3Spec:
     return Phase3Spec(**cfg)
 
 
+def _provenance(spec) -> dict:
+    """The settings a row must carry to be comparable with another row at the same key.
+
+    `device_kind` rather than `device`: "cuda:2" and "cuda:3" are the same numerics, while cpu and
+    cuda are not -- `CLAUDE.md` records the same code and seeds giving `null_random` cosines of
+    0.085 on CPU against 0.037 on GPU.
+    """
+    return {
+        "featurizer": spec.featurizer,
+        "epochs": spec.epochs,
+        "patience": spec.patience,
+        "instance_cap": spec.instance_cap,
+        "device_kind": "cuda" if str(spec.device).startswith("cuda") else str(spec.device),
+    }
+
+
+def _provenance_guard(ckpt, spec, *, log) -> None:
+    """Refuse to resume a checkpoint whose rows were produced under different settings.
+
+    The trap this closes is specific and was live: the main-head ordering fix (`build_model`)
+    changes every trained trunk, but changes no KEY field. Resuming into a file written before it
+    would therefore keep every stale row and report the run as complete -- reading exactly like a
+    successful resume. Legacy rows carry no provenance at all and count as a mismatch, which is the
+    correct answer for them: they predate the fix.
+    """
+    want = _provenance(spec)
+    bad = {}
+    for r in ckpt.records:
+        if r.get("skip_reason"):
+            continue
+        got = tuple((k, r.get(k)) for k in TTT_PROVENANCE_FIELDS)
+        if dict(got) != want:
+            bad[got] = bad.get(got, 0) + 1
+    if not bad:
+        return
+    lines = [f"    {n} row(s): " + ", ".join(f"{k}={v!r}" for k, v in g) for g, n in bad.items()]
+    raise ValueError(
+        f"{ckpt.path if hasattr(ckpt, 'path') else 'checkpoint'} holds rows produced under "
+        f"different settings from this run, at keys this run would treat as already done:\n"
+        + "\n".join(lines)
+        + "\n    this run: "
+        + ", ".join(f"{k}={v!r}" for k, v in want.items())
+        + "\n  Rows with no provenance predate the main-head ordering fix and are not comparable "
+        "with rows written after it.\n  Write to a fresh --results-dir, or `auxalign backfill` the "
+        "old file if you are certain the settings match."
+    )
+
+
 def _measure_ttt(
     model, task, ep, rows, encoder, arm, steps, lr, spec, align_by_row, aux_fit, shift=None
 ) -> dict:
@@ -435,6 +492,7 @@ def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
 
     ckpt = Checkpoint(spec.checkpoint_path(), TTT_KEY_FIELDS)
     bins = Checkpoint(spec.bins_checkpoint_path(), BIN_KEY_FIELDS)
+    _provenance_guard(ckpt, spec, log=log)
     log(f"[{spec.name}] {spec.checkpoint_path()}")
     log(f"  {len(ckpt.records)} cells already done")
     log(f"  {len(bins.records)} distance-bin rows already done -> {spec.bins_checkpoint_path()}")
@@ -501,6 +559,7 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log, bins=None) -
             "lr": lr,
             "tier": cls_of[aux].tier,
             "optimizer": spec.ttt_optimizer,
+            **_provenance(spec),
         }
 
     for aux, arm, k, lr, _ok, why in [p for p in pending if not p[4]]:
