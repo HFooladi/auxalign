@@ -1311,12 +1311,11 @@ def fig_overadapt(records, outdir: Path, *, context: str = "workshop", tasks=Non
             # 4-8, silently widening two panels. A reader comparing a panel against a per-endpoint
             # number elsewhere in the paper has to be able to see which endpoints it averages.
             n_ep = len({r["endpoint"] for r in ok if r["aux"] == task})
-            base = titles.get(task, task)
             scope = f"{n_ep} endpoint{'s' * (n_ep != 1)}"
-            # Merge into an existing parenthetical rather than opening a second one: several titles
-            # already carry one, and "TPSA (Caco-2 pick) (2 endpoints)" reads as a formatting bug.
-            title = f"{base[:-1]}, {scope})" if base.endswith(")") else f"{base} ({scope})"
-            ax.set_title(title, fontsize=8)
+            # Second line, not a longer first one. At text width these four panels are ~1.6in each,
+            # and folding the scope into the title pushed "Random target (floor, 5 endpoints)" past
+            # the panel edge and into its neighbour -- fine in the PNG, overlapping in the PDF.
+            ax.set_title(f"{titles.get(task, task)}\n{scope}", fontsize=7.5, linespacing=1.35)
             ax.set_xlabel("TTT steps $K$")
         axes[0].set_ylabel("ΔMAE (% of baseline)\nnegative = TTT helped")
         # Symlog: the destructive tail spans two orders of magnitude and a linear axis would flatten
