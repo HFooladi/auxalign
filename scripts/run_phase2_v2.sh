@@ -63,11 +63,12 @@ write_shard() {
   chmod +x "$dir/run.sh"
 }
 
-# The val arm is one config over all five endpoints; the ladders are five. Splitting them this way
-# puts ~2.1 GPU-h on one card and ~2.8 on the other.
-write_shard 2 phase2_v2_val_arm.yaml
-write_shard 3 phase2_v2_design_law.yaml phase2_v2_lipo_ladder.yaml phase2_v2_ld50_ladder.yaml \
-              phase2_v2_caco2_ladder.yaml phase2_v2_clearance_ladder.yaml
+# Balanced by MOLECULES x alpha-modes, not by config count. The val arm covers all five endpoints
+# at one alpha mode (~22k molecule-units); each ladder covers one endpoint at two (~2x its size).
+# Giving one card the val arm and the other all five ladders is a 1.6:1 split -- the wrong card
+# idles for an hour. This is ~1.1:1.
+write_shard 2 phase2_v2_val_arm.yaml phase2_v2_lipo_ladder.yaml phase2_v2_clearance_ladder.yaml
+write_shard 3 phase2_v2_design_law.yaml phase2_v2_ld50_ladder.yaml phase2_v2_caco2_ladder.yaml
 
 cat > "$SHARDS/merge.sh" <<EOF
 #!/usr/bin/env bash
