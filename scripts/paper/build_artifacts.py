@@ -96,6 +96,48 @@ def _fmt(v, nd=2, pct=False):
     return f"{v:.{nd}f}" + ("\\%" if pct else "")
 
 
+def _multitask_rows(J, cells, chosen):
+    """The (endpoint, aux) rows of Table 2, in the order it prints them.
+
+    Shared by the table writer and by `_joint_numbers`, which quotes counts *about* that table.
+    They were two independent loops until 2026-08-18 and had already drifted: the macro side was
+    still the pre-selection hardcode ("clogp", "atom_count"), so `nRowsMulti` claimed to count
+    Table 2's rows while omitting every `tpsa` row the table had gained --- including Caco-2's,
+    the one the body's headline uses. A macro that describes a table has to be built from that
+    table's own row set, not from a list that resembles it.
+    """
+    rows = []
+    for ep, _ in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
+        in_joint = {x["aux"] for x in J if x["endpoint"] == ep and not x.get("skip_reason")}
+        in_ttt = {x["aux"] for x in cells if x["endpoint"] == ep}
+        both = in_joint & in_ttt - {"null_random"}
+        pick = chosen.get(ep)
+        for aux in ([pick] if pick in both else []) + sorted(both - {pick}):
+            j = [
+                x
+                for x in J
+                if not x.get("skip_reason")
+                and x["endpoint"] == ep
+                and x["aux"] == aux
+                and x["split"] in SHIFTED
+            ]
+            t = [x for x in cells if x["endpoint"] == ep and x["aux"] == aux]
+            if j and t:
+                rows.append((ep, aux, aux == pick, j, t))
+    return rows
+
+
+def _chosen_tasks(sel_path: Path) -> dict[str, str]:
+    """endpoint -> its validation-selected rank-1 task."""
+    if not sel_path.exists():
+        return {}
+    return {
+        e: r["selected"][0]
+        for e, r in json.loads(sel_path.read_text())["endpoints"].items()
+        if r.get("selected")
+    }
+
+
 def _joint_numbers(
     joint_path: Path, cells, curation: str = DEFAULT_CURATION
 ) -> dict[str, tuple[str, str]]:
@@ -143,7 +185,7 @@ def _joint_numbers(
     # probe baseline, so this differences out everything except which loss was added.
     cell = lambda x: (x["endpoint"], x["split"], x["encoder"], x["seed"])  # noqa: E731
     null_by_cell = {cell(x): x for x in J if x["aux"] == "null_random"}
-    for aux, name in (("clogp", "Clogp"), ("atom_count", "Atom")):
+    for aux, name in (("clogp", "Clogp"), ("atom_count", "Atom"), ("tpsa", "Tpsa")):
         paired = []
         for x in J:
             if x["aux"] != aux or cell(x) not in null_by_cell:
@@ -159,6 +201,46 @@ def _joint_numbers(
         out[f"vsNull{name}"] = (m, "joint aux - joint null, same cell")
         out[f"vsNull{name}CI"] = (ci, "trunk-clustered")
 
+    # The null arm as a single verdict. Fifteen (endpoint, aux) comparisons, each auxiliary against
+    # a random target on the SAME trunk: if multi-task training were doing chemistry rather than
+    # regularizing, at least one of them would separate. None does, and that is what turns docs/06's
+    # "unresolved at this sample size" into a flat null — a much stronger statement than the
+    # per-endpoint intervals, which are individually too wide to conclude anything from.
+    from scipy import stats as _st
+
+    n_beat, pvals, paired_all = 0, [], []
+    for ep in {x["endpoint"] for x in J}:
+        nulls = {
+            (x["split"], x["encoder"], x["seed"]): x
+            for x in J
+            if x["aux"] == "null_random" and x["endpoint"] == ep
+        }
+        for aux in ("clogp", "atom_count", "tpsa"):
+            pr = [
+                (x["rel_delta"], nulls[(x["split"], x["encoder"], x["seed"])]["rel_delta"])
+                for x in J
+                if x["endpoint"] == ep
+                and x["aux"] == aux
+                and (x["split"], x["encoder"], x["seed"]) in nulls
+            ]
+            if len(pr) < 6:
+                continue
+            a = np.asarray([q[0] for q in pr])
+            b = np.asarray([q[1] for q in pr])
+            pv = float(_st.wilcoxon(a, b).pvalue)
+            pvals.append(pv)
+            n_beat += bool(pv < 0.05 and a.mean() < b.mean())
+            paired_all += list(a)
+    if pvals:
+        out["nJointVsNull"] = (str(len(pvals)), "aux-vs-null comparisons in the joint arm")
+        out["nJointBeatsNull"] = (str(n_beat), "aux significantly better than its own null")
+        out["jointNullMinP"] = (f"{min(pvals):.2f}", "smallest p over those comparisons")
+        arr = np.asarray(paired_all)
+        out["jointImproved"] = (
+            f"{int((arr < 0).sum())}/{len(arr)}",
+            "multi-task cells that improved on the probe",
+        )
+
     # The one cell where an information-free training objective is *significantly* harmful — the
     # training-time echo of the over-adaptation result in Section 3.3.
     v = [x for x in J if x["aux"] == "null_random" and x["endpoint"] == "lipophilicity"]
@@ -172,23 +254,20 @@ def _joint_numbers(
     # per-endpoint bounds the table prints, so the sentence and the table cannot drift apart.
     n_star = {"joint": 0, "ttt": 0, "rows": 0}
     ratios = []
-    for ep in CLOGP_DOMINANCE:
-        for aux in ("clogp", "atom_count"):
-            j = [x for x in J if x["endpoint"] == ep and x["aux"] == aux]
-            t = [x for x in cells if x["endpoint"] == ep and x["aux"] == aux]
-            if not j or not t:
-                continue
-            jb = float(np.mean([x["probe_mae"] for x in j]))
-            tb = float(np.mean([x["base_mae"] for x in t]))
-            ej = exclusion_bound(j, value_key="joint_delta_mae", n_boot=4000)
-            et = exclusion_bound(t, value_key="delta_mae", n_boot=4000)
-            n_star["rows"] += 1
-            n_star["joint"] += bool(ej["excludes_zero"])
-            n_star["ttt"] += bool(et["excludes_zero"])
-            wj = (ej["ci_hi"] - ej["ci_lo"]) / jb
-            wt = (et["ci_hi"] - et["ci_lo"]) / tb
-            if wt > 0:
-                ratios.append(wj / wt)
+    for _ep, _aux, _is_pick, j, t in _multitask_rows(
+        J, cells, _chosen_tasks(REPO / "results/aux_selection_v1.json")
+    ):
+        jb = float(np.mean([x["probe_mae"] for x in j]))
+        tb = float(np.mean([x["base_mae"] for x in t]))
+        ej = exclusion_bound(j, value_key="joint_delta_mae", n_boot=4000)
+        et = exclusion_bound(t, value_key="delta_mae", n_boot=4000)
+        n_star["rows"] += 1
+        n_star["joint"] += bool(ej["excludes_zero"])
+        n_star["ttt"] += bool(et["excludes_zero"])
+        wj = (ej["ci_hi"] - ej["ci_lo"]) / jb
+        wt = (et["ci_hi"] - et["ci_lo"]) / tb
+        if wt > 0:
+            ratios.append(wj / wt)
     if ratios:
         out["nRowsMulti"] = (str(n_star["rows"]), "endpoint x aux rows in Table 2")
         out["nStarMulti"] = (str(n_star["joint"]), "multi-task intervals excluding zero")
@@ -339,6 +418,173 @@ def _shift_and_gate_numbers(records) -> dict[str, tuple[str, str]]:
     return out
 
 
+def _fmt_p(v: float) -> str:
+    """A p-value that never prints as `0.000`, which reads as "exactly zero" rather than "small"."""
+    return "<0.001" if v < 1e-3 else f"{v:.3f}"
+
+
+def _tail_groups(cells, sel_path: Path):
+    """Per endpoint: the selected group (val ranks 1-3), the tail (ranks 4-8), and the paired stats.
+
+    The pairing unit is the **trunk** --- (endpoint, split, encoder, seed) --- and a trunk enters
+    only if it measured every task on both sides, so the two group means are always over the same
+    trunks. Pairing task-to-task instead would compare a rank-1 task on one trunk against a rank-6
+    task on another and attribute the trunk difference to the selection.
+
+    `docs/09` Section 6 registered the **mean** as the comparison statistic. The median is carried
+    alongside because on clearance the two disagree in sign, and a single D-MPNN cell at -11.9%
+    against a [-11.9, +1.4] range is the reason. Reporting only the one that reads better after the
+    fact is the failure mode this whole arm exists to avoid.
+    """
+    from scipy import stats as _st
+
+    if not sel_path.exists():
+        return {}
+    sel = json.loads(sel_path.read_text())["endpoints"]
+    out = {}
+    for ep, r in sel.items():
+        if ep not in _ROMAN or not r.get("selected"):
+            continue
+        rank = {d["aux"]: d["rank"] for d in r["ranking"]}
+        top3 = r["selected"]
+        tail = [a for a, k in sorted(rank.items(), key=lambda kv: kv[1]) if 4 <= k <= 8]
+        if not tail:
+            continue
+        per = {}
+        for c in cells:
+            if c["endpoint"] == ep:
+                key = (c["split"], c["encoder"], c["seed"])
+                per.setdefault(key, {})[c["aux"]] = -100.0 * c["delta_mae"] / c["base_mae"]
+        sv, tv = [], []
+        for _k, d in sorted(per.items()):
+            a = [d[x] for x in top3 if x in d]
+            b = [d[x] for x in tail if x in d]
+            if len(a) == len(top3) and len(b) == len(tail):
+                sv.append(float(np.mean(a)))
+                tv.append(float(np.mean(b)))
+        if len(sv) < 6:
+            continue
+        sv, tv = np.asarray(sv), np.asarray(tv)
+        task_imp = {
+            a: float(
+                np.mean(
+                    [
+                        -100.0 * c["delta_mae"] / c["base_mae"]
+                        for c in cells
+                        if c["endpoint"] == ep and c["aux"] == a
+                    ]
+                )
+            )
+            for a in top3 + tail
+            if any(c["endpoint"] == ep and c["aux"] == a for c in cells)
+        }
+        best = max(task_imp, key=task_imp.get)
+        rho, rho_p = _st.spearmanr([rank[a] for a in task_imp], list(task_imp.values()))
+        out[ep] = dict(
+            top3=top3,
+            tail=tail,
+            n=len(sv),
+            sel=float(sv.mean()),
+            tailm=float(tv.mean()),
+            diff=float(sv.mean() - tv.mean()),
+            median=float(np.median(sv - tv)),
+            wins=int((sv > tv).sum()),
+            p=float(_st.wilcoxon(sv, tv).pvalue),
+            task_imp=task_imp,
+            best=best,
+            best_in_top3=best in top3,
+            best_is_rank1=best == top3[0],
+            rho=float(-rho),
+            rho_p=float(rho_p),
+            rank=rank,
+        )
+    return out
+
+
+def _tail_numbers(cells, sel_path: Path) -> dict[str, tuple[str, str]]:
+    """The selection control (`docs/09` Section 6): does choosing the task beat not choosing it?
+
+    Until this arm ran, the paper's central claim was proxy-to-proxy --- the validation ranking
+    reproduces the test-fold *alignment* ranking. Only ranks 1-3 had outcome data, so "the top three
+    contain the best task" was a statement about a pool of three or four. These macros are what
+    make it a statement about a pool of eight, where it has a chance rate worth quoting.
+    """
+    from scipy import stats as _st
+
+    out: dict[str, tuple[str, str]] = {}
+    G = _tail_groups(cells, sel_path)
+    if not G:
+        return out
+
+    for ep, g in G.items():
+        rom = _ROMAN[ep]
+        out[f"grpSel{rom}"] = (_fmt(g["sel"], 2, pct=True), "selected group, headline cell")
+        out[f"grpTail{rom}"] = (_fmt(g["tailm"], 2, pct=True), "tail group, headline cell")
+        out[f"grpDiff{rom}"] = (f"{g['diff']:+.2f}", "selected minus tail, paired by trunk")
+        out[f"grpP{rom}"] = (_fmt_p(g["p"]), "Wilcoxon signed-rank over trunks")
+        out[f"grpWins{rom}"] = (f"{g['wins']}/{g['n']}", "trunks where selected beat tail")
+
+    n_ep = len(G)
+    out["nTailTrunks"] = (str(max(g["n"] for g in G.values())), "paired trunks per endpoint")
+    out["nSelBeatsTail"] = (str(sum(g["diff"] > 0 for g in G.values())), "endpoints, by mean")
+    out["nSelBeatsTailSig"] = (
+        str(sum(g["diff"] > 0 and g["p"] < 0.05 for g in G.values())),
+        "endpoints, mean and p<0.05",
+    )
+
+    # Containment over the 8-task pool, with the chance rate it has to be read against. A hit rate
+    # is not a result without one: over the 3-4 tasks docs/10 had, "top three contains the best"
+    # was nearly forced.
+    n_pool = int(np.median([len(g["top3"]) + len(g["tail"]) for g in G.values()]))
+    n_top = int(np.median([len(g["top3"]) for g in G.values()]))
+    n_in = sum(g["best_in_top3"] for g in G.values())
+    n_one = sum(g["best_is_rank1"] for g in G.values())
+    out["nBestInTop"] = (f"{n_in}/{n_ep}", "val top-3 contains realized best of 8")
+    out["nBestIsTop"] = (f"{n_one}/{n_ep}", "val rank-1 IS realized best of 8")
+    out["pBestInTop"] = (
+        f"{float(_st.binom.sf(n_in - 1, n_ep, n_top / n_pool)):.3f}",
+        f"binomial, chance {n_top}/{n_pool}",
+    )
+    out["pBestIsTop"] = (
+        f"{float(_st.binom.sf(n_one - 1, n_ep, 1 / n_pool)):.3f}",
+        f"binomial, chance 1/{n_pool}",
+    )
+    out["nTailPool"] = (str(n_pool), "tasks with outcome data per endpoint")
+
+    # Rank-to-outcome correlation under BOTH poolings. docs/09 Section 6 registered a band without
+    # naming the estimator and the two readings straddle its upper edge, so the paper quotes both
+    # or neither -- picking the one inside the band would be choosing the estimator on the result.
+    ranks = [g["rank"][a] for g in G.values() for a in g["task_imp"]]
+    vals = [v for g in G.values() for v in g["task_imp"].values()]
+    r_raw, p_raw = _st.spearmanr(ranks, vals)
+    zr, zv = [], []
+    for g in G.values():
+        v = np.asarray(list(g["task_imp"].values()))
+        zr += [g["rank"][a] for a in g["task_imp"]]
+        zv += list((v - v.mean()) / (v.std() or 1.0))
+    r_z, p_z = _st.spearmanr(zr, zv)
+    out["rhoRankRaw"] = (f"{-r_raw:+.2f}", "Spearman(val rank, realized improvement), raw pool")
+    out["rhoRankRawP"] = (f"{float(p_raw):.3f}", "raw pool")
+    out["rhoRankZ"] = (f"{-r_z:+.2f}", "same, improvement z-scored within endpoint")
+    out["rhoRankZP"] = (f"{float(p_z):.1e}", "z-scored pool")
+    out["rhoRankMin"] = (f"{min(g['rho'] for g in G.values()):+.2f}", "weakest endpoint")
+    out["rhoRankMax"] = (f"{max(g['rho'] for g in G.values()):+.2f}", "strongest endpoint")
+
+    # The two cross-endpoint cells docs/09 Section 6 named in advance. One behaved, one did not, and
+    # the one that did not is why Caco-2's group test is the weak one.
+    for ep, aux, key in (
+        ("ld50_zhu", "tpsa", "travelLdfifty"),
+        ("caco2_wang", "rdkit2d_pca8", "travelCaco"),
+    ):
+        g = G.get(ep)
+        if not g or aux not in g["task_imp"]:
+            continue
+        order = sorted(g["task_imp"], key=lambda a: -g["task_imp"][a])
+        out[key] = (f"{order.index(aux) + 1}/{len(order)}", f"{aux} realized rank on {ep}")
+        out[f"{key}Pct"] = (_fmt(g["task_imp"][aux], 2, pct=True), f"{aux} on {ep}")
+    return out
+
+
 def collect_numbers(ttt_path: Path, curation: str = DEFAULT_CURATION) -> dict[str, tuple[str, str]]:
     """{macro_name: (value, provenance)} — every statistic the prose is allowed to quote."""
     records = load_arm(ttt_path, curation)
@@ -423,6 +669,7 @@ def collect_numbers(ttt_path: Path, curation: str = DEFAULT_CURATION) -> dict[st
                 )
     out.update(_joint_numbers(REPO / "results/joint_baseline.jsonl", cells, curation))
     out.update(_selection_numbers(cells, REPO / "results/aux_selection_v1.json"))
+    out.update(_tail_numbers(cells, REPO / "results/aux_selection_v1.json"))
     out.update(_shift_and_gate_numbers(records))
     return out
 
@@ -514,52 +761,27 @@ def write_tables(
         # and marked. Hardcoding ("clogp", "atom_count") predated per-endpoint selection and left
         # Caco-2 compared on `clogp` -- the task that does nothing there -- while the TTT column it
         # is being compared against used `tpsa`.
-        sel_path = REPO / "results/aux_selection_v1.json"
-        chosen = {}
-        if sel_path.exists():
-            chosen = {
-                e: r["selected"][0]
-                for e, r in json.loads(sel_path.read_text())["endpoints"].items()
-                if r.get("selected")
-            }
-        rows2 = []
-        for ep, _ in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
-            in_joint = {x["aux"] for x in J if x["endpoint"] == ep and not x.get("skip_reason")}
-            in_ttt = {x["aux"] for x in cells if x["endpoint"] == ep}
-            both = in_joint & in_ttt - {"null_random"}
-            pick = chosen.get(ep)
-            aux_order = ([pick] if pick in both else []) + sorted(both - {pick})
-            first = True
-            for aux in aux_order:
-                j = [
-                    x
-                    for x in J
-                    if not x.get("skip_reason")
-                    and x["endpoint"] == ep
-                    and x["aux"] == aux
-                    and x["split"] in SHIFTED
+        chosen = _chosen_tasks(REPO / "results/aux_selection_v1.json")
+
+        def star(e):
+            return "$^{*}$" if e["excludes_zero"] else ""
+
+        rows2, seen_ep = [], set()
+        for ep, aux, is_pick, j, t in _multitask_rows(J, cells, chosen):
+            jb = float(np.mean([x["probe_mae"] for x in j]))
+            tb = float(np.mean([x["base_mae"] for x in t]))
+            ej = exclusion_bound(j, value_key="joint_delta_mae", n_boot=4000)
+            et = exclusion_bound(t, value_key="delta_mae", n_boot=4000)
+            rows2.append(
+                [
+                    _TEX_NAME[ep] if ep not in seen_ep else "",
+                    _PRETTY_AUX.get(aux, aux.replace("_", " "))
+                    + ("$^{\\dagger}$" if is_pick else ""),
+                    f"{100 * ej['mean'] / jb:+.2f} [{100 * ej['ci_lo'] / jb:+.2f}, {100 * ej['ci_hi'] / jb:+.2f}]{star(ej)}",
+                    f"{100 * et['mean'] / tb:+.2f} [{100 * et['ci_lo'] / tb:+.2f}, {100 * et['ci_hi'] / tb:+.2f}]{star(et)}",
                 ]
-                t = [x for x in cells if x["endpoint"] == ep and x["aux"] == aux]
-                if not j or not t:
-                    continue
-                jb = float(np.mean([x["probe_mae"] for x in j]))
-                tb = float(np.mean([x["base_mae"] for x in t]))
-                ej = exclusion_bound(j, value_key="joint_delta_mae", n_boot=4000)
-                et = exclusion_bound(t, value_key="delta_mae", n_boot=4000)
-
-                def star(e):
-                    return "$^{*}$" if e["excludes_zero"] else ""
-
-                rows2.append(
-                    [
-                        _TEX_NAME[ep] if first else "",
-                        _PRETTY_AUX.get(aux, aux.replace("_", " "))
-                        + ("$^{\\dagger}$" if aux == pick else ""),
-                        f"{100 * ej['mean'] / jb:+.2f} [{100 * ej['ci_lo'] / jb:+.2f}, {100 * ej['ci_hi'] / jb:+.2f}]{star(ej)}",
-                        f"{100 * et['mean'] / tb:+.2f} [{100 * et['ci_lo'] / tb:+.2f}, {100 * et['ci_hi'] / tb:+.2f}]{star(et)}",
-                    ]
-                )
-                first = False
+            )
+            seen_ep.add(ep)
         t2 = _tabular(
             rows2,
             ["Endpoint", "Aux.", "Multi-task $\\Delta$ (\\%)", "TTT $\\Delta$ (\\%)"],
@@ -689,6 +911,58 @@ def _threeway_numbers(
         n_ttt_wins += bool(pval < 0.05 and wins > len(mt_) / 2)
     out["nTwSig"] = (str(n_ttt_wins), "endpoints where TTT significantly beats multi-task")
     return out
+
+
+def write_selection_control_table(outdir: Path, ttt_path: Path, curation: str = DEFAULT_CURATION):
+    """Table: the selection control. Selected (val ranks 1-3) against the tail (ranks 4-8).
+
+    This is the table that turns "the ranking is right about the set" from a claim about alignment
+    into a claim about realized error. Both columns are the same trunks, the same molecules and the
+    same step budget; only the auxiliary task differs.
+    """
+    cells, _ = headline_cells(load_arm(ttt_path, curation))
+    G = _tail_groups(cells, REPO / "results/aux_selection_v1.json")
+    if not G:
+        return [], {}
+    rows, seen = [], set()
+    for ep, _dom in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
+        g = G.get(ep)
+        if not g:
+            continue
+        star = "$^{*}$" if g["p"] < 0.05 else ""
+        rows.append(
+            [
+                _TEX_NAME[ep],
+                _PRETTY_AUX.get(g["top3"][0], g["top3"][0].replace("_", " ")),
+                f"{g['sel']:+.2f}",
+                f"{g['tailm']:+.2f}",
+                f"\\textbf{{{g['diff']:+.2f}}}",
+                f"{g['wins']}/{g['n']}",
+                f"{_fmt_p(g['p'])}{star}",
+            ]
+        )
+        seen.add(ep)
+    note = (
+        r"Auxiliary tasks at validation ranks 1--3 (\emph{selected}) against ranks 4--8 "
+        r"(\emph{tail}), pre-registered in Appendix~\ref{app:selcontrol}. Both columns are MAE "
+        r"reduction as a percentage of the same unadapted baseline, positive is improvement, and "
+        r"the pairing unit is the trunk: each of \nTailTrunks{} trunks contributes its mean over "
+        r"the selected tasks against its mean over the tail tasks, so the two columns describe the "
+        r"same molecules and the same trained models. $^{*}$ marks $p<0.05$ on a Wilcoxon "
+        r"signed-rank over trunks. The registered statistic is the mean difference; on microsomal "
+        r"clearance the mean and the rank test disagree in sign, driven by one D-MPNN trunk at "
+        r"$-11.9\%$ against a $[-11.9, +1.4]$ range."
+    )
+    (outdir / "tab_selcontrol.tex").write_text(
+        _tabular(
+            rows,
+            ["Endpoint", "Top task", "Selected (\\%)", "Tail (\\%)", "Diff", "Trunks", "$p$"],
+            "llrrrrr",
+            note=note,
+        )
+        + "\n"
+    )
+    return ["tab_selcontrol"], {}
 
 
 def write_encoder_table(
@@ -1110,6 +1384,11 @@ def main() -> int:
     )
     tabs += enc_tabs
     numbers.update(enc_macros)
+    sel_tabs, sel_macros = write_selection_control_table(
+        paper / "tables/generated", Path(args.ttt), args.curation
+    )
+    tabs += sel_tabs
+    numbers.update(sel_macros)
     numbers.update(
         _threeway_numbers(Path(args.ttt), REPO / "results/joint_baseline.jsonl", args.curation)
     )

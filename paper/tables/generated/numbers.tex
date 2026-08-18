@@ -1,7 +1,7 @@
 %% GENERATED FILE -- do not edit by hand.
 %% Regenerate with: make -C paper artifacts
-%% Built 2026-08-17 from commit 12681ce
-%% Input digest: f1e4ab3daf2d  (phase3_ttt.jsonl, joint_baseline.jsonl)
+%% Built 2026-08-18 from commit fe91f3a
+%% Input digest: 0275b3a43c52  (phase3_ttt.jsonl, joint_baseline.jsonl)
 %%
 %% results/ is NOT version controlled, so the digest above is the provenance: it changes
 %% whenever the underlying records change, which is what makes a stale numbers.tex
@@ -29,7 +29,7 @@
 \newcommand{\capSelLipo}{9.2\%}  % selected task / oracle
 \newcommand{\ciWidthMax}{30}  % CI width ratio, multi-task / TTT
 \newcommand{\ciWidthMed}{6}  % CI width ratio, multi-task / TTT
-\newcommand{\ciWidthMin}{2}  % CI width ratio, multi-task / TTT
+\newcommand{\ciWidthMin}{1}  % CI width ratio, multi-task / TTT
 \newcommand{\clogpPctAqsoldb}{2.42\%}  % instance K=10
 \newcommand{\clogpPctCaco}{-0.07\%}  % instance K=10
 \newcommand{\clogpPctClearance}{0.06\%}  % instance K=10
@@ -43,15 +43,42 @@
 \newcommand{\domLipo}{0.42}  % corr_train(clogp, y)
 \newcommand{\domRangeFold}{8}  % max/min |corr(clogp, y)|
 \newcommand{\gateAuc}{0.52}  % label-free gate, pooled over trunks
-\newcommand{\gateAucCI}{[0.50, 0.54]}  % trunk-clustered
+\newcommand{\gateAucCI}{[0.51, 0.53]}  % trunk-clustered
+\newcommand{\grpDiffAqsoldb}{+1.27}  % selected minus tail, paired by trunk
+\newcommand{\grpDiffCaco}{+1.19}  % selected minus tail, paired by trunk
+\newcommand{\grpDiffClearance}{-0.15}  % selected minus tail, paired by trunk
+\newcommand{\grpDiffLdfifty}{+0.22}  % selected minus tail, paired by trunk
+\newcommand{\grpDiffLipo}{+0.55}  % selected minus tail, paired by trunk
+\newcommand{\grpPAqsoldb}{<0.001}  % Wilcoxon signed-rank over trunks
+\newcommand{\grpPCaco}{0.070}  % Wilcoxon signed-rank over trunks
+\newcommand{\grpPClearance}{0.026}  % Wilcoxon signed-rank over trunks
+\newcommand{\grpPLdfifty}{<0.001}  % Wilcoxon signed-rank over trunks
+\newcommand{\grpPLipo}{<0.001}  % Wilcoxon signed-rank over trunks
+\newcommand{\grpSelAqsoldb}{1.75\%}  % selected group, headline cell
+\newcommand{\grpSelCaco}{2.78\%}  % selected group, headline cell
+\newcommand{\grpSelClearance}{-0.14\%}  % selected group, headline cell
+\newcommand{\grpSelLdfifty}{0.43\%}  % selected group, headline cell
+\newcommand{\grpSelLipo}{0.69\%}  % selected group, headline cell
+\newcommand{\grpTailAqsoldb}{0.48\%}  % tail group, headline cell
+\newcommand{\grpTailCaco}{1.59\%}  % tail group, headline cell
+\newcommand{\grpTailClearance}{0.01\%}  % tail group, headline cell
+\newcommand{\grpTailLdfifty}{0.21\%}  % tail group, headline cell
+\newcommand{\grpTailLipo}{0.13\%}  % tail group, headline cell
+\newcommand{\grpWinsAqsoldb}{36/40}  % trunks where selected beat tail
+\newcommand{\grpWinsCaco}{22/40}  % trunks where selected beat tail
+\newcommand{\grpWinsClearance}{26/40}  % trunks where selected beat tail
+\newcommand{\grpWinsLdfifty}{32/40}  % trunks where selected beat tail
+\newcommand{\grpWinsLipo}{34/40}  % trunks where selected beat tail
 \newcommand{\jointAtom}{+0.18\%}  % joint - probe, pooled over endpoints
 \newcommand{\jointAtomCI}{[-0.93, +1.33]}  % trunk-clustered
 \newcommand{\jointClogp}{+0.39\%}  % joint - probe, pooled over endpoints
 \newcommand{\jointClogpCI}{[-0.63, +1.45]}  % trunk-clustered
+\newcommand{\jointImproved}{148/360}  % multi-task cells that improved on the probe
 \newcommand{\jointNull}{-0.14\%}  % joint - probe, pooled over endpoints
 \newcommand{\jointNullCI}{[-1.13, +0.82]}  % trunk-clustered
 \newcommand{\jointNullLipo}{+0.77\%}  % lipophilicity only
 \newcommand{\jointNullLipoCI}{[-0.67, +2.25]}  % trunk-clustered
+\newcommand{\jointNullMinP}{0.10}  % smallest p over those comparisons
 \newcommand{\jointTpsa}{+0.36\%}  % joint - probe, pooled over endpoints
 \newcommand{\jointTpsaCI}{[-0.27, +1.11]}  % trunk-clustered
 \newcommand{\nAuxCandidates}{21}  % candidate aux objectives in the ladder
@@ -59,14 +86,22 @@
 \newcommand{\nAuxNotDeployable}{6}  % tasks needing the label or the fitted model
 \newcommand{\nAuxProbes}{6}  % design-rule probes
 \newcommand{\nAuxRegistered}{30}  % everything in the registry
-\newcommand{\nCells}{47410}  % phase3_ttt.jsonl
+\newcommand{\nBestInTop}{5/5}  % val top-3 contains realized best of 8
+\newcommand{\nBestIsTop}{3/5}  % val rank-1 IS realized best of 8
+\newcommand{\nCells}{62400}  % phase3_ttt.jsonl
 \newcommand{\nDivergentDropped}{5}  % divergence rule
 \newcommand{\nEncAgree}{2}  % endpoints whose cross-encoder rank correlation clears the 0.5 bar H4 states
 \newcommand{\nEndpoints}{5}  % headline cells
 \newcommand{\nHelped}{3}  % endpoints with a selected task above their own null floor (docs/09 §2)
-\newcommand{\nRowsMulti}{9}  % endpoint x aux rows in Table 2
+\newcommand{\nJointBeatsNull}{0}  % aux significantly better than its own null
+\newcommand{\nJointVsNull}{15}  % aux-vs-null comparisons in the joint arm
+\newcommand{\nRowsMulti}{12}  % endpoint x aux rows in Table 2
+\newcommand{\nSelBeatsTail}{4}  % endpoints, by mean
+\newcommand{\nSelBeatsTailSig}{3}  % endpoints, mean and p<0.05
 \newcommand{\nStarMulti}{0}  % multi-task intervals excluding zero
-\newcommand{\nStarTTT}{6}  % TTT intervals excluding zero
+\newcommand{\nStarTTT}{8}  % TTT intervals excluding zero
+\newcommand{\nTailPool}{8}  % tasks with outcome data per endpoint
+\newcommand{\nTailTrunks}{40}  % paired trunks per endpoint
 \newcommand{\nTwSig}{2}  % endpoints where TTT significantly beats multi-task
 \newcommand{\oraclePctAqsoldb}{11.84\%}  % instance K=10
 \newcommand{\oraclePctCaco}{19.26\%}  % instance K=10
@@ -75,6 +110,8 @@
 \newcommand{\oraclePctLdfifty}{10.28\%}  % instance K=10
 \newcommand{\oraclePctLipo}{9.77\%}  % instance K=10
 \newcommand{\oraclePctMlp}{14.9\%}  % oracle ceiling, mlp only, pooled over endpoints
+\newcommand{\pBestInTop}{0.007}  % binomial, chance 3/8
+\newcommand{\pBestIsTop}{0.016}  % binomial, chance 1/8
 \newcommand{\rankAgreeHi}{0.93}  % max
 \newcommand{\rankAgreeLo}{0.70}  % min Spearman(val ranking, test ranking)
 \newcommand{\rhoEncAqsoldb}{+0.65}  % Spearman(MLP, D-MPNN) over the eligible ladder
@@ -82,6 +119,12 @@
 \newcommand{\rhoEncClearance}{+0.05}  % Spearman(MLP, D-MPNN) over the eligible ladder
 \newcommand{\rhoEncLdfifty}{-0.14}  % Spearman(MLP, D-MPNN) over the eligible ladder
 \newcommand{\rhoEncLipo}{+0.10}  % Spearman(MLP, D-MPNN) over the eligible ladder
+\newcommand{\rhoRankMax}{+0.95}  % strongest endpoint
+\newcommand{\rhoRankMin}{+0.14}  % weakest endpoint
+\newcommand{\rhoRankRaw}{+0.36}  % Spearman(val rank, realized improvement), raw pool
+\newcommand{\rhoRankRawP}{0.022}  % raw pool
+\newcommand{\rhoRankZ}{+0.63}  % same, improvement z-scored within endpoint
+\newcommand{\rhoRankZP}{1.3e-05}  % z-scored pool
 \newcommand{\selPctAqsoldb}{2.4\%}  % selected task, headline cell
 \newcommand{\selPctAqsoldbDmpnn}{3.2\%}  % selected task, D-MPNN only
 \newcommand{\selPctAqsoldbMlp}{1.8\%}  % selected task, MLP only
@@ -106,6 +149,10 @@
 \newcommand{\shiftPctMw}{3.1\%}  % selected task on the mw split
 \newcommand{\spreadAcross}{4.2}  % max-min of the selected task across endpoints
 \newcommand{\spreadCaco}{4.3}  % max-min across aux tasks, Caco-2
+\newcommand{\travelCaco}{2/8}  % rdkit2d_pca8 realized rank on caco2_wang
+\newcommand{\travelCacoPct}{3.33\%}  % rdkit2d_pca8 on caco2_wang
+\newcommand{\travelLdfifty}{8/8}  % tpsa realized rank on ld50_zhu
+\newcommand{\travelLdfiftyPct}{0.08\%}  % tpsa on ld50_zhu
 \newcommand{\twPAqsoldb}{0.011}  % Wilcoxon signed-rank, TTT vs multi-task
 \newcommand{\twPCaco}{0.016}  % Wilcoxon signed-rank, TTT vs multi-task
 \newcommand{\twPClearance}{0.152}  % Wilcoxon signed-rank, TTT vs multi-task
@@ -120,6 +167,8 @@
 \newcommand{\vsNullAtomCI}{[-1.02, +1.40]}  % trunk-clustered
 \newcommand{\vsNullClogp}{+0.33\%}  % joint aux - joint null, same cell
 \newcommand{\vsNullClogpCI}{[-0.61, +1.29]}  % trunk-clustered
+\newcommand{\vsNullTpsa}{-0.14\%}  % joint aux - joint null, same cell
+\newcommand{\vsNullTpsaCI}{[-1.07, +0.75]}  % trunk-clustered
 \newcommand{\worstCaseClogp}{-0.4\%}  % lr 1e-2, K=30, all endpoints
 \newcommand{\worstCaseClogpPhys}{-1.9\%}  % lr 1e-2, K=30, fig scope
 \newcommand{\worstCaseNull}{118.3\%}  % lr 1e-2, K=30, all endpoints
