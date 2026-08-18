@@ -223,7 +223,7 @@ departures noted below.
   \input{tables/generated/tab_curation}
 \end{table}
 
-\begin{figure}[h]
+\begin{figure}[!ht]
   \centering
   \input{figures/fig_pipeline}
   \caption{\textbf{Preprocessing, in the order it runs.} Steps 1--6 are structure curation and
@@ -398,7 +398,7 @@ inference, on two endpoints, from the same loss.
   \input{tables/generated/tab_multitask}
 \end{table}
 
-\begin{figure}[h]
+\begin{figure}[!ht]
   \centering
   \includegraphics[width=\linewidth]{figures/generated/fig_threeway}
   \caption{\textbf{The same comparison, paired cell by cell.} One point per
@@ -487,7 +487,7 @@ was made on the \emph{validation} fold before the adaptation runs it predicts. F
 is that choice in full: all candidate tasks, all five endpoints, with the floor each was judged
 against.
 
-\begin{figure}[h]
+\begin{figure}[!ht]
   \centering
   \includegraphics[width=\linewidth]{figures/generated/fig_selection}
   \caption{\textbf{Validation-fold gradient alignment for every candidate auxiliary task.} Bold
@@ -568,7 +568,7 @@ The body pools the fingerprint MLP and the D-MPNN. That is a modelling decision 
 averages over. Our fourth hypothesis set a $0.5$ bar on the cross-encoder rank correlation of the
 auxiliary ladder; it clears on \nEncAgree{} of \nEndpoints{} endpoints.
 
-\begin{figure}[h]
+\begin{figure}[!ht]
   \centering
   \includegraphics[width=\linewidth]{figures/generated/fig_encoders}
   \caption{\textbf{Architecture comparison.} \emph{Top:} each task at its (MLP, D-MPNN) alignment,
@@ -596,7 +596,13 @@ auxiliary ladder; it clears on \nEncAgree{} of \nEndpoints{} endpoints.
 \section{Over-adaptation}
 \label{app:overadapt}
 
-\begin{figure}[h]
+Section~\ref{sec:overadapt} makes a claim about a \emph{surface} --- that an auxiliary task's
+apparent neutrality is a property of the step size it was measured at --- from a single sentence.
+This is the surface. Each panel sweeps the two adaptation hyperparameters that the body holds fixed,
+$K$ and the learning rate, for one auxiliary task, so a reader can see where the reported setting
+$(10^{-3}, K{=}10)$ sits on it and how far it is from the edge.
+
+\begin{figure}[!ht]
   \centering
   \includegraphics[width=\linewidth]{figures/generated/fig_overadapt}
   \caption{\textbf{``Harmless'' is an artifact of measuring at one step size.} $\Delta$MAE against
@@ -611,10 +617,67 @@ auxiliary ladder; it clears on \nEncAgree{} of \nEndpoints{} endpoints.
   \label{fig:overadapt}
 \end{figure}
 
+\section{How much shift each split creates}
+\label{app:shiftcdf}
+
+Every statement in this paper about one fold being ``more shifted'' than another rests on a single
+scalar --- the mean distance from train that Figure~\ref{fig:shift} puts on its $x$-axis. This is the
+distribution behind that scalar, over all \nShiftMols{} test molecules, and it carries two things the
+mean cannot.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth]{figures/generated/fig_shift_cdf}
+  \caption{\textbf{Covariate shift produced by each splitting strategy.} Cumulative distribution of
+  each test molecule's distance from the training fold, $1 - $ its mean Tanimoto to its five nearest
+  training neighbours --- the same quantity Figure~\ref{fig:shift} averages to one point per fold.
+  A curve further right is a fold whose molecules sit further from anything seen in training; a
+  \emph{steeper} curve is a fold whose molecules are uniformly distant rather than a mixture. Five
+  seeds are pooled per fold. The dashed reference is the random split's test fold, this paper's
+  in-distribution control, rather than the training fold: a training molecule is scored against a
+  set containing itself, which pulls its distance toward zero by roughly $0.11$ and would overstate
+  every gap here by about that much. The sixth panel averages the five endpoint curves with equal
+  weight --- pooling molecules instead would let AqSolDB's 882-molecule folds outvote Caco-2's 82 by
+  an order of magnitude.}
+  \label{fig:shiftcdf}
+\end{figure}
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{Shift severity per split, as a distance between distributions.}}
+  \label{tab:shiftcdf}
+  \small
+  \input{tables/generated/tab_shiftcdf}
+\end{table}
+
+\paragraph{The ordering is the same on every dataset.} UMAP-cluster holdout is the most shifted split
+on \nUmapMostShifted{} of \nEndpoints{} endpoints (KS \ksUmapLo{}--\ksUmapHi{} against the
+in-distribution fold), scaffold holdout the least (\ksScaffoldLo{}--\ksScaffoldHi{}), with the two
+property splits between them (\ksMwLo{}--\ksMwHi{} for molecular weight,
+\ksLogpLo{}--\ksLogpHi{} for cLogP) and swapping places by endpoint. That consistency is what
+licenses treating \emph{split} as a severity axis in Figure~\ref{fig:shift} rather than as five
+unordered conditions. It also puts a number on a choice usually made by convention: a scaffold split,
+the field's default answer to ``test out of distribution'', produces roughly half the distributional
+shift of holding out a UMAP cluster, and on lipophilicity a quarter of it.
+
+\paragraph{The splits differ in spread, not only in location.} An in-distribution fold is a
+\emph{mixture} --- its 10th--90th percentile spans up to \widthIdMax{} --- containing molecules that
+sit next to training data and molecules that do not. A UMAP fold is narrow and uniformly distant,
+down to \widthUmapMin{} on Caco-2. Two folds can therefore share a mean distance and contain
+entirely different molecules, which is the most likely reason Figure~\ref{fig:shift}'s trajectories
+rise and fall rather than climbing: mean distance is a poor summary of a fold whose shape changes
+with the split that made it. We report the mean anyway, because it is what the outcome analysis is
+indexed by, but Figure~\ref{fig:shiftcdf} is what it is a summary of.
+
 \section{Benefit against shift severity}
 \label{app:shift}
 
-\begin{figure}[h]
+Appendix~\ref{app:shiftcdf} establishes that the four splits really do move the test fold, and by
+how much. This asks the question that matters for the method: does the benefit follow. It is the
+premise \ttt{} rests on and the one most often asserted rather than measured, so both halves of the
+answer are here --- the trend, and how loose it is.
+
+\begin{figure}[!ht]
   \centering
   \includegraphics[width=\linewidth]{figures/generated/fig_shift}
   \caption{\textbf{\ttt{} benefit against distance from the training distribution.} One trajectory

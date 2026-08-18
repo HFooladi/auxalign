@@ -32,8 +32,10 @@ $|r| = |\mathrm{corr}(\text{cLogP}, y)|$ measured across the dataset: AqSolDB ($
 lipophilicity ($\domLipo{}$), Caco-2 permeability ($\domCaco{}$), acute oral toxicity
 ($\domLdfifty{}$) and microsomal clearance ($\domClearance{}$). Each is split four ways to induce
 chemical-space shift --- by Murcko scaffold, by UMAP cluster, and by holding out the heavy or the
-lipophilic tail --- with a random split retained as an in-distribution control. All headline numbers
-are computed on the shifted splits. We note that the two endpoints this literature most often
+lipophilic tail --- with a random split retained as an in-distribution control. The four are not
+equivalent, and Appendix~\ref{app:shiftcdf} measures how far each moves the test fold: UMAP holdout
+is the most severe on every endpoint and scaffold holdout roughly half as severe. All headline
+numbers are computed on the shifted splits. We note that the two endpoints this literature most often
 benchmarks on are the two where cLogP is \emph{most} dominant, which is the confound this design is
 built to break.
 
