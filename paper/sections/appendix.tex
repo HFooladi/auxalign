@@ -521,7 +521,9 @@ auxiliary ladder; it clears on \nEncAgree{} of \nEndpoints{} endpoints.
   \includegraphics[width=\linewidth]{figures/generated/fig_overadapt}
   \caption{\textbf{``Harmless'' is an artifact of measuring at one step size.} $\Delta$MAE against
   step count $K$, one panel per auxiliary task, one line per learning rate (sequential shading:
-  $10^{-4}$ light to $10^{-2}$ dark), instance arm, shifted splits. Negative is better; the axis is
+  $10^{-4}$ light to $10^{-2}$ dark), instance arm, shifted splits. Panels do not share a scope: each
+  task was measured only on the endpoints whose validation ranking reached it, and the count each
+  panel averages over is printed in its title. Negative is better; the axis is
   symmetric-log because the destructive tail spans two orders of magnitude. The selected descriptors
   have a wide regime in which they help; an information-free target has \emph{none}, sitting at zero
   for small steps and doing severe damage at large ones --- up to \worstCaseNull{} of baseline error.
