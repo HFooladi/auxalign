@@ -170,3 +170,146 @@ Table 4 currently describes a different molecule set from every other table. Re-
 instead?", and it has to answer it for the task the headline uses, which on Caco-2 is `tpsa` and not
 `clogp`. No prediction is registered — `docs/06` established the comparison is unresolved at this
 sample size, and nothing here changes the power.
+
+---
+
+## 7. Scoring §6's predictions (both control arms completed 2026-08-17)
+
+Run health: **62,400 rows at `curation="v1"`, zero skips, zero errors**, the full grid (5 endpoints
+× 10–11 tasks × 5 splits × 2 encoders × 5 seeds × 2 arms × 4 K × 3 lr). The headline configuration
+— `instance`, K=10, lr=1e-3, shifted splits only — yields **2075 cells** after the divergence rule
+drops 5.
+
+One operational note. GPU 2's queue reached `phase3_tail_ld50.yaml` after GPU 3 had already run
+that shard, so ld50 was computed twice. The shard in `results/ttt_shards/tail_ld50/` merges into
+`results/phase3_ttt.jsonl` for **0 new rows**; 3000 of its 6000 keys disagree at ~1e-5, all on the
+D-MPNN, which is the documented CUDA nondeterminism and not a discrepancy. Nothing was merged.
+
+### Prediction 1 — selected (ranks 1–3) beats the tail (ranks 4–8) on ≥4 of 5. **HELD, 4/5.**
+
+Improvement as % of base MAE, paired by trunk (40 trunks per endpoint: 4 shifted splits × 2
+encoders × 5 seeds), each trunk contributing its mean over the selected tasks against its mean over
+the tail tasks.
+
+| endpoint | selected | tail | diff | wins | p (Wilcoxon) | floor cleared |
+|---|---|---|---|---|---|---|
+| aqsoldb | +1.75% | +0.48% | **+1.27** | 36/40 | 1.5e-07 | 2/3 |
+| caco2_wang | +2.78% | +1.59% | **+1.19** | 22/40 | 0.070 | 2/3 |
+| lipophilicity | +0.69% | +0.13% | **+0.56** | 34/40 | 3.7e-09 | 3/3 |
+| ld50_zhu | +0.43% | +0.21% | **+0.22** | 32/40 | 9.4e-05 | 0/3 |
+| clearance_microsome | −0.14% | +0.02% | −0.15 | 26/40 | 0.026 | 0/3 |
+
+**The registered statistic is the mean, and by the mean this is 4/5.** It is worth recording that
+the mean and the rank test disagree on clearance and point in opposite directions: the median paired
+difference there is **+0.064**, the sign count favours the selected group 26/40, and the Wilcoxon is
+"significant" at p=0.026 *in the direction opposite the mean*. One trunk drives it — `(mw, dmpnn,
+seed 2)` at **−11.92**, against a full range of [−11.92, +1.42]. Excluding that single cell turns
+the mean to +0.15 and the result to 5/5.
+
+I am reporting 4/5 because that is the statistic that was registered, not the one that reads better
+after the fact. But an endpoint whose group comparison hinges on one D-MPNN cell is not evidence
+that selection *fails* there either; the honest reading is that clearance is uninformative in both
+directions, which is what prediction 3 said would happen.
+
+Caco-2 is the mirror image: the largest mean gap (+1.19) with the weakest sign test (22/40,
+p=0.070), because `tpsa` at +3.92% carries the group while `hba` at +1.45% dilutes it. Its paired
+differences run [−12.91, +23.30], again with the extreme cells on the D-MPNN — the same encoder
+disagreement Appendix "The two encoders do not agree" documents.
+
+### Prediction 2 — Spearman(val rank, realized ΔMAE) in 0.2–0.6, pooled. **Depends on the pooling; not a clean call.**
+
+| pooling | ρ | p |
+|---|---|---|
+| raw, all 40 (endpoint, task) points | **+0.362** | 0.022 |
+| improvement z-scored within endpoint first | **+0.630** | 1.3e-05 |
+
+Sign convention: positive means a better validation rank produced a larger realized improvement.
+Per endpoint: aqsoldb +0.952, lipophilicity +0.714, caco2 +0.690, ld50 +0.619, clearance +0.143 —
+four of five above the top of the registered band.
+
+The registration said "pooled" without fixing which, and the two readings straddle the band's upper
+edge. Raw pooling mixes endpoints whose improvement scales differ by an order of magnitude, which
+compresses ρ; z-scoring removes that but is a choice made after seeing the data. **Both are
+reported and neither is designated the answer.** The pre-registration should have named the
+estimator, and that is the process lesson rather than a result.
+
+Either way the comparison the registration set up holds: this exceeds MolTTT's −0.403 in magnitude
+under one pooling and roughly matches it under the other.
+
+### Prediction 3 — separation weakest on ld50 and clearance. **HELD, exactly.**
+
+Ordered by the selected-minus-tail gap: aqsoldb +1.27, caco2 +1.19, lipophilicity +0.56, **ld50
++0.22, clearance −0.15**. The two smallest are precisely the two endpoints whose ladders clear 0/3
+of their own alignment floor (§2). The floor analysis and the outcome analysis agree about which
+endpoints have nothing to select from, which is the internal consistency check this prediction
+existed to run.
+
+### Prediction 4 — task identity does not travel. **HELD on ld50, FAILED on Caco-2.**
+
+| cell | realized improvement | realized rank of 8 | val rank |
+|---|---|---|---|
+| `tpsa` on ld50 | +0.08% | **8/8** | 8 |
+| `rdkit2d_pca8` on Caco-2 | +3.34% | **2/8** | 4 |
+
+`tpsa` behaves as predicted — top task on Caco-2, dead last on ld50. `rdkit2d_pca8` does not: at
+rank 4 by validation alignment it beat two of the three tasks the selection took (`hbd` +2.98%,
+`hba` +1.45%), losing only to `tpsa` at +3.92%.
+
+**This is a genuine miss and it is the informative one.** It says the rank-3 cut is not a sharp
+boundary — §2 already recorded that Caco-2's rank-3-to-rank-4 margin was among the smallest — and it
+is also why Caco-2's group test in prediction 1 is the weak one: a strong task sitting in the tail
+narrows the very gap that test measures. `docs/04` §12's anti-correlated-ladder claim survives for
+single-descriptor tasks and does not obviously survive for `rdkit2d_pca8`, which is a PCA of ~200
+descriptors and so is not a task identity in the same sense.
+
+### What the arm licenses that `docs/10` could not
+
+`docs/10` §5 could only claim the validation ranking reproduces the test-fold *alignment* ranking.
+With ranks 4–8 measured, the claim becomes one about outcomes over an 8-task pool:
+
+| claim | result | chance rate |
+|---|---|---|
+| val top-3 contains the realized best of 8 | **5/5** | (3/8)⁵, p = 0.0074 |
+| val rank-1 *is* the realized best of 8 | **3/5** | Binom(5, 1/8), p = 0.016 |
+
+Over the 3–4 tasks `docs/10` had, "top-3 contains the best" was close to vacuous. Over 8 it is not.
+The two endpoints where rank-1 is not the winner are ld50 (`rdkit2d_pca8` beat `atom_count`) and
+clearance (`delaney4` beat `clogp`) — the two with no ladder, where the ordering inside the selected
+set was never expected to mean anything.
+
+## 8. The multi-task control at v1, and its null arm
+
+480 rows at `curation="v1"` (5 endpoints × 4 aux × 4 shifted splits × 2 encoders × 3 seeds), with
+`tpsa` added as §6 required, plus a `null_random` arm run afterwards on the same grid.
+
+**TTT against multi-task training on the same task**, paired cell by cell over 24 shared cells:
+
+| endpoint | top task | multi-task | TTT | TTT wins | p |
+|---|---|---|---|---|---|
+| caco2_wang | `tpsa` | +0.16% | +3.08% | 17/24 | **0.016** |
+| aqsoldb | `clogp` | −0.24% | +2.43% | 18/24 | **0.011** |
+| lipophilicity | `clogp` | −0.36% | +0.82% | 18/24 | 0.074 |
+| ld50_zhu | `atom_count` | −1.67% | +0.48% | 13/24 | 0.360 |
+| clearance_microsome | `clogp` | +0.73% | +0.05% | 8/24 | 0.152 |
+
+**The null arm is what makes this decisive, and it was not pre-registered as a prediction because
+no prediction was needed.** Pairing each multi-task auxiliary against a random-target joint run on
+the *same* trunk:
+
+- **No auxiliary beats its own null on any endpoint.** Smallest p over 15 comparisons is **0.10**.
+- Pooled over 360 paired cells: aux **−0.310%**, null **+0.144%**, difference **−0.454%** (p = 0.26).
+- Multi-task training improves **148 of 360** cells — 41%, i.e. worse than a coin flip.
+
+So clearance's +0.73% for `clogp`, the one cell where multi-task beat TTT, is not an auxiliary
+effect: its own random-target control reads +0.59%. `docs/06` called this comparison "unresolved at
+this sample size". It is now resolved in the other direction — **multi-task training on these
+targets is a flat null**, and the remaining question is only whether TTT beats zero, which on two
+endpoints it does.
+
+## Reproduce §7–8
+
+```bash
+uv run auxalign merge --schema phase3 /tmp/check.jsonl \
+  results/phase3_ttt.jsonl results/ttt_shards/tail_ld50/phase3_ttt.jsonl   # expect 0 new rows
+uv run python scripts/paper/build_artifacts.py                             # emits the §7-8 macros
+```
