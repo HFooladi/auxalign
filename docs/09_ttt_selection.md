@@ -313,3 +313,81 @@ uv run auxalign merge --schema phase3 /tmp/check.jsonl \
   results/phase3_ttt.jsonl results/ttt_shards/tail_ld50/phase3_ttt.jsonl   # expect 0 new rows
 uv run python scripts/paper/build_artifacts.py                             # emits the §7-8 macros
 ```
+
+---
+
+## 9. Addendum — the selection *rule*, pre-registered 2026-08-18
+
+**Committed before `experiments/configs/phase2_v2_*.yaml` are run.** Nothing below reads a test
+label or a test-fold measurement.
+
+### Why this addendum exists
+
+§2 pre-registered a *list*: the twelve tasks the val-fold ranking chose across five endpoints. That
+list was derived from `results/phase2_design.jsonl`, which was produced before the main-head
+ordering bug was found (`CLAUDE.md`, "A model's trunk must not depend on which aux tasks the config
+lists"). Under that bug the trained trunk depended on how many auxiliary heads the config happened
+to build, so every alignment number in that file was measured on a trunk the corrected code will not
+reproduce.
+
+Everything is therefore re-run. That forces a choice about the selection, and the two options are
+not equally honest:
+
+- **Freeze the §2 list.** Keeps the original pre-registration intact, but the paper would then say
+  "we rank candidates by validation-fold gradient alignment" while reporting tasks that the
+  validation alignment *on the models it reports* did not select. Resampling the existing trunks
+  says the top-3 set survives on only 20–78% of draws depending on endpoint, so on at least one
+  endpoint the two would visibly disagree.
+- **Re-derive from the corrected run.** The stated procedure then literally produced the reported
+  tasks, on the reported models.
+
+We take the second, and remove the discretion that makes it questionable.
+
+### The rule
+
+> The selected auxiliary tasks are exactly what
+> `auxalign select-aux <new phase-2 file> --curation v1 --probe-which val --top 3` returns for each
+> endpoint, plus `clogp` appended as the common reference column where it is not already selected.
+> Whatever it returns is what Phase 3 runs and what the paper reports. No task is added, dropped or
+> reordered by hand.
+
+**Re-deriving is not post hoc, and the distinction is worth being precise about.** Blindness is a
+property of the information a choice consumes, not of the order in which things happened.
+Validation-fold alignment never reads a test label, so a selection made from it is blind whenever it
+is computed. The pre-registration exists to rule out a different failure — looking at TTT outcomes
+and keeping the tasks that worked — and that failure is ruled out here by the rule having no free
+parameters, not by its timestamp. A rule with nothing to tune is a stronger commitment than a list
+that could have been arrived at any number of ways.
+
+The honest residual risk is that these authors have already seen outcomes from the pre-fix run, so
+*choosing to re-derive* is itself a decision made with knowledge. That is why the rule is committed
+before the phase-2 arm it consumes exists, and why Phase 3 will run validation ranks **1–8** plus
+controls rather than only the selected three: whatever the ranking returns, the tasks it rejects
+have outcome data too, so no result depends on which way the boundary falls.
+
+### What is predicted, so it can be wrong
+
+- **The rule returns the §2 list on at least three of five endpoints.** Resampling puts the top-3
+  set's survival at 78% (caco2), 52% (aqsoldb), 34% (lipophilicity), 29% (ld50), 20% (clearance).
+- **Rank 1 is more stable than the set**, and most stable where a ladder clears the floor:
+  unchanged in 100% of resamples on aqsoldb, 90% on ld50, 75% on lipophilicity, against 32% on
+  clearance — the endpoint whose ladder clears nothing.
+- **Disagreement concentrates on clearance and ld50.** If instead the two selections disagree on
+  aqsoldb or lipophilicity while agreeing on clearance, the ranking is being moved by something
+  other than the noise this resampling models.
+
+The agreement between the §2 list and the rule's output is reported either way. It is a measurement
+of how reproducible the procedure is across trunks, which is what a reader deploying it needs to
+know, and it belongs in the paper whichever direction it falls.
+
+### What is re-run, and what is not
+
+| file | re-run | why |
+|---|---|---|
+| `phase2_design.jsonl` | yes | alignment measured on trunks the bug moved |
+| `phase3_ttt.jsonl` | yes | outcomes measured on those trunks |
+| `joint_baseline.jsonl` | yes | its `probe_mae` matched Phase 3's `base_mae` in 0 of 480 cells |
+| `shift_distances.npz` | **no** | featurization only; no model is involved |
+
+Seeds go from 3 to 5 on Phase 2 and the joint arm, matching Phase 3, so every trunk Phase 3 adapts
+has its own alignment measurement rather than a per-endpoint pooled one.
