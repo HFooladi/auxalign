@@ -82,19 +82,39 @@ prediction bias this study measures, so the order is not negotiable. Targets are
 train fold; all MAEs in the paper are reported as percentages of each cell's own unadapted baseline,
 which makes them invariant to that scaling.
 
-\paragraph{Encoders and heads.}
-Two encoders at opposite ends of the representational-entanglement axis. The fingerprint model is a
-2-layer MLP (width 512, ReLU, dropout 0.25) over 2048-bit Morgan fingerprints. The graph model is a
-D-MPNN (Chemprop architecture: messages on directed bonds, hidden 300, depth 3, mean-pooled over
-atoms). Every head is a single linear layer on the trunk output, so both the main head and each
-auxiliary head have a closed-form ridge optimum.
+\paragraph{Architecture and training.}
+Table~\ref{tab:architecture} is the complete specification --- architectures, capacities, parameter
+counts, optimization and the test-time adaptation grid --- sufficient to reproduce every number in
+this paper. Three choices in it are not arbitrary and are worth stating in words.
 
-\paragraph{Training.}
-Adam, learning rate $10^{-3}$, batch size 64, up to 60 epochs with early stopping on validation MAE
-(patience 15), best-epoch weights restored. The trunk sees \emph{only} the main loss --- the
-representation is therefore exactly the one a deployed property model would have, which is what makes
-any alignment measured on it transplantable. The multi-task arm of \S\ref{sec:multitask} is the sole
-exception and is trained identically except that one auxiliary loss is added to the objective.
+The two encoders sit at opposite ends of the representational-entanglement axis: a wide fingerprint
+MLP keeps auxiliary tasks nearly gradient-disjoint, while a graph encoder collapses them into a
+lower-rank shared representation. Running both is therefore a test of whether an auxiliary-task
+ranking is a fact about chemistry or about architecture, and Appendix~\ref{app:encoders} reports
+where the two disagree. They differ by \paramRatio{}$\times$ in trunk parameters
+(\nParamsMlp{} against \nParamsDmpnn{}), which is why the capacity is reported rather than assumed:
+two gradients in a million dimensions are near-orthogonal by construction, so a cosine is not
+comparable across widths without it.
+
+Every head is a single linear layer on the trunk output. That is what gives both the main head and
+each auxiliary head a closed-form ridge optimum, so no alignment number is contaminated by where an
+optimizer happened to stop.
+
+The trunk sees \emph{only} the main loss. The representation is therefore exactly the one a deployed
+property model would have, which is what makes an alignment measured on it transplantable. The
+multi-task arm of \S\ref{sec:multitask} is the sole exception, trained identically except that one
+auxiliary loss is added to the objective.
+
+\begin{table}[!ht]
+  \centering
+  \caption{\textbf{Architectures, capacities and hyperparameters.} Everything needed to reproduce
+  the results; the test-time adaptation grid is the last block, with the configuration all headline
+  numbers are reported at marked \emph{headline}.}
+  \label{tab:architecture}
+  \small
+  \setlength{\tabcolsep}{5pt}
+  \input{tables/generated/tab_architecture}
+\end{table}
 
 \paragraph{Head fitting, and why the ridge is selected on validation.}
 After trunk training, both the main head and every auxiliary head are placed at their exact ridge

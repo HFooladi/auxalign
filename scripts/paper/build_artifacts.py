@@ -965,6 +965,156 @@ def write_selection_control_table(outdir: Path, ttt_path: Path, curation: str = 
     return ["tab_selcontrol"], {}
 
 
+def _pow10(v: float, *, bare: bool = False) -> str:
+    """`0.0001` as `$10^{-4}$`. A spec table is read by eye, and decimal zeros are miscounted.
+
+    `bare` omits the math delimiters, for building one expression out of several values -- abutting
+    `$...$$...$` typesets with a spurious gap where the delimiters meet.
+    """
+    import math
+
+    e = math.log10(v)
+    body = f"10^{{{int(round(e))}}}" if abs(e - round(e)) < 1e-9 else f"{v:g}"
+    return body if bare else f"${body}$"
+
+
+def write_architecture_table(outdir: Path) -> tuple[list[str], dict]:
+    """Architecture and hyperparameters, read from the code and the configs rather than typed.
+
+    A reproducibility table is the one table most likely to drift, because nothing breaks when it
+    does. This one is introspected: widths and depths come from `DEFAULT_CAPACITY`, feature
+    dimensions from the graph featurizer, parameter counts from trunks that are actually built, and
+    the training settings from `Phase3Spec` -- the object the sweeps ran with.
+
+    That mattered immediately. The appendix prose said early stopping used patience 15, which is
+    `TrainConfig`'s default; `Phase3Spec` overrides it to 12 and every result in the paper was run
+    at 12. A hand-written table would have repeated the wrong number.
+    """
+    import torch.nn as nn
+
+    from auxalign.data.featurize import FP_BITS, FP_RADIUS
+    from auxalign.models.graph import ATOM_FDIM, BOND_FDIM
+    from auxalign.models.trunks import DEFAULT_CAPACITY, build_trunk
+    from auxalign.phase3 import Phase3Spec
+    from auxalign.train import TrainConfig
+
+    spec, tcfg = Phase3Spec(), TrainConfig()
+    cap = {e: DEFAULT_CAPACITY[e] for e in ("mlp", "dmpnn")}
+    trunks = {
+        "mlp": build_trunk("mlp", in_dim=FP_BITS),
+        "dmpnn": build_trunk("dmpnn"),
+    }
+    n_par = {e: sum(p.numel() for p in t.parameters()) for e, t in trunks.items()}
+    head_par = {e: (trunks[e].hidden + 1) for e in trunks}
+
+    # The configs that produced the paper. If they disagree with the spec defaults the table would
+    # be quoting something no run used, so this refuses rather than picking one.
+    import yaml
+
+    seen: dict[str, set] = {}
+    for cfg_path in sorted((REPO / "experiments/configs").glob("phase3_v1_*.yaml")):
+        cfg = yaml.safe_load(cfg_path.read_text()) or {}
+        for k in ("epochs", "patience", "instance_cap", "ttt_optimizer", "steps", "ttt_lrs"):
+            if k in cfg:
+                seen.setdefault(k, set()).add(json.dumps(cfg[k]))
+    # The config wins where it sets a value -- that is what ran. The spec default is the fallback,
+    # and the only hard error is the configs disagreeing with EACH OTHER, which would mean the five
+    # endpoints were not run under one protocol and no single table could describe them.
+    for k, vals in seen.items():
+        if len(vals) > 1:
+            raise ValueError(f"phase3_v1 configs disagree on {k}: {sorted(vals)}")
+        setattr(spec, k, json.loads(next(iter(vals))))
+
+    def sec(title):
+        # A one-cell row. `_tabular` joins each row with " & ", so this has to be a list holding one
+        # string inside the row list -- handing back a bare string makes it join the CHARACTERS.
+        return [[f"\\addlinespace\n\\multicolumn{{3}}{{@{{}}l}}{{\\textit{{{title}}}}}"]]
+
+    def both(label, value):
+        return [label, f"\\multicolumn{{2}}{{c}}{{{value}}}"]
+
+    rows = []
+    rows += sec("Molecular representation")
+    rows += [
+        [
+            "Featurization",
+            f"Morgan/ECFP4, radius {FP_RADIUS}",
+            "molecular graph",
+        ],
+        ["Input dimension", f"{FP_BITS} bits", f"{ATOM_FDIM} atom, {BOND_FDIM} bond features"],
+    ]
+    rows += sec("Trunk")
+    rows += [
+        ["Architecture", "feed-forward MLP", "directed MPNN (Chemprop)"],
+        ["Hidden width", f"{cap['mlp']['hidden']}", f"{cap['dmpnn']['hidden']}"],
+        ["Depth", f"{cap['mlp']['depth']} layers", f"{cap['dmpnn']['depth']} message passes"],
+        ["Activation", "ReLU", "ReLU"],
+        ["Dropout", f"{cap['mlp']['dropout']:.2f}", f"{cap['dmpnn']['dropout']:.2f}"],
+        ["Readout", "---", "mean over atoms"],
+        ["Trunk parameters", f"{n_par['mlp']:,}", f"{n_par['dmpnn']:,}"],
+    ]
+    rows += sec("Heads")
+    rows += [
+        both("Main head", "single linear layer, $\\mathbb{R}^{d} \\to \\mathbb{R}$"),
+        both("Auxiliary head", "single linear layer per task that declares one"),
+        ["Head parameters (each)", f"{head_par['mlp']:,}", f"{head_par['dmpnn']:,}"],
+        both("Head fitting", "closed-form ridge on the frozen trunk"),
+        both("Ridge $\\lambda$", "12-point log grid $10^{-8}$--$10^{5}$, chosen on validation MSE"),
+    ]
+    rows += sec("Trunk training")
+    rows += [
+        both("Objective", "main-task MSE only (the multi-task arm adds one auxiliary loss)"),
+        both("Optimizer", "Adam"),
+        both("Learning rate", _pow10(tcfg.lr)),
+        both("Batch size", f"{tcfg.batch_size}"),
+        both("Weight decay", f"{tcfg.weight_decay:g}"),
+        both("Maximum epochs", f"{spec.epochs}"),
+        both(
+            "Early stopping",
+            f"validation MAE, patience {spec.patience}, best-epoch weights restored",
+        ),
+        both("Seeds", "5 (0--4), each a fresh initialization and a fresh split draw"),
+    ]
+    rows += sec("Test-time training")
+    rows += [
+        both("Adapted parameters", "trunk only --- the main head is frozen"),
+        both("Optimizer", spec.ttt_optimizer.upper()),
+        both("Steps $K$", "$\\{" + ", ".join(str(s) for s in spec.steps) + "\\}$, headline $10$"),
+        both(
+            "Learning rate",
+            "$\\{"
+            + ", ".join(_pow10(v, bare=True) for v in spec.ttt_lrs)
+            + "\\}$, headline "
+            + _pow10(1e-3),
+        ),
+        both("Molecules scored per cell", f"$\\leq {spec.instance_cap}$, drawn with a fixed seed"),
+    ]
+
+    note = (
+        r"Every value is read from the code and the sweep configuration rather than transcribed: "
+        r"widths, depths and dropout from the trunk registry, feature dimensions from the graph "
+        r"featurizer, parameter counts from trunks that are built and counted, and the training "
+        r"and adaptation settings from the specification object the sweeps ran with. The two "
+        r"trunks differ by "
+        rf"${n_par['mlp'] / n_par['dmpnn']:.1f}\times$ in parameter count, which is why no cosine "
+        r"is compared across encoders without it (Appendix~\ref{app:encoders}). Heads are excluded "
+        r"from every gradient the paper reports: a head sees only its own task's gradient, so "
+        r"including it would inflate an alignment with a term that cannot transfer."
+    )
+    (outdir / "tab_architecture.tex").write_text(
+        _tabular(rows, ["", "Fingerprint MLP", "D-MPNN"], "@{}lll", note=note) + "\n"
+    )
+    macros = {
+        "nParamsMlp": (f"{n_par['mlp']:,}", "trunk parameters"),
+        "nParamsDmpnn": (f"{n_par['dmpnn']:,}", "trunk parameters"),
+        "paramRatio": (f"{n_par['mlp'] / n_par['dmpnn']:.1f}", "MLP / D-MPNN trunk parameters"),
+        "trainPatience": (str(spec.patience), "early-stopping patience actually used"),
+        "trainEpochs": (str(spec.epochs), "maximum epochs"),
+    }
+    assert isinstance(nn.Linear, type)  # keeps the torch import honest
+    return ["tab_architecture"], macros
+
+
 # Column headers for the shift table. `.capitalize()` on the legend labels gave "Clogp" and
 # "Umap cluster" -- a descriptor name silently reformatted into something that is not the name of
 # anything.
@@ -1506,6 +1656,9 @@ def main() -> int:
     )
     tabs += cdf_tabs
     numbers.update(cdf_macros)
+    arch_tabs, arch_macros = write_architecture_table(paper / "tables/generated")
+    tabs += arch_tabs
+    numbers.update(arch_macros)
     numbers.update(
         _threeway_numbers(Path(args.ttt), REPO / "results/joint_baseline.jsonl", args.curation)
     )

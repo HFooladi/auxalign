@@ -1,6 +1,6 @@
 %% GENERATED FILE -- do not edit by hand.
 %% Regenerate with: make -C paper artifacts
-%% Built 2026-08-18 from commit 882e004
+%% Built 2026-08-18 from commit 80874a3
 %% Input digest: 0275b3a43c52  (phase3_ttt.jsonl, joint_baseline.jsonl)
 %%
 %% results/ is NOT version controlled, so the digest above is the provenance: it changes
@@ -103,6 +103,8 @@
 \newcommand{\nHelped}{3}  % endpoints with a selected task above their own null floor (docs/09 §2)
 \newcommand{\nJointBeatsNull}{0}  % aux significantly better than its own null
 \newcommand{\nJointVsNull}{15}  % aux-vs-null comparisons in the joint arm
+\newcommand{\nParamsDmpnn}{205,800}  % trunk parameters
+\newcommand{\nParamsMlp}{1,311,744}  % trunk parameters
 \newcommand{\nRowsMulti}{12}  % endpoint x aux rows in Table 2
 \newcommand{\nSelBeatsTail}{4}  % endpoints, by mean
 \newcommand{\nSelBeatsTailSig}{3}  % endpoints, mean and p<0.05
@@ -123,6 +125,7 @@
 \newcommand{\oraclePctMlp}{14.9\%}  % oracle ceiling, mlp only, pooled over endpoints
 \newcommand{\pBestInTop}{0.007}  % binomial, chance 3/8
 \newcommand{\pBestIsTop}{0.016}  % binomial, chance 1/8
+\newcommand{\paramRatio}{6.4}  % MLP / D-MPNN trunk parameters
 \newcommand{\rankAgreeHi}{0.93}  % max
 \newcommand{\rankAgreeLo}{0.70}  % min Spearman(val ranking, test ranking)
 \newcommand{\rhoEncAqsoldb}{+0.65}  % Spearman(MLP, D-MPNN) over the eligible ladder
@@ -160,6 +163,8 @@
 \newcommand{\shiftPctMw}{3.1\%}  % selected task on the mw split
 \newcommand{\spreadAcross}{4.2}  % max-min of the selected task across endpoints
 \newcommand{\spreadCaco}{4.3}  % max-min across aux tasks, Caco-2
+\newcommand{\trainEpochs}{60}  % maximum epochs
+\newcommand{\trainPatience}{12}  % early-stopping patience actually used
 \newcommand{\travelCaco}{2/8}  % rdkit2d_pca8 realized rank on caco2_wang
 \newcommand{\travelCacoPct}{3.33\%}  % rdkit2d_pca8 on caco2_wang
 \newcommand{\travelLdfifty}{8/8}  % tpsa realized rank on ld50_zhu

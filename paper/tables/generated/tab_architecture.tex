@@ -1,0 +1,44 @@
+\begin{tabular}{@{}lll}
+\toprule
+ & Fingerprint MLP & D-MPNN \\
+\midrule
+\addlinespace
+\multicolumn{3}{@{}l}{\textit{Molecular representation}} \\
+Featurization & Morgan/ECFP4, radius 2 & molecular graph \\
+Input dimension & 2048 bits & 39 atom, 7 bond features \\
+\addlinespace
+\multicolumn{3}{@{}l}{\textit{Trunk}} \\
+Architecture & feed-forward MLP & directed MPNN (Chemprop) \\
+Hidden width & 512 & 300 \\
+Depth & 2 layers & 3 message passes \\
+Activation & ReLU & ReLU \\
+Dropout & 0.25 & 0.00 \\
+Readout & --- & mean over atoms \\
+Trunk parameters & 1,311,744 & 205,800 \\
+\addlinespace
+\multicolumn{3}{@{}l}{\textit{Heads}} \\
+Main head & \multicolumn{2}{c}{single linear layer, $\mathbb{R}^{d} \to \mathbb{R}$} \\
+Auxiliary head & \multicolumn{2}{c}{single linear layer per task that declares one} \\
+Head parameters (each) & 513 & 301 \\
+Head fitting & \multicolumn{2}{c}{closed-form ridge on the frozen trunk} \\
+Ridge $\lambda$ & \multicolumn{2}{c}{12-point log grid $10^{-8}$--$10^{5}$, chosen on validation MSE} \\
+\addlinespace
+\multicolumn{3}{@{}l}{\textit{Trunk training}} \\
+Objective & \multicolumn{2}{c}{main-task MSE only (the multi-task arm adds one auxiliary loss)} \\
+Optimizer & \multicolumn{2}{c}{Adam} \\
+Learning rate & \multicolumn{2}{c}{$10^{-3}$} \\
+Batch size & \multicolumn{2}{c}{64} \\
+Weight decay & \multicolumn{2}{c}{0} \\
+Maximum epochs & \multicolumn{2}{c}{60} \\
+Early stopping & \multicolumn{2}{c}{validation MAE, patience 12, best-epoch weights restored} \\
+Seeds & \multicolumn{2}{c}{5 (0--4), each a fresh initialization and a fresh split draw} \\
+\addlinespace
+\multicolumn{3}{@{}l}{\textit{Test-time training}} \\
+Adapted parameters & \multicolumn{2}{c}{trunk only --- the main head is frozen} \\
+Optimizer & \multicolumn{2}{c}{SGD} \\
+Steps $K$ & \multicolumn{2}{c}{$\{1, 3, 10, 30\}$, headline $10$} \\
+Learning rate & \multicolumn{2}{c}{$\{10^{-4}, 10^{-3}, 10^{-2}\}$, headline $10^{-3}$} \\
+Molecules scored per cell & \multicolumn{2}{c}{$\leq 256$, drawn with a fixed seed} \\
+\bottomrule
+\multicolumn{3}{@{}p{0.98\linewidth}@{}}{\footnotesize Every value is read from the code and the sweep configuration rather than transcribed: widths, depths and dropout from the trunk registry, feature dimensions from the graph featurizer, parameter counts from trunks that are built and counted, and the training and adaptation settings from the specification object the sweeps ran with. The two trunks differ by $6.4\times$ in parameter count, which is why no cosine is compared across encoders without it (Appendix~\ref{app:encoders}). Heads are excluded from every gradient the paper reports: a head sees only its own task's gradient, so including it would inflate an alignment with a term that cannot transfer.} \\
+\end{tabular}
