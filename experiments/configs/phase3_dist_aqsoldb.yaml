@@ -1,0 +1,37 @@
+# Phase 3 --- the HEADLINE cell only, re-run to record per-molecule outcome against per-molecule
+# distance from train. Companion to `docs/09`; the analysis question is in `phase3.BIN_KEY_FIELDS`.
+#
+# Why a separate output file rather than resuming `phase3_ttt.jsonl`: every cell here is already
+# done there, so a resume would skip all of them and write no distance bins at all. The duplicate
+# cell records are a bonus rather than waste --- on the MLP path they must reproduce the originals
+# exactly, and that is a reproducibility check the project has never run.
+#
+# One (arm, K, lr) only. The full grid is 30x this and the paper reports its outcomes at
+# (instance, K=10, 1e-3); measuring the distance relationship anywhere else would be measuring a
+# configuration no claim rests on.
+
+name: phase3_dist
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2, 3, 4]
+regime: probe
+featurizer: morgan
+
+aux_tasks: ["aromprop", "atom_count", "clogp", "contrastive", "delaney4", "mw", "null_random", "oracle_residual", "rdkit2d_pca8", "rotb"]
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_optimizer: sgd
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+n_boot: 2000

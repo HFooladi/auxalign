@@ -63,6 +63,22 @@ TTT_KEY_FIELDS = [
 
 TTT_DIM_FIELDS = TTT_KEY_FIELDS + ["tier"]
 
+# A SECOND record shape, in its own file: one row per (cell, distance bin) rather than per cell.
+# `docs/09` measures whether a *fold* further from train benefits more, over 25 fold means with the
+# fold's mean distance as the x-coordinate. That coordinate is a poor summary -- `app:shiftcdf`
+# measures fold spreads from 0.09 to 0.51 -- and the comparison confounds distance with how the
+# split was built, since the most distant fold is also the only cluster holdout.
+#
+# These rows ask the same question *inside* one fold, where trunk, split, seed, auxiliary task and
+# step budget are all held fixed and the only thing that varies is where the molecule sits.
+#
+# Bins are **within-fold septiles of distance, not fixed global edges**. A UMAP fold spans 0.09 in
+# distance while a random fold spans 0.51, so global edges would put an entire UMAP fold in one or
+# two bins and destroy the resolution exactly where the shift is most severe. A rank position is
+# comparable across folds in a way an absolute distance is not.
+BIN_KEY_FIELDS = TTT_KEY_FIELDS + ["dist_bin"]
+N_DIST_BINS = 7
+
 TTT_MEASURE_FIELDS = [
     "n",
     "n_scaffolds",
@@ -129,6 +145,26 @@ def _clean(v):
     if isinstance(v, (np.floating, np.integer)):
         return _clean(v.item())
     return v
+
+
+BIN_MEASURE_FIELDS = [
+    "n_bin",
+    "mean_dist",
+    "mean_delta",
+    "median_delta",
+    "frac_helped_bin",
+    "spearman_dist_delta",
+]
+
+
+def bin_record(dims: dict, row: dict) -> dict:
+    """One (cell, distance bin) row. `dist_bin` is a key field, so bins dedup like cells do."""
+    rec = {k: _clean(dims.get(k)) for k in TTT_KEY_FIELDS}
+    rec["dist_bin"] = int(row["dist_bin"])
+    rec["tier"] = _clean(dims.get("tier"))
+    for k in BIN_MEASURE_FIELDS:
+        rec[k] = _clean(row.get(k, float("nan")))
+    return rec
 
 
 def ttt_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "") -> dict:
@@ -204,6 +240,15 @@ class Phase3Spec:
             return os.path.join(self.results_dir, fname)
         return results_path(fname)
 
+    def bins_checkpoint_path(self) -> str:
+        """Where the per-distance-bin rows go — a different shape, so a different file."""
+        import os
+
+        base = self.checkpoint_path()
+        return os.path.join(
+            os.path.dirname(base), os.path.basename(base).replace(".jsonl", "_bins.jsonl")
+        )
+
 
 def spec_from_yaml(path: str) -> Phase3Spec:
     import yaml
@@ -228,6 +273,16 @@ def _measure_ttt(
     delta = np.asarray(res["per_molecule_delta"], dtype=np.float64)
     used = np.asarray(res["rows"], dtype=int)
     scaffolds = [ep.scaffolds[i] for i in used]
+
+    # Distance from train for exactly the molecules that were adapted. Free: `annotate_shift` has
+    # already computed it and `instance_ttt` has already produced a per-molecule delta, so tying the
+    # two together costs no forward or backward pass.
+    dist = (
+        1.0 - np.asarray(ep.sim_to_train[used], dtype=np.float64)
+        if ep.sim_to_train is not None
+        else np.full(len(used), np.nan)
+    )
+    d_d = corr_pair(dist, delta)
 
     # The proxy, on exactly the molecules that were adapted — a paired comparison.
     cos = np.array([align_by_row[i]["cos_full"] for i in used], dtype=np.float64)
@@ -325,20 +380,64 @@ def _measure_ttt(
         "gate_frac_on": gv.get("eval_frac_gated_on"),
         "gate_beats_both": gv["beats_both"],
         "aux_informative": aux_fit.get("aux_informative"),
+        # Positive means the molecules further from train were helped LESS: `delta` is negative when
+        # adaptation helped, so a positive rank correlation with distance is a *negative* result for
+        # "adapt the out-of-distribution compounds".
+        "spearman_dist_delta": d_d["spearman"],
+        "pearson_dist_delta": d_d["pearson"],
+        "_bins": _dist_bin_rows(dist, delta, d_d["spearman"]),
         **(shift or {}),
     }
+
+
+def _dist_bin_rows(dist, delta, rho) -> list[dict]:
+    """Per-molecule outcome grouped into within-fold distance septiles.
+
+    Equal-count bins rather than equal-width: the point is to compare the near seventh of a fold
+    against its far seventh, and a fold whose molecules are all far apart in absolute terms should
+    still be split into seven populated groups.
+    """
+    out = []
+    if not np.isfinite(dist).any():
+        return out
+    order = np.argsort(dist, kind="stable")
+    for b, part in enumerate(np.array_split(order, N_DIST_BINS)):
+        if not len(part):
+            continue
+        d, m = dist[part], delta[part]
+        out.append(
+            {
+                "dist_bin": b,
+                "n_bin": int(len(part)),
+                "mean_dist": float(np.mean(d)),
+                "mean_delta": float(np.mean(m)),
+                "median_delta": float(np.median(m)),
+                "frac_helped_bin": float(np.mean(m < 0)),
+                "spearman_dist_delta": rho,
+            }
+        )
+    return out
 
 
 def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
     if spec.smoke:
         spec.endpoints, spec.splits, spec.seeds = ["synthetic"], ["mw"], [0]
+        # `synthetic` is pinned to raw (its generator emits both "OC" and "CO", so curating it
+        # collapses 240 molecules to 235 and rewrites 125 SMILES, moving every fast-test fixture).
+        # The loader's own pin is a `setdefault`, which an explicit `curation=` from the spec
+        # overrides -- so a smoke run inherited the sweep default and wrote `curation="v1"` rows for
+        # an endpoint that has no v1 arm. Harmless in the results (smoke files are throwaway) and
+        # confusing in exactly the way the curation axis is designed to prevent.
+        spec.curation = "raw"
         spec.aux_tasks = ["clogp", "null_random"]
         spec.steps, spec.epochs, spec.patience = [1, 3], 5, 5
         spec.instance_cap, spec.n_boot = 16, 200
 
     ckpt = Checkpoint(spec.checkpoint_path(), TTT_KEY_FIELDS)
+    bins = Checkpoint(spec.bins_checkpoint_path(), BIN_KEY_FIELDS)
     log(f"[{spec.name}] {spec.checkpoint_path()}")
     log(f"  {len(ckpt.records)} cells already done")
+    log(f"  {len(bins.records)} distance-bin rows already done -> {spec.bins_checkpoint_path()}")
 
     for ep_name in spec.endpoints:
         for split in spec.splits:
@@ -380,11 +479,11 @@ def run_phase3(spec: Phase3Spec, *, log=print) -> list[dict]:
                             curation=spec.curation,
                         )
                         log(f"  {ep_name}/{split}/seed{seed}: {len(ep.test)} test molecules")
-                    _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log)
+                    _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log, bins)
     return ckpt.records
 
 
-def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
+def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log, bins=None) -> None:
     cls_of = {a: registry.spec(a) for a, *_ in pending}
 
     def dims(aux, arm, k, lr):
@@ -494,7 +593,11 @@ def _run_trunk(spec, ep, encoder, hidden, seed, pending, ckpt, log) -> None:
                 )
                 continue
             m["secs"] = time.time() - t1
-            ckpt.append(ttt_record(dims(task.name, arm, k, lr), m))
+            d = dims(task.name, arm, k, lr)
+            ckpt.append(ttt_record(d, m))
+            for row in m.get("_bins") or []:
+                if bins is not None:
+                    bins.append(bin_record(d, row))
             log(
                 f"      {task.name:<16s} {arm:<8s} K={k:<2d} lr={lr:g} "
                 f"dMAE={m['delta_mae']:+.4f} "
