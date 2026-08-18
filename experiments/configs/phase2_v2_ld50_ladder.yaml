@@ -1,0 +1,65 @@
+# Phase 2 re-run at the corrected trunk (see CLAUDE.md, "A model's trunk must not depend on which
+# aux tasks the config lists", and docs/09 section 9). Identical to phase2_ld50_ladder.yaml except:
+#   * seeds 0-4 rather than 0-2, so every Phase-3 trunk has its own alignment measurement
+#   * a fresh output file -- the provenance guard refuses to resume the pre-fix one, correctly
+# Every other knob is unchanged, because the point is to remeasure the same protocol, not a new one.
+
+# Phase 2 — the design law. Can an aux task be ranked BEFORE it is run?
+#
+# Phase 1 said `clogp` aligns and Tier-C SSL does not. It did not say why, so the only transplant
+# advice it supports is "predict the endpoint's dominant physicochemical descriptor" — an
+# extrapolation from n=1 endpoint. This sweep measures the ladder and every a-priori predictor of it
+# on the SAME cell, so Spearman(score, cos) is a paired comparison.
+#
+# Gate 2: (2a) h == cos_M(w_main, w_aux) to 1e-5 — an identity, and a failure indicts the code;
+# (2b) some score form ranks the ladder at median Spearman >= 0.6 per trunk; (2c) the cross-task |h|
+# spread survives pinning every head to one ridge; (2d-i) `probe_embed_orth`, which forces h ~ 0 by
+# construction, collapses |cos| by >= 3x against `clogp`.
+#
+# 2c is the control that decides whether this phase has a subject at all. Phase 0 §5 measured
+# alignment as strongly monotone in the aux head's ridge, and alpha is validation-selected per cell,
+# so the cross-task h spread found in the Phase-1 records may be a ridge artifact. `train.py` has
+# always computed head_alpha; the Phase-1 runner dropped it before writing, which is why that file
+# cannot settle this and this one can.
+#
+# `logp` is in SPLITTERS, has never been run, and is here for factor F3: Phase 1 conjectured that
+# alignment tracks shift *along the aux target's own axis* rather than shift magnitude (umap is the
+# more shifted split, yet mw gave clogp the larger alignment). A logp-directed split is the arm that
+# separates those.
+#
+# Writes its own record shape to results/phase2_design.jsonl. The Phase-1 file stays frozen: it is
+# the published result, and the repo's rule is that differently-shaped records go to different files.
+
+name: phase2_design_v2
+
+endpoints: [ld50_zhu]
+curation: v1
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+regime: probe
+
+# `fixed` re-fits every closed-form head at one shared ridge (phase2.FIXED_ALPHA = 1.0). Tasks with
+# no closed-form ridge are recorded with a skip_reason in that arm rather than dropped.
+alpha_modes: [val, fixed]
+
+# Empty = the whole registry, now 30 tasks: the 24 of Phase 1 plus the six dissociation probes.
+aux_tasks: []
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+batch_size: 64
+lr: 0.001
+
+device: cuda
+cap: 512
+n_boot: 2000
+
+# Molecules per cell carrying the Gate-2a identity check. It compares an identity against itself, so
+# it needs precision, not a sample size.
+identity_rows: 16
