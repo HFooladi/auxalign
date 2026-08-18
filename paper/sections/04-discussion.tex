@@ -1,25 +1,32 @@
 \section{Discussion}
 \label{sec:discussion}
 
-The practical reading is short. Before running test-time training on a new endpoint, compute the
-correlation between each candidate auxiliary target and the label on the training fold. It costs one
-descriptor pass, it identifies the auxiliary task worth trying, and it bounds what that task can
-deliver: around a seventh of the available headroom where the correlation is strong, and nothing
-measurable once it is weak. The method is not the lever; the auxiliary target is.
+The practical reading is short. Before running test-time training on a new endpoint, rank the
+candidate auxiliary targets by gradient alignment on the validation fold and check whether the best
+clears that endpoint's own information-free floor. One descriptor pass and one probe identify the
+task worth adapting on, and say in advance whether any task is: adapting on a task the ranking
+selects beats adapting on one it rejects on \nSelBeatsTail{} of \nEndpoints{} endpoints, and the top
+three contain the best of \nTailPool{} on \nBestInTop{} ($p = \pBestInTop{}$).
 
-The same argument applies to reading results in this area. An improvement reported on one endpoint,
-at one step size, without a ceiling to divide by, is not portable --- not because it is wrong, but
-because none of the three quantities that would let a reader transfer it has been measured. All three
-are cheap. An oracle that adapts on the true residual costs one extra run per cell; a step-size grid
-costs a few more; and the correlation that predicts the outcome costs nothing at all.
+The floor check is the part most easily skipped. Where it passes, \ttt{} recovers up to \capSelCaco{}
+of an oracle adapting on the true residual; where it fails --- on two of \nEndpoints{} endpoints here
+--- benefit is bounded below \boundClearance{} and \boundLdfifty{} of baseline error and no selection
+rule recovers it, a negative visible before a model is trained. Reporting \ttt{} as working or not
+working on molecules, without naming the auxiliary task or whether it cleared a floor, reports the
+task and calls it the method.
+
+The same applies to reading results in this area. An improvement reported on one endpoint, at one
+step size, without a ceiling to divide by, is not portable --- none of the three quantities that
+would let a reader transfer it has been measured, and all three are cheap: an oracle costs one extra
+run per cell, a step-size grid a few more, and the alignment that predicts the outcome nothing.
 
 \paragraph{Limitations.}
 %% Kept in the body, not the appendix: a reader deciding whether to act on this needs them here.
 %% Compressed to a run-in list because the body must fit five pages; the content is unchanged.
-TTT versus multi-task training is unresolved at these seed counts
-(\S\ref{sec:multitask}). Two of \nEndpoints{} endpoints have $n<1200$, and two of five capture
-estimates span zero. The oracle is an \emph{empirical} ceiling under one arm and step budget, not a
-bound on what any adaptation procedure could achieve. We use two encoders, one architecture family
-each. Every endpoint is a regression task for which a correlated physicochemical descriptor
-exists --- a bioactivity endpoint, where none does, is untested and is the experiment this result
-most obviously demands next.
+Two of \nEndpoints{} endpoints have $n<1200$, with correspondingly wide intervals. The oracle is an
+\emph{empirical} ceiling under one arm and step budget, not a bound on what any adaptation procedure
+could achieve. The selection control orders the selected group against the rejected one but not the
+three tasks within it, whose margins sit inside the noise. Both encoders are single architecture
+families and disagree often enough that pooled numbers average a real split. Every endpoint is a
+regression task with a correlated physicochemical descriptor; a bioactivity endpoint, where none
+exists, is the experiment this most obviously demands next.

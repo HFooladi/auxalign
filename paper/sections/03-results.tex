@@ -46,10 +46,10 @@ solubility and \capSelCaco{} on Caco-2 --- third of five on cLogP dominance, cap
 any. Ordering endpoints by cLogP correlation predicts capture only while cLogP is the task one is
 forced to use.
 
-Benefit also rises with the severity of the shift, the premise the method rests on and one usually
-asserted rather than measured: pooled over endpoints the selected task recovers \shiftPctId{} of
+Benefit also rises with the severity of the shift --- the premise the method rests on, usually
+asserted rather than measured. Pooled over endpoints the selected task recovers \shiftPctId{} of
 baseline in distribution against \shiftPctMw{} on the most shifted split, directionally rather than
-monotonically in distance (Appendix~\ref{app:shift}).
+monotonically (Appendix~\ref{app:shift}).
 
 \subsection{The task can be chosen without test labels}
 \label{sec:selection}
@@ -63,10 +63,22 @@ floor, and the floor itself --- is computed without touching the fold the outcom
 Appendix~\ref{app:selection} shows the full field each choice was made from, and the selection was
 registered before the adaptation runs it predicts.
 
-The ranking is right about the set rather than the winner: its top three contain the best-performing
-deployable task on all \nEndpoints{} endpoints and its top \emph{one} does so on three of five, with
-both misses inverting pairs separated by less than the measurement noise. The transportable claim is
-``adapt on one of the top few by validation alignment'', not ``the top one is optimal''.
+Reproducing a ranking is not the same as improving an outcome, so we ran the tasks the ranking
+\emph{rejected}. Validation ranks 4--8 were measured on the identical grid, giving every endpoint
+\nTailPool{} auxiliary tasks with realized error data and turning the question into a comparison
+rather than an assertion (Table~\ref{tab:selcontrol}, pre-registered in
+Appendix~\ref{app:selcontrol}). Paired trunk by trunk, the selected group beats the rejected one on
+\nSelBeatsTail{} of \nEndpoints{} endpoints, \nSelBeatsTailSig{} of them at $p<0.05$. Against a pool
+of \nTailPool{}, the top three contain the best-performing task on \nBestInTop{} endpoints
+($p = \pBestInTop{}$ against its chance rate) and the top \emph{one} is the best on \nBestIsTop{}
+($p = \pBestIsTop{}$).
+
+The transportable claim is therefore ``adapt on one of the top few by validation alignment'', not
+``the top one is optimal''. The rank-3 cut is a convention rather than a discovered boundary: on
+Caco-2 the rank-4 task realizes \travelCacoPct{}, placing \travelCaco{} and beating two of the three
+taken. Rank predicts realized benefit at Spearman \rhoRankRaw{} pooled raw or \rhoRankZ{} with each
+endpoint standardized first --- both reported, since the two straddle the range registered in
+advance.
 
 Selection does not rescue every endpoint. On \nHelped{} of \nEndpoints{} the procedure finds a task
 whose alignment clears that endpoint's own information-free control; on the other two nothing does,
@@ -74,61 +86,47 @@ and the realized benefit is bounded below \boundClearance{} of baseline error on
 \boundLdfifty{} on acute toxicity. Those are endpoints whose labels no computable descriptor tracks
 --- visible from the training fold, before any model is adapted.
 
-Results pool the fingerprint MLP and the D-MPNN, which averages over a real disagreement: they rank
-the ladder alike on \nEncAgree{} of \nEndpoints{} endpoints, and on Caco-2 the D-MPNN gains
-\selPctCacoDmpnn{} where the MLP gains \selPctCacoMlp{} --- while on clearance the MLP is ahead. We
-pool because no conclusion here turns on the architecture, not because the two agree
-(Appendix~\ref{app:encoders}).
+Results pool the fingerprint MLP and the D-MPNN, which averages over a real disagreement --- they
+rank the ladder alike on \nEncAgree{} of \nEndpoints{} endpoints, and Caco-2 splits
+\selPctCacoDmpnn{} against \selPctCacoMlp{}. We pool because no conclusion turns on the
+architecture, not because the two agree (Appendix~\ref{app:encoders}).
 
 \subsection{Auxiliary objectives that never help, and eventually destroy}
 \label{sec:overadapt}
 
-Auxiliary objectives are routinely reported as neutral when they fail to help --- harmless to try. At
-the single setting these results are usually measured at, ours agree: denoising, feature-statistic
+Auxiliary objectives that fail to help are routinely reported as neutral --- harmless to try. At the
+single setting these results are usually measured at, ours agree: denoising, feature-statistic
 matching and an information-free random target all sit at zero. That is an artifact of the step size.
-At learning rate $10^{-2}$ and $K=30$ the random target costs \worstCaseNull{} of baseline error, and
-a well-chosen task is not immune but merely forgiving --- TPSA on Caco-2 is the strongest result here
-at $(10^{-3}, K{=}10)$ and actively harmful at $(10^{-2}, K{=}10)$. So a null reported at one
-$(\mathrm{lr}, K)$ is weak evidence about an auxiliary task, and the claim that a poorly chosen one
-is at worst neutral is false: it is neutral only where the step size is too small for anything to
-happen. Appendix~\ref{app:overadapt} gives the surface.
+At $(10^{-2}, K{=}30)$ the random target costs \worstCaseNull{} of baseline error, and a well-chosen
+task is forgiving rather than immune --- TPSA on Caco-2 is the strongest result here at
+$(10^{-3}, K{=}10)$ and harmful at $(10^{-2}, K{=}10)$. A poorly chosen auxiliary task is neutral
+only where the step size is too small for anything to happen (Appendix~\ref{app:overadapt}).
 
 \subsection{The molecule cannot be chosen}
 \label{sec:gate}
 
-The task can be chosen without labels. The finer-grained version of the same question cannot.
-Equation~\ref{eq:decomp} suggests a deployable rule: $\operatorname{sign}(\raux)\cdot\hgeom$ is
-computable at test time, so if it predicted whether adaptation helps a \emph{given molecule}, one
-could adapt selectively and skip the rest. It does not. Pooled over trunks the induced gate reaches
-ROC AUC \gateAuc{} \gateAucCI{}, and it beats both always-adapting and never-adapting in a small
-minority of cells. All of the predictive power sits in $\operatorname{sign}(\rmain)$ --- the sign of
-the model's own error, which is exactly what is unavailable without the label.
+The task can be chosen without labels; the finer-grained version of the question cannot.
+Equation~\ref{eq:decomp} suggests a deployable rule --- $\operatorname{sign}(\raux)\cdot\hgeom$ is
+computable at test time, so if it predicted whether adaptation helps a \emph{given molecule} one
+could adapt selectively. It does not: pooled over trunks the induced gate reaches ROC AUC \gateAuc{}
+\gateAucCI{} and beats both always- and never-adapting in a small minority of cells. All of the
+predictive power sits in $\operatorname{sign}(\rmain)$, the sign of the model's own error, which is
+exactly what the label would have supplied.
 
-This is the paper's title in one contrast. Adaptation should be applied uniformly with a well-chosen
-auxiliary task, not gated per molecule, and the gap between those two statements is where the
-remaining headroom in Table~\ref{tab:headline} sits.
+This is the title in one contrast: adaptation should be applied uniformly with a well-chosen
+auxiliary task, not gated per molecule. The gap is where the headroom in Table~\ref{tab:headline}
+sits.
 
 \subsection{TTT against multi-task training}
 \label{sec:multitask}
 
-Any test-time result invites one question: if descending an auxiliary loss at inference lowers error,
-why not put that loss in the training objective and pay nothing at test time? We ran that comparison
-on all \nEndpoints{} endpoints, on the task each endpoint's selection actually chose
-(Appendix~\ref{app:multitask}). The answer is conditional, and it favours TTT exactly where TTT
-works. Paired within each cell --- both arms share a no-adaptation baseline, so the comparison is
-within-model --- test-time training beats multi-task training on \twWinsAqsoldb{} cells for aqueous
-solubility ($p = \twPAqsoldb{}$) and \twWinsCaco{} for Caco-2 ($p = \twPCaco{}$). Lipophilicity is a
-trend (\twWinsLipo{}, $p = \twPLipo{}$) and acute toxicity indistinguishable (\twWinsLdfifty{},
-$p = \twPLdfifty{}$).
-
-On clearance the comparison reverses: multi-task training gains where TTT gains nothing
-(\twWinsClearance{} cells to TTT). On an endpoint with no aligned computable descriptor, the training
-objective is the better place to put the auxiliary loss --- which is the same finding as
-Section~\ref{sec:selection} seen from the other side, and a sharper statement of it. The auxiliary
-task decides not merely whether TTT helps but whether test-time adaptation is the right mechanism.
-
-Where the two cannot be separated, that is because multi-task's $\Delta$ is a \emph{between-model}
-difference carrying the full variance of a training run --- its intervals are
-\ciWidthMin--\ciWidthMax$\times$ wider --- not because the two are known to be equal. Training
-jointly on an information-free target moves error by \jointNull{} \jointNullCI{}, so none of this is
-the regularization any second objective would supply.
+If descending an auxiliary loss at inference lowers error, why not put it in the training objective
+and pay nothing at test time? On these targets, training on it is a null. Across \nJointVsNull{}
+(endpoint, task) comparisons, each auxiliary paired against an information-free target on the
+\emph{same} trunk, \nJointBeatsNull{} separate from their own null --- smallest $p$
+\jointNullMinP{} --- and only \jointImproved{} multi-task cells improve on the unadapted probe.
+Test-time training on the same loss beats it on \twWinsAqsoldb{} cells for aqueous solubility
+($p = \twPAqsoldb{}$) and \twWinsCaco{} for Caco-2 ($p = \twPCaco{}$), with lipophilicity a trend
+(\twWinsLipo{}, $p = \twPLipo{}$) and acute toxicity indistinguishable (\twWinsLdfifty{},
+$p = \twPLdfifty{}$). Where an auxiliary loss helps, inference is where it has to be spent
+(Appendix~\ref{app:multitask}).

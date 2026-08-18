@@ -358,11 +358,32 @@ exactly that (49.5\% of molecules improved, harm tail $1.3\times$ heavier).
 \section{The multi-task comparison, per endpoint}
 \label{app:multitask}
 
-Section~\ref{sec:multitask} reports this comparison pooled; the per-endpoint breakdown is here
-because it is a negative result about resolution rather than a finding, and the body has five pages.
-The multi-task arm is trained exactly as in Appendix~\ref{app:detail} except that one auxiliary loss
-is added to the training objective, and its MAE is scored on the same capped molecule set as the
-unadapted baseline, so the two columns describe the same molecules.
+Section~\ref{sec:multitask} states the verdict; the per-endpoint breakdown is here because the body
+has five pages. The multi-task arm is trained exactly as in Appendix~\ref{app:detail} except that one
+auxiliary loss is added to the training objective, and its MAE is scored on the same capped molecule
+set as the unadapted baseline, so the two columns describe the same molecules.
+
+\paragraph{The null arm, and why it settles the comparison.} Read on its own,
+Table~\ref{tab:multitask} is inconclusive: multi-task point estimates are frequently the larger ones,
+but every multi-task interval spans zero, because it is a \emph{between-model} difference carrying
+the full variance of a training run while \ttt{} is a \emph{within-model paired} one --- the
+intervals are \ciWidthMin--\ciWidthMax$\times$ wider. Comparing two arms whose intervals both span
+zero establishes nothing, and an earlier version of this work stopped there.
+
+The resolution is not more seeds but a second control. Each auxiliary was re-run jointly against an
+information-free target on the \emph{same} trunk, so the contrast differences out the training run
+and asks only whether the descriptor did anything a random second objective would not. It did not, on
+any endpoint: over \nJointVsNull{} (endpoint, task) comparisons, \nJointBeatsNull{} separate from
+their own null and the smallest $p$ is \jointNullMinP{}. Relative to the random target an auxiliary
+loss in the training objective moves error by \vsNullClogp{} \vsNullClogpCI{} for cLogP,
+\vsNullAtom{} \vsNullAtomCI{} for atom count and \vsNullTpsa{} \vsNullTpsaCI{} for TPSA, and only
+\jointImproved{} multi-task cells improve on the unadapted probe at all.
+
+This also disposes of the one cell that appears to favour multi-task training. On clearance
+multi-task gains where \ttt{} does not --- but its own random-target control gains as much, so the
+effect is a second head regularizing the trunk and not the chemistry of cLogP. What
+Table~\ref{tab:multitask} shows is a flat null in the training objective beside a real effect at
+inference, on two endpoints, from the same loss.
 
 \begin{table}[h]
   \centering
@@ -385,11 +406,12 @@ unadapted baseline, so the two columns describe the same molecules.
   so the origin is ``neither helped'', the diagonal is ``both helped equally'', and the shaded
   half-plane is where adapting at test time beat training on the same loss. The answer is
   conditional. On the two endpoints where \ttt{} has a real effect it also beats multi-task training
-  on the same task (AqSolDB 18/24 cells, $p = 0.011$; Caco-2 17/24, $p = 0.016$, Wilcoxon
-  signed-rank). Lipophilicity is a trend (18/24, $p = 0.074$) and LD50 indistinguishable (13/24,
-  $p = 0.36$). On clearance the comparison \emph{reverses}: multi-task gains where \ttt{} does not,
-  so on an endpoint with no aligned auxiliary task the training objective is the better place to put
-  the loss.}
+  on the same task (AqSolDB \twWinsAqsoldb{} cells, $p = \twPAqsoldb{}$; Caco-2 \twWinsCaco{},
+  $p = \twPCaco{}$, Wilcoxon signed-rank). Lipophilicity is a trend (\twWinsLipo{},
+  $p = \twPLipo{}$) and LD50 indistinguishable (\twWinsLdfifty{}, $p = \twPLdfifty{}$). On
+  clearance the ordering \emph{reverses} --- multi-task gains where \ttt{} does not --- but that
+  gain does not survive its own null arm, which gains as much from a random target, so it is trunk
+  regularization rather than an auxiliary effect.}
   \label{fig:threeway}
 \end{figure}
 
@@ -480,6 +502,64 @@ against.
   selected tasks, which is why those two endpoints report an exclusion bound rather than a ranking.}
   \label{fig:selection}
 \end{figure}
+
+\section{The selection control: the tasks the ranking rejected}
+\label{app:selcontrol}
+
+Section~\ref{sec:selection} claims that choosing the auxiliary task by validation alignment beats not
+choosing it. Until this arm ran, that claim had no counterfactual: only the tasks the ranking
+\emph{selected} had realized-error data, so ``the top three contain the best task'' was a statement
+about a pool of three or four, and the supporting evidence was proxy-to-proxy --- the validation
+ranking reproduces the test-fold \emph{alignment} ranking, which is not the same as reproducing the
+test-fold \emph{outcome}.
+
+This arm runs validation ranks 4--8 on the identical grid: same trunks, same splits, same seeds, same
+step budget, same capped molecule set. Every endpoint therefore has \nTailPool{} auxiliary tasks with
+outcome data, and the hit rates in Section~\ref{sec:selection} acquire a chance rate worth quoting ---
+a top-three containing the best of \nTailPool{} happens $3/\nTailPool{}$ of the time by luck, against
+$3/4$ before.
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{Selected auxiliary tasks against the tasks the ranking rejected.}}
+  \label{tab:selcontrol}
+  \small
+  \input{tables/generated/tab_selcontrol}
+\end{table}
+
+\paragraph{Pre-registered, and scored against what was registered.} The arm, its task lists and four
+predictions were committed before it ran. Two held cleanly: the selected group beats the tail on
+\nSelBeatsTail{} of \nEndpoints{} endpoints (registered: at least four), and the separation is
+weakest on exactly the two endpoints whose ladders clear no alignment floor --- clearance and acute
+toxicity are the two smallest gaps in Table~\ref{tab:selcontrol}, so the floor analysis and the
+outcome analysis agree about where there is nothing to select from.
+
+The other two are reported as they came out. \emph{First}, the registration predicted rank-to-outcome
+Spearman in $0.2$--$0.6$ pooled, without naming the estimator; pooling raw gives \rhoRankRaw{}
+($p = \rhoRankRawP{}$) and standardizing improvements within endpoint first gives \rhoRankZ{}
+($p = \rhoRankZP{}$), which straddle the registered band. Per endpoint the range is \rhoRankMin{} to
+\rhoRankMax{}. Naming the estimator in advance is the process lesson. \emph{Second}, the registration
+predicted that a task strong on one endpoint would not travel to another where the ranking demotes
+it. TPSA behaves --- top task on Caco-2, \travelLdfifty{} on acute toxicity at \travelLdfiftyPct{}.
+The 8-dimensional PCA of the RDKit descriptor block does not: demoted to rank 4 on Caco-2 it realizes
+\travelCacoPct{} and places \travelCaco{}, ahead of two tasks the selection took. It is a compression
+of $\sim$200 descriptors rather than a single physicochemical quantity, so it is not a task identity
+in the sense the prediction assumed --- but the rank-3 cut is a convention, and this is the cell that
+shows it.
+
+\paragraph{Where the mean and the rank test disagree.} On clearance the registered statistic, the
+mean paired difference, is \grpDiffClearance{}, while the median is positive, the sign count is
+\grpWinsClearance{} in favour of the selected group and the Wilcoxon reaches $p = \grpPClearance{}$
+--- in the direction opposite the mean. One trunk drives it, a D-MPNN cell at $-11.9\%$ against a
+$[-11.9, +1.4]$ range across the \nTailTrunks{}. We report the registered statistic, so clearance
+counts as a loss; excluding that single cell turns it into a win. An endpoint whose group comparison
+turns on one cell is not evidence that selection fails there, and clearance is the endpoint the
+alignment floor already said would be uninformative in both directions.
+
+Caco-2 is the mirror image: the largest mean gap in the table with the weakest rank test
+(\grpWinsCaco{}, $p = \grpPCaco{}$), because TPSA carries the selected group while the rank-4 task
+noted above narrows it from the other side. Its paired differences span $[-12.9, +23.3]$, with the
+extremes on the D-MPNN --- the same architecture disagreement Appendix~\ref{app:encoders} documents.
 
 \section{The two encoders do not agree}
 \label{app:encoders}
