@@ -965,6 +965,104 @@ def write_selection_control_table(outdir: Path, ttt_path: Path, curation: str = 
     return ["tab_selcontrol"], {}
 
 
+# Column headers for the shift table. `.capitalize()` on the legend labels gave "Clogp" and
+# "Umap cluster" -- a descriptor name silently reformatted into something that is not the name of
+# anything.
+_SPLIT_HEAD = {"scaffold": "Scaffold", "mw": "MW", "logp": "cLogP", "umap": "UMAP"}
+
+
+def write_shift_cdf_artifacts(outdir: Path, figdir: Path) -> tuple[list[str], dict]:
+    """The covariate-shift figure and the table of numbers behind it.
+
+    Built from the endpoints rather than from a results file -- this describes the *splits*, not any
+    sweep -- so it goes through the cached per-molecule distances rather than reloading 125 endpoints
+    on every `make artifacts`.
+    """
+    from auxalign.figures import SHIFTED, fig_shift_cdf, shift_distances
+
+    cache = REPO / "results/shift_distances.npz"
+    if not cache.exists():
+        print(
+            f"  (no {cache.name}: skipping the shift-CDF figure and table. "
+            f"Rebuild it with `build_artifacts.py --shift-cache`.)"
+        )
+        return [], {}
+    res = fig_shift_cdf(shift_distances(cache), figdir)
+    rows = res["rows"]
+    if not rows:
+        return [], {}
+    by = {(r["endpoint"], r["split"]): r for r in rows}
+
+    order = ["scaffold", "mw", "logp", "umap"]
+    trows = []
+    for ep, _dom in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
+        idr = by.get((ep, "random"))
+        if idr is None:
+            continue
+        cells = [_TEX_NAME[ep], f"--- ({idr['p90'] - idr['p10']:.2f})"]
+        best = max((by[(ep, s)]["ks_vs_id"] for s in order if (ep, s) in by), default=float("nan"))
+        for s in order:
+            r = by.get((ep, s))
+            if r is None:
+                cells.append("---")
+                continue
+            k = f"{r['ks_vs_id']:.2f}"
+            if r["ks_vs_id"] == best:
+                k = f"\\textbf{{{k}}}"
+            cells.append(f"{k} ({r['p90'] - r['p10']:.2f})")
+        trows.append(cells)
+
+    note = (
+        r"Each cell is the Kolmogorov--Smirnov distance between that fold's distribution of "
+        r"molecule-to-train distances and the \emph{in-distribution} fold's, with the fold's "
+        r"10th--90th percentile width in parentheses. KS is the largest vertical gap between two "
+        r"curves in Figure~\ref{fig:shiftcdf}, so the table is that figure read off numerically. "
+        r"The reference is the random split's test fold rather than the training fold: a training "
+        r"molecule is scored against a set containing itself, which biases its distance toward zero "
+        r"by roughly $0.11$. Bold marks each endpoint's most shifted split. Distances pool "
+        r"\nShiftSeeds{} seeds; the property splits are deterministic, so for those the pooling is "
+        r"a formality."
+    )
+    (outdir / "tab_shiftcdf.tex").write_text(
+        _tabular(
+            trows,
+            ["Endpoint", "In-dist. (width)"] + [_SPLIT_HEAD[s] for s in order],
+            "l" + "r" * (len(order) + 1),
+            note=note,
+        )
+        + "\n"
+    )
+
+    def _rng(split, key, fmt="{:.2f}"):
+        v = [by[(e, split)][key] for e in CLOGP_DOMINANCE if (e, split) in by]
+        return fmt.format(min(v)), fmt.format(max(v))
+
+    macros: dict[str, tuple[str, str]] = {}
+    for s in order:
+        lo, hi = _rng(s, "ks_vs_id")
+        macros[f"ks{s.capitalize()}Lo"] = (lo, f"KS vs in-distribution, {s}")
+        macros[f"ks{s.capitalize()}Hi"] = (hi, f"KS vs in-distribution, {s}")
+    widths = {
+        s: [by[(e, s)]["p90"] - by[(e, s)]["p10"] for e in CLOGP_DOMINANCE if (e, s) in by]
+        for s in ("random", *SHIFTED)
+    }
+    macros["widthIdMax"] = (f"{max(widths['random']):.2f}", "widest in-distribution fold")
+    macros["widthUmapMin"] = (f"{min(widths['umap']):.2f}", "narrowest UMAP fold")
+    # Grouped, because a bare "54458" in prose is read digit by digit.
+    macros["nShiftMols"] = (f"{sum(r['n'] for r in rows):,}", "test molecules summarized")
+    macros["nShiftSeeds"] = ("5", "seeds pooled per fold")
+    # The claim the figure is allowed to make about ordering, counted rather than asserted.
+    n_umap_max = sum(
+        1
+        for e in CLOGP_DOMINANCE
+        if (e, "umap") in by
+        and by[(e, "umap")]["ks_vs_id"]
+        == max(by[(e, s)]["ks_vs_id"] for s in order if (e, s) in by)
+    )
+    macros["nUmapMostShifted"] = (str(n_umap_max), "endpoints where UMAP is the most shifted split")
+    return ["tab_shiftcdf"], macros
+
+
 def write_encoder_table(
     ttt_path: Path, phase2_path: Path, outdir: Path, curation: str = DEFAULT_CURATION
 ) -> tuple[list[str], dict[str, tuple[str, str]]]:
@@ -1344,6 +1442,11 @@ def main() -> int:
         "would describe two molecule sets as one dataset",
     )
     ap.add_argument("--check-numbers", action="store_true", help="fail if numbers.tex is stale")
+    ap.add_argument(
+        "--shift-cache",
+        action="store_true",
+        help="rebuild results/shift_distances.npz (loads 125 endpoints; minutes, not seconds)",
+    )
     args = ap.parse_args()
 
     paper = Path(args.paper)
@@ -1364,6 +1467,15 @@ def main() -> int:
             return 1
         print(f"numbers.tex matches the records ({len(numbers)} macros)")
         return 0
+
+    if args.shift_cache:
+        from auxalign.figures import shift_distances
+
+        d = shift_distances(REPO / "results/shift_distances.npz", rebuild=True)
+        print(
+            f"shift cache: {len(d)} (endpoint, split, seed) cells, "
+            f"{sum(len(v) for v in d.values())} test molecules"
+        )
 
     art = build_all(
         ttt_path=args.ttt, outdir=str(paper / "figures/generated"), curation=args.curation
@@ -1389,6 +1501,11 @@ def main() -> int:
     )
     tabs += sel_tabs
     numbers.update(sel_macros)
+    cdf_tabs, cdf_macros = write_shift_cdf_artifacts(
+        paper / "tables/generated", paper / "figures/generated"
+    )
+    tabs += cdf_tabs
+    numbers.update(cdf_macros)
     numbers.update(
         _threeway_numbers(Path(args.ttt), REPO / "results/joint_baseline.jsonl", args.curation)
     )

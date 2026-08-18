@@ -1,6 +1,6 @@
 %% GENERATED FILE -- do not edit by hand.
 %% Regenerate with: make -C paper artifacts
-%% Built 2026-08-18 from commit fe91f3a
+%% Built 2026-08-18 from commit 882e004
 %% Input digest: 0275b3a43c52  (phase3_ttt.jsonl, joint_baseline.jsonl)
 %%
 %% results/ is NOT version controlled, so the digest above is the provenance: it changes
@@ -81,6 +81,14 @@
 \newcommand{\jointNullMinP}{0.10}  % smallest p over those comparisons
 \newcommand{\jointTpsa}{+0.36\%}  % joint - probe, pooled over endpoints
 \newcommand{\jointTpsaCI}{[-0.27, +1.11]}  % trunk-clustered
+\newcommand{\ksLogpHi}{0.55}  % KS vs in-distribution, logp
+\newcommand{\ksLogpLo}{0.43}  % KS vs in-distribution, logp
+\newcommand{\ksMwHi}{0.62}  % KS vs in-distribution, mw
+\newcommand{\ksMwLo}{0.44}  % KS vs in-distribution, mw
+\newcommand{\ksScaffoldHi}{0.39}  % KS vs in-distribution, scaffold
+\newcommand{\ksScaffoldLo}{0.19}  % KS vs in-distribution, scaffold
+\newcommand{\ksUmapHi}{0.79}  % KS vs in-distribution, umap
+\newcommand{\ksUmapLo}{0.57}  % KS vs in-distribution, umap
 \newcommand{\nAuxCandidates}{21}  % candidate aux objectives in the ladder
 \newcommand{\nAuxControls}{3}  % bracket controls
 \newcommand{\nAuxNotDeployable}{6}  % tasks needing the label or the fitted model
@@ -98,11 +106,14 @@
 \newcommand{\nRowsMulti}{12}  % endpoint x aux rows in Table 2
 \newcommand{\nSelBeatsTail}{4}  % endpoints, by mean
 \newcommand{\nSelBeatsTailSig}{3}  % endpoints, mean and p<0.05
+\newcommand{\nShiftMols}{54,458}  % test molecules summarized
+\newcommand{\nShiftSeeds}{5}  % seeds pooled per fold
 \newcommand{\nStarMulti}{0}  % multi-task intervals excluding zero
 \newcommand{\nStarTTT}{8}  % TTT intervals excluding zero
 \newcommand{\nTailPool}{8}  % tasks with outcome data per endpoint
 \newcommand{\nTailTrunks}{40}  % paired trunks per endpoint
 \newcommand{\nTwSig}{2}  % endpoints where TTT significantly beats multi-task
+\newcommand{\nUmapMostShifted}{5}  % endpoints where UMAP is the most shifted split
 \newcommand{\oraclePctAqsoldb}{11.84\%}  % instance K=10
 \newcommand{\oraclePctCaco}{19.26\%}  % instance K=10
 \newcommand{\oraclePctClearance}{7.12\%}  % instance K=10
@@ -169,6 +180,8 @@
 \newcommand{\vsNullClogpCI}{[-0.61, +1.29]}  % trunk-clustered
 \newcommand{\vsNullTpsa}{-0.14\%}  % joint aux - joint null, same cell
 \newcommand{\vsNullTpsaCI}{[-1.07, +0.75]}  % trunk-clustered
+\newcommand{\widthIdMax}{0.51}  % widest in-distribution fold
+\newcommand{\widthUmapMin}{0.09}  % narrowest UMAP fold
 \newcommand{\worstCaseClogp}{-0.4\%}  % lr 1e-2, K=30, all endpoints
 \newcommand{\worstCaseClogpPhys}{-1.9\%}  % lr 1e-2, K=30, fig scope
 \newcommand{\worstCaseNull}{118.3\%}  % lr 1e-2, K=30, all endpoints

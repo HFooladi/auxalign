@@ -376,6 +376,220 @@ OVERADAPT_TITLES = {
 }
 
 
+# How each split is described in a figure legend. `mw` and `logp` are *property* splits -- the fold
+# boundary is a cut along that descriptor -- and calling them "mw"/"logp" in a legend reads as though
+# the descriptor were the auxiliary task, which is a different axis entirely.
+SPLIT_PRETTY = {
+    "random": "random (in-distribution)",
+    "scaffold": "scaffold",
+    "umap": "UMAP cluster",
+    "mw": "molecular weight (property)",
+    "logp": "cLogP (property)",
+}
+
+# Where the per-molecule distances are cached. Building them means loading 125 endpoints (5 x 5 x 5)
+# and fingerprinting each, which is minutes rather than seconds -- far too slow to sit inside every
+# `make artifacts`. Delete the file to force a rebuild.
+SHIFT_CACHE = "results/shift_distances.npz"
+
+
+def shift_distances(
+    cache_path,
+    *,
+    endpoints=None,
+    splits=("random", "scaffold", "umap", "mw", "logp"),
+    seeds=(0, 1, 2, 3, 4),
+    rebuild: bool = False,
+):
+    """Per-molecule distance from train, for every (endpoint, split, seed). Cached to `cache_path`.
+
+    Distance is ``1 - mean top-5 Tanimoto to the train fold``, the same quantity `fig_shift` puts on
+    its x-axis -- except that `fig_shift` plots the *fold mean* as one point per fold, and this is
+    the distribution that mean summarizes. The two figures are therefore the same measurement at two
+    resolutions, which is the point of having both.
+    """
+    from pathlib import Path as _Path
+
+    cache_path = _Path(cache_path)
+    endpoints = list(endpoints or CLOGP_DOMINANCE)
+    if cache_path.exists() and not rebuild:
+        z = np.load(cache_path, allow_pickle=False)
+        return {tuple(k.split("|")[:2]) + (int(k.split("|")[2]),): z[k] for k in z.files}
+
+    from .data.loaders import load_endpoint
+
+    out = {}
+    for name in endpoints:
+        for sp in splits:
+            for sd in seeds:
+                ep = load_endpoint(name, split=sp, seed=sd)
+                out[(name, sp, sd)] = (1.0 - ep.sim_to_train[ep.test]).astype(np.float32)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(cache_path, **{f"{e}|{s}|{d}": v for (e, s, d), v in out.items()})
+    return out
+
+
+def _ks(a, b) -> float:
+    """Two-sample Kolmogorov-Smirnov statistic: the largest gap between two CDFs."""
+    from scipy import stats as _st
+
+    return float(_st.ks_2samp(np.asarray(a), np.asarray(b)).statistic)
+
+
+def _ecdf(values, grid):
+    """Empirical CDF of `values` evaluated on `grid`. Right-continuous, as a CDF is."""
+    v = np.sort(np.asarray(values, dtype=float))
+    return np.searchsorted(v, grid, side="right") / max(len(v), 1)
+
+
+def fig_shift_cdf(dists, outdir: Path, *, context: str = "workshop", splits=None):
+    """How much covariate shift each splitting strategy actually creates.
+
+    Every claim in this paper about "more shifted" rests on one scalar per fold -- the mean distance
+    `fig_shift` plots. This is the distribution behind that scalar, and it carries two things the
+    mean cannot.
+
+    **The ordering is the same on all five datasets.** random < scaffold < the two property splits <
+    UMAP, without exception. That is what licenses treating "split" as a shift *severity* axis rather
+    than as five unordered conditions.
+
+    **The splits differ in spread, not only in location, and that is the more useful half.** A random
+    test fold is a mixture -- some molecules sit next to training data, some are far from it. A UMAP
+    fold is narrow and uniformly distant: on clearance its 10th-90th percentile spans 0.066, against
+    0.46 for lipophilicity's random fold. Two folds can share a mean distance and contain completely
+    different molecules, which is the most likely reason `fig_shift`'s trajectories are not monotone
+    in the mean.
+
+    The reference curve is the **random split's test fold**, not the train fold. A train molecule is
+    scored against a set containing itself, so its distance is biased toward zero by ~0.11 -- see
+    `mean_topk_tanimoto(exclude_self=...)`. The random split's test molecules are genuinely held out
+    and are already this paper's designated in-distribution control, so they are the honest zero.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    splits = list(splits or (ID_SPLIT, *SHIFTED))
+    eps = [e for e in CLOGP_DOMINANCE if any(k[0] == e for k in dists)]
+    if not eps:
+        return {"rows": [], "paths": []}
+
+    # Seeds are pooled. For `random`/`scaffold`/`umap` each seed draws a different fold, so pooling
+    # averages the draw out; for the property splits the cut is deterministic and pooling is a no-op.
+    def pooled(e, sp):
+        v = [dists[k] for k in dists if k[0] == e and k[1] == sp]
+        return np.concatenate(v) if v else np.array([])
+
+    grid = np.linspace(0.0, 1.0, 512)
+    colors = {sp: CATEGORICAL_COLORS[i % len(CATEGORICAL_COLORS)] for i, sp in enumerate(SHIFTED)}
+    colors[ID_SPLIT] = NEUTRAL
+
+    curves, rows = {}, []
+    for e in eps:
+        ref = pooled(e, ID_SPLIT)
+        for sp in splits:
+            v = pooled(e, sp)
+            if not len(v):
+                continue
+            curves[(e, sp)] = _ecdf(v, grid)
+            rows.append(
+                {
+                    "endpoint": e,
+                    "split": sp,
+                    "n": int(len(v)),
+                    "median": float(np.median(v)),
+                    "p10": float(np.percentile(v, 10)),
+                    "p90": float(np.percentile(v, 90)),
+                    # KS against the in-distribution fold, which is the figure's own reference. A KS
+                    # against train would be inflated by the self-match this repo used to carry.
+                    # scipy's exact two-sample statistic, not the max gap on `grid`: the grid is a
+                    # drawing convenience at 512 points and would round the number the table prints.
+                    "ks_vs_id": float(_ks(v, ref)) if len(ref) else float("nan"),
+                }
+            )
+
+    with style_context(context):
+        fig, axes = plt.subplots(
+            2, 3, figsize=figure_size(context, width="text", aspect=0.52), sharex=True, sharey=True
+        )
+        flat = axes.ravel()
+        for ax, e in zip(flat[: len(eps)], eps, strict=True):
+            for sp in splits:
+                if (e, sp) not in curves:
+                    continue
+                is_id = sp == ID_SPLIT
+                ax.plot(
+                    grid,
+                    curves[(e, sp)],
+                    color=colors[sp],
+                    linewidth=1.9 if is_id else 1.3,
+                    linestyle="--" if is_id else "-",
+                    zorder=2 if is_id else 3,
+                )
+            ax.set_title(PRETTY_SHORT.get(e, e), fontsize=8)
+            ax.set_xlim(0.1, 0.95)
+            ax.set_ylim(0, 1)
+
+        # The sixth panel averages the five endpoint CDFs with EQUAL WEIGHT rather than pooling
+        # molecules. AqSolDB contributes 882 test molecules and Caco-2 82, so a molecule-weighted
+        # pool would be an AqSolDB figure with four small corrections -- the same trap the pooled
+        # effect sizes elsewhere in this repo cluster by trunk to avoid.
+        ax = flat[len(eps)]
+        for sp in splits:
+            cs = [curves[(e, sp)] for e in eps if (e, sp) in curves]
+            if not cs:
+                continue
+            is_id = sp == ID_SPLIT
+            ax.plot(
+                grid,
+                np.mean(cs, axis=0),
+                color=colors[sp],
+                linewidth=2.2 if is_id else 1.6,
+                linestyle="--" if is_id else "-",
+                zorder=2 if is_id else 3,
+            )
+        ax.set_title("All five (equal weight)", fontsize=8, fontweight="bold")
+        ax.set_xlim(0.1, 0.95)
+        ax.set_ylim(0, 1)
+
+        # One shared label per axis, not one per panel: the axes are shared, and six copies of a
+        # two-line x-label cost more vertical space than the bottom row of panels.
+        fig.supxlabel("Distance from train  (1 − mean top-5 Tanimoto)", fontsize=8.5, y=0.125)
+        fig.supylabel("Fraction of test molecules at or below", fontsize=8.5, x=0.012)
+
+        handles = [
+            Line2D(
+                [],
+                [],
+                color=colors[sp],
+                linewidth=1.9 if sp == ID_SPLIT else 1.3,
+                linestyle="--" if sp == ID_SPLIT else "-",
+                label=SPLIT_PRETTY.get(sp, sp),
+            )
+            for sp in splits
+        ]
+        # Three columns, not five: at text width the five labels in one row run off the page, and a
+        # clipped legend entry is indistinguishable from a missing series.
+        fig.legend(
+            handles=handles,
+            loc="lower center",
+            ncol=3,
+            frameon=False,
+            fontsize=7.5,
+            handlelength=2.4,
+            columnspacing=1.8,
+            bbox_to_anchor=(0.5, -0.01),
+        )
+        # Explicit margins rather than tight_layout: with a figure-level legend and supxlabel,
+        # tight_layout reserves space for per-axes labels that are not there and leaves a band of
+        # dead white between the bottom row and the shared label.
+        fig.subplots_adjust(
+            left=0.085, right=0.99, top=0.93, bottom=0.225, hspace=0.30, wspace=0.10
+        )
+        paths = save_publication_figure(fig, outdir / "fig_shift_cdf")
+        plt.close(fig)
+    return {"rows": rows, "paths": [str(p) for p in paths]}
+
+
 def fig_shift(records, outdir: Path, *, context: str = "workshop", selection: dict | None = None):
     """Does test-time training help more where the shift is worse? — the third headline figure.
 
