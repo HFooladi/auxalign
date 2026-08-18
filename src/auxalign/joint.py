@@ -15,21 +15,26 @@ not a TTT cell, and the repo's rule is that differently-shaped records go to dif
 numbers are scored on the same molecules: `capped_rows` reproduces Phase 3's subsample exactly, so
 `probe_mae` here must equal `base_mae` there.
 
-It did not — 0 of 240 cells matched — and the cause is worth stating because it is a live footgun
-for anything that compares two runs. `build_model` creates the aux heads **before**
-`AuxAlignModel.__init__` creates `main_head`, and creating a head consumes RNG. So the main head's
-initialization depends on *which aux tasks are in the list*, the trunk is trained jointly with that
-head, and a "main-task-only" model is therefore not reproducible across different task lists. The
-trunk init is identical; the main head is not. Probe MAE differed between `clogp` and `atom_count`
-runs that were both pure main-task training.
+It did not — 0 of 240 cells matched — because `build_model` created the aux heads **before**
+`AuxAlignModel.__init__` created `main_head`, and creating a head consumes RNG. The main head's
+initialization therefore depended on *which aux tasks were in the list*, the trunk is trained
+jointly with that head, and a "main-task-only" model was not reproducible across task lists.
 
-The fix here is to hold the head set constant and vary only the **objective**: every model is built
-with the same `head_tasks` (Phase 3's six), and what separates probe from joint is which tasks are
-handed to `train_model` — none for probe, exactly one for joint. `build_model` and `train_model`
-take the task list separately, so this costs nothing but a few unused heads.
+**Fixed 2026-08-18 in `build_model`**, which now builds the main head immediately after the trunk
+and before any auxiliary head. Trunk, main head and test MAE are now bitwise identical across the
+Phase-2 (30 heads), Phase-3 (6) and joint (6) task lists at the same seed, so `probe_mae` here
+equals `base_mae` there by construction rather than by arrangement.
 
-Fixing the ordering inside `build_model` would be the deeper repair, but it would change trunk
-training for every one of the ~12,000 cells already on disk. Recorded in `CLAUDE.md` instead.
+The workaround below predates that fix and is now inert: holding `head_tasks` constant no longer
+affects anything, because nothing downstream depends on the head set. It is kept because varying
+only the **objective** is the clearer way to express the contrast — every model is built with the
+same heads, and what separates probe from joint is which tasks reach `train_model`, none for probe
+and exactly one for joint.
+
+Note what the unfixed version cost: `head_tasks` below defaults to the Phase-3 *spec* default, not
+the per-endpoint lists the v1 sweep actually ran, so the arrangement did not in fact hold — across
+480 v1 cells `probe_mae` matched `base_mae` exactly 0 times, differing by a mean of 0.019 and a max
+of 0.167. Any claim of a shared baseline needs the re-run, not this workaround.
 """
 
 from __future__ import annotations

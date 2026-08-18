@@ -93,6 +93,34 @@ a well-aligned `clogp` task measures `h = −0.67` and `rho_sign = −0.93`, who
 cosine. Always threshold on `|h|` and `|rho_sign|` plus sign agreement between them; a gate written
 `h >= 0.5` fails the best-aligned task in the ladder (it did, once).
 
+**A model's trunk must not depend on which aux tasks the config lists.** It did until 2026-08-18.
+`build_model` seeded, built the trunk, built one head per aux task, and only then let
+`AuxAlignModel` build the main head — so aux heads consumed RNG in between and the main head's init
+moved with the length of the task list (checksum +0.110 at six tasks, +0.985 at eleven). The trunk
+is trained by backprop through that head, so two configs listing different aux tasks trained
+**different trunks** at the same `(endpoint, split, encoder, seed)`. Trunk *init* was always fine;
+the trained trunk was not.
+
+What it cost, both invisible until measured: the selection control ran ranks 1–3 and ranks 4–8 in
+separate configs, so `base_mae` differed between the two arms by a mean of 0.029 (max 0.179) while
+agreeing to 1e-7 *within* an arm — the paper called them "the same trained models". And the
+multi-task arm pinned `head_tasks` to the Phase-3 *spec default* rather than the per-endpoint lists
+that ran, so `probe_mae` equalled `base_mae` in **0 of 480 cells**.
+
+`build_model` now builds the main head immediately after the trunk and before any aux head. The
+invariant to preserve: **trunk and main head depend on `(encoder, capacity, seed)` and nothing
+else** — `tests/test_init_independence.py` pins it, and any new module constructed in `build_model`
+must go after them, never between. Phase 2 (30 heads), Phase 3 (6) and the joint arm (6) now train
+bitwise-identical trunks at the same seed, which is what makes "rank on this model, then adapt this
+model" one sentence rather than two.
+
+**Settings outside the dedup key are recorded and guarded.** `featurizer`, `epochs`, `patience`,
+`instance_cap` and the device kind change the numbers and are not key fields, so a resume would
+silently interleave runs that differ on them — and the ordering fix above changes every trunk while
+changing no key field, so resuming a pre-fix file would keep every stale row and report the sweep
+complete. `harness/provenance.py` records them per row and refuses the mix; a row with no
+provenance counts as a mismatch, which is the right answer for anything written before the fix.
+
 **An uncalibrated aux head reports ≈0 alignment for every task.** `∇_θ ŷ = w_main·J` and
 `∇_θ ẑ = w_aux·J`, so with independent random heads the two are near-orthogonal however related the
 targets are — `oracle_label` measures |h| = 0.12 at init and 1.00 with both heads least-squares fit.

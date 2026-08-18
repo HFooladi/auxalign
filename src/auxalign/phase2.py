@@ -69,7 +69,12 @@ PHASE2_KEY_FIELDS = [
     "seed",
 ]
 
-PHASE2_DIM_FIELDS = PHASE2_KEY_FIELDS + ["tier", "target_kind", "scalar_mse", "test_time_available"]
+PHASE2_DIM_FIELDS = (
+    PHASE2_KEY_FIELDS
+    + ["tier", "target_kind", "scalar_mse", "test_time_available"]
+    # Recorded so `_phase2_provenance_guard` can tell a resume from a re-run under new settings.
+    + ["epochs", "patience", "batch_size", "lr", "cap", "device_kind"]
+)
 
 PHASE2_MEASURE_FIELDS = [
     # measured
@@ -294,11 +299,40 @@ def _measure_cell(model, task, ep, encoder, spec, aux_fit, ctx=None) -> dict:
     }
 
 
+PHASE2_PROVENANCE_FIELDS = ["epochs", "patience", "batch_size", "lr", "cap", "device_kind"]
+
+
+def _phase2_provenance(spec) -> dict:
+    from .harness.provenance import device_kind
+
+    return {
+        "epochs": spec.epochs,
+        "patience": spec.patience,
+        "batch_size": spec.batch_size,
+        "lr": spec.lr,
+        "cap": spec.cap,
+        "device_kind": device_kind(spec.device),
+    }
+
+
+def _phase2_provenance_guard(ckpt, spec) -> None:
+    """Same protection as Phase 3. `featurizer` is already a key field here, so it is not repeated."""
+    from .harness.provenance import guard
+
+    guard(
+        ckpt.records,
+        _phase2_provenance(spec),
+        path=spec.checkpoint_path(),
+        fields=PHASE2_PROVENANCE_FIELDS,
+    )
+
+
 def run_phase2(spec: Phase2Spec, *, log=print) -> list[dict]:
     if spec.smoke:
         spec = _apply_smoke(spec)
 
     ckpt = Checkpoint(spec.checkpoint_path(), PHASE2_KEY_FIELDS)
+    _phase2_provenance_guard(ckpt, spec)
     aux_names = spec.resolved_aux()
     log(f"[{spec.name}] {spec.checkpoint_path()}")
     log(
@@ -363,6 +397,7 @@ def run_phase2(spec: Phase2Spec, *, log=print) -> list[dict]:
                                         "probe_which": spec.probe_which,
                                         "seed": seed,
                                         "tier": cls.tier,
+                                        **_phase2_provenance(spec),
                                         "target_kind": cls.target_kind,
                                         "scalar_mse": cls.scalar_mse,
                                         "test_time_available": cls.test_time_available,
@@ -491,6 +526,7 @@ def _measure_mode(
             "probe_which": spec.probe_which,
             "seed": seed,
             "tier": cls.tier,
+            **_phase2_provenance(spec),
             "target_kind": cls.target_kind,
             "scalar_mse": cls.scalar_mse,
             "test_time_available": cls.test_time_available,

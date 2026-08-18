@@ -272,50 +272,26 @@ def spec_from_yaml(path: str) -> Phase3Spec:
 
 
 def _provenance(spec) -> dict:
-    """The settings a row must carry to be comparable with another row at the same key.
+    """The settings a row must carry to be comparable with another row at the same key."""
+    from .harness.provenance import device_kind
 
-    `device_kind` rather than `device`: "cuda:2" and "cuda:3" are the same numerics, while cpu and
-    cuda are not -- `CLAUDE.md` records the same code and seeds giving `null_random` cosines of
-    0.085 on CPU against 0.037 on GPU.
-    """
     return {
         "featurizer": spec.featurizer,
         "epochs": spec.epochs,
         "patience": spec.patience,
         "instance_cap": spec.instance_cap,
-        "device_kind": "cuda" if str(spec.device).startswith("cuda") else str(spec.device),
+        "device_kind": device_kind(spec.device),
     }
 
 
-def _provenance_guard(ckpt, spec, *, log) -> None:
-    """Refuse to resume a checkpoint whose rows were produced under different settings.
+def _provenance_guard(ckpt, spec, *, log=print) -> None:
+    from .harness.provenance import guard
 
-    The trap this closes is specific and was live: the main-head ordering fix (`build_model`)
-    changes every trained trunk, but changes no KEY field. Resuming into a file written before it
-    would therefore keep every stale row and report the run as complete -- reading exactly like a
-    successful resume. Legacy rows carry no provenance at all and count as a mismatch, which is the
-    correct answer for them: they predate the fix.
-    """
-    want = _provenance(spec)
-    bad = {}
-    for r in ckpt.records:
-        if r.get("skip_reason"):
-            continue
-        got = tuple((k, r.get(k)) for k in TTT_PROVENANCE_FIELDS)
-        if dict(got) != want:
-            bad[got] = bad.get(got, 0) + 1
-    if not bad:
-        return
-    lines = [f"    {n} row(s): " + ", ".join(f"{k}={v!r}" for k, v in g) for g, n in bad.items()]
-    raise ValueError(
-        f"{ckpt.path if hasattr(ckpt, 'path') else 'checkpoint'} holds rows produced under "
-        f"different settings from this run, at keys this run would treat as already done:\n"
-        + "\n".join(lines)
-        + "\n    this run: "
-        + ", ".join(f"{k}={v!r}" for k, v in want.items())
-        + "\n  Rows with no provenance predate the main-head ordering fix and are not comparable "
-        "with rows written after it.\n  Write to a fresh --results-dir, or `auxalign backfill` the "
-        "old file if you are certain the settings match."
+    guard(
+        ckpt.records,
+        _provenance(spec),
+        path=spec.checkpoint_path(),
+        fields=TTT_PROVENANCE_FIELDS,
     )
 
 

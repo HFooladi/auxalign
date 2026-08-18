@@ -22,6 +22,15 @@ check on **0 of 240** cells, for a reason worth recording:
 > main head differing by up to 0.37 — and probe MAE differing between `clogp` and `atom_count` runs
 > that were both pure main-task training.
 
+**Fixed 2026-08-18.** `build_model` now builds the main head immediately after the trunk
+and before any auxiliary head, so nothing downstream depends on the head set. Two things
+this section reported are consequences of the unfixed version and do not survive it: the
+`head_tasks` workaround was pinned to the Phase-3 *spec default* rather than the
+per-endpoint lists the v1 sweep ran, so `probe_mae` equalled `base_mae` in **0 of 480**
+v1 cells (mean gap 0.019, max 0.167) — the paired baseline this section claims was never
+achieved. Both are repaired by the re-run, not by the workaround. See `CLAUDE.md`.
+
+
 Fixed by separating the head set from the objective: every model carries the same six heads, and
 what distinguishes probe from joint is which tasks reach `train_model` (none, or exactly one). The
 check now reports **126 matched, 0 MLP mismatches**, with 114 graph-encoder mismatches counted
