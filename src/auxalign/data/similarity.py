@@ -47,14 +47,34 @@ def tanimoto_matrix(test_fps: np.ndarray, train_fps: np.ndarray) -> np.ndarray:
     return np.divide(inter, union, out=np.zeros_like(inter), where=union > 0)
 
 
-def mean_topk_tanimoto(test_fps: np.ndarray, train_fps: np.ndarray, k: int = 5) -> np.ndarray:
+def mean_topk_tanimoto(
+    test_fps: np.ndarray, train_fps: np.ndarray, k: int = 5, *, exclude_self: bool = False
+) -> np.ndarray:
     """Mean Tanimoto from each test molecule to its k nearest training neighbours.
 
     The covariate-distance proxy used throughout MolTTT (there as ``1 − this``). Higher = closer to
     train = less shifted.
+
+    ``exclude_self`` is for the one case where the two arguments are the *same* set: scoring the
+    train fold against itself. Every molecule is then its own nearest neighbour at Tanimoto 1.0, so
+    the mean top-k comes back inflated by roughly ``(1 − typical)/k`` — measured at +0.12 on Caco-2
+    and +0.11 on AqSolDB, which is the difference between "the train fold sits at 0.63" and "it sits
+    at 0.50". It defaults to False because the test-against-train call, which is every other call in
+    this repo, has no self-match to remove and must stay bit-identical.
     """
     tan = tanimoto_matrix(test_fps, train_fps)
-    k_eff = min(k, train_fps.shape[0])
+    n_ref = train_fps.shape[0]
+    if exclude_self:
+        if tan.shape[0] != n_ref:
+            raise ValueError(
+                f"exclude_self needs a square comparison; got {tan.shape[0]} vs {n_ref} molecules"
+            )
+        # -1 rather than 0: a masked entry must lose to every real Tanimoto, and 0.0 is a value a
+        # genuine pair can take (disjoint fingerprints), which would let it survive into the top-k
+        # on a fold where nothing resembles anything.
+        np.fill_diagonal(tan, -1.0)
+        n_ref -= 1
+    k_eff = min(k, n_ref)
     if k_eff <= 0:
         return np.zeros(tan.shape[0])
     idx = np.argpartition(-tan, kth=k_eff - 1, axis=1)[:, :k_eff]

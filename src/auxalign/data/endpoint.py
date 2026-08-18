@@ -95,6 +95,13 @@ class Endpoint:
         train_fps = morgan_bits([self.smiles[i] for i in self.train])
         all_fps = morgan_bits(self.smiles)
         self.sim_to_train = mean_topk_tanimoto(all_fps, train_fps, k=k)
+        # A train molecule is in `train_fps`, so the line above scored it against itself at Tanimoto
+        # 1.0 and `train_mean_sim` came back ~0.11 too high. Test and val rows are not in `train_fps`
+        # and are left exactly as computed — that is what keeps every recorded `test_mean_sim` and
+        # `val_mean_sim` bit-identical across this fix, so no existing result moves.
+        self.sim_to_train[self.train] = mean_topk_tanimoto(
+            train_fps, train_fps, k=k, exclude_self=True
+        )
 
         bins = np.full(len(self.smiles), -1, dtype=int)
         test_bins, log = assign_bins(self.sim_to_train[self.test], min_bin_size=min_bin_size)
