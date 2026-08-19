@@ -28,7 +28,7 @@
 # | 3 | Pool across cells, cluster by **trunk** | Per-cell significance mostly measures fold size |
 # | 4 | Quote an **exclusion bound**, not "no effect" | An unfalsifiable null |
 # | 5 | Apply Benjamini–Hochberg | Counting significant cells out of hundreds |
-# | 6 | Drop diverged cells by a stated rule | **Caco-2's oracle reads −7.5% instead of +12.4%** |
+# | 6 | Drop diverged cells by a stated rule | **Caco-2's oracle reads −20.3% instead of +21.1%** |
 # | 7 | Normalise each cell by its own baseline | The highest-error endpoint dominates the pool |
 #
 # Everything reads the real sweep files; it runs in well under a minute.
@@ -65,7 +65,7 @@ C = apply_publication_style(context="notebook")
 REPO = Path(REPO_ROOT)
 SHIFTED = ("scaffold", "umap", "mw", "logp")
 
-records = load(REPO / "results/phase3_ttt.jsonl")
+records = load(REPO / "results/phase3_ttt_v2.jsonl")
 cells, n_dropped = headline_cells(records)
 raw_cells, _ = headline_cells(records, drop_divergent=False)
 print(f"{len(records):,} records; {len(raw_cells):,} at the headline configuration; "
@@ -299,7 +299,7 @@ for e_, a, b in zip(eps_order, with_div, without_div):
 # On the multi-task arm this choice alone flips a conclusion.
 
 # %%
-J = [json.loads(x) for x in open(REPO / "results/joint_baseline.jsonl") if x.strip()]
+J = [json.loads(x) for x in open(REPO / "results/joint_v2.jsonl") if x.strip()]
 J = [r for r in J if not r.get("skip_reason") and r["split"] in SHIFTED]
 for r in J:
     r["rel"] = 100.0 * r["joint_delta_mae"] / r["probe_mae"]

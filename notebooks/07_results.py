@@ -59,7 +59,7 @@ SHIFTED = ("scaffold", "umap", "mw", "logp")
 PRETTY = {"aqsoldb": "AqSolDB", "lipophilicity": "Lipophilicity", "caco2_wang": "Caco-2",
           "ld50_zhu": "LD50", "clearance_microsome": "Clearance"}
 
-records = load(REPO / "results/phase3_ttt.jsonl")
+records = load(REPO / "results/phase3_ttt_v2.jsonl")
 cells, n_dropped = headline_cells(records)
 order = sorted(CLOGP_DOMINANCE, key=lambda e: -CLOGP_DOMINANCE[e])
 print(f"{len(cells):,} headline cells ({n_dropped} diverged and were dropped by the §6 rule)")
@@ -144,15 +144,16 @@ print(f"capture falls from {rows[0]['capture']:.1f}% to {rows[-1]['capture']:.1f
 # intuitive "difficult endpoints offer less headroom" story.
 #
 # But two of five cLogP intervals span zero, so the defensible claim is **the pair of extremes and a
-# floor**, not a five-point law: capture is ~14% where cLogP dominates the label, and is
-# indistinguishable from zero once $|r| \leq 0.35$.
+# floor**, not a five-point law. And on the v2 trunks even the pair of extremes does not order by
+# cLogP dominance: Caco-2 captures the most (23%) from rank 3 on that axis, which is the finding
+# `docs/10` §2 records — the collapse was an artifact of always adapting on cLogP.
 #
 # **What this claim depends on:**
 #
 # | Decision | Notebook | If wrong |
 # |---|---|---|
 # | `log10` on clearance | 02 §6 | the oracle control fails (+0.03%) and the low end of the axis is unusable |
-# | the divergence rule | 06 §6 | **Caco-2's oracle reads −7.5%, and the ceiling is not flat at all** |
+# | the divergence rule | 06 §6 | **Caco-2's oracle reads −20.3%, and the ceiling is not flat at all** |
 # | $|r|$ measured across the dataset | 02 §2a | the axis is split-dependent and cannot be plotted |
 # | the aux head calibrated | 03 §4 | every alignment number is a nuisance parameter |
 #
@@ -206,7 +207,7 @@ for aux in ["clogp", "atom_count", "feat_stat_match", "denoise_feat", "null_rand
 
 # %% [markdown]
 # At the reported setting the self-supervised and output-space objectives all sit at zero — harmless.
-# At a larger step size the information-free target costs **+97.7%** of baseline error. There is
+# At a larger step size the information-free target costs **+142%** of baseline error. There is
 # nothing in it to learn, and adapting on it hard is simply destructive.
 #
 # cLogP over-adapts eventually too; the difference is that it has a wide regime in which it helps and
@@ -217,7 +218,7 @@ for aux in ["clogp", "atom_count", "feat_stat_match", "denoise_feat", "null_rand
 # ## 5. TTT versus multi-task training — unresolved, and that is the finding
 
 # %%
-J = [json.loads(x) for x in open(REPO / "results/joint_baseline.jsonl") if x.strip()]
+J = [json.loads(x) for x in open(REPO / "results/joint_v2.jsonl") if x.strip()]
 J = [r for r in J if not r.get("skip_reason") and r["split"] in SHIFTED]
 for r in J:
     r["rel"] = 100.0 * r["joint_delta_mae"] / r["probe_mae"]
@@ -251,9 +252,11 @@ for aux in ["clogp", "atom_count", "null_random"]:
 #
 # **So we cannot recommend TTT over multi-task training, and the paper says so.**
 #
-# One thing the null arm does settle: training jointly on an information-free target moves error by
-# +0.38% — nothing — so the descriptor arms' estimates are not the regularisation any second
-# objective would supply. The direction is the descriptor's; the magnitude is unresolved.
+# The null arm settles something, but not the thing it was built to settle. Training jointly on an
+# information-free target *hurts*, by +0.93% of baseline — so a descriptor arm that lands near zero
+# is not showing a chemical effect, it is showing the absence of the damage noise does. A second
+# training objective is a regularizer here; a real descriptor is a less destructive one than noise.
+# Only 297 of 800 multi-task cells improve on the probe at all.
 #
 # > **The methodological point that generalises:** measuring TTT against *no adaptation* is cheap
 # > because it is paired. Measuring it against *any retraining baseline* is not. A paper that reports

@@ -366,12 +366,12 @@ for t in TASKS:
           f"{str(f.get('aux_informative')):>13s}")
 
 # %% [markdown]
-# > **Where this bit for real.** On the `ld50_zhu` endpoint the *floor* control read **−0.0254**
+# > **Where this bit for real.** On the `ld50_zhu` endpoint the *floor* control read **−0.0123**
 # > instead of ~0. Diagnosis: `null_random` selected $\lambda = 10^{2}$ against cLogP's
-# > $5.5\times10^{-4}$, inflating its median $|h|$ to **0.47** against a 0.04–0.13 median across
+# > $5.5\times10^{-4}$, inflating its median $|h|$ well above the median across
 # > tasks — which amplified a small residual-sign bias into a visible cosine. The fix was not to drop
 # > the endpoint but to read its ladder from the **$\alpha$-matched arm**, where every head is pinned
-# > to $\lambda = 1$: the floor returns to −0.0025 and $|h|$ falls to 0.086.
+# > to $\lambda = 1$: the floor returns to −0.0031, consistent with zero.
 # >
 # > That arm exists in the sweep precisely so the floor can be put back where it belongs.
 #

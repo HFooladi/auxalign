@@ -275,7 +275,7 @@ for name, r in [("instance", inst), ("batch", bat)]:
           f"{100*r['frac_helped']:>12.0f}%")
 
 # %% [markdown]
-# > **From the full sweep:** instance beats batch by **7.4×** on AqSolDB and **3.7×** on
+# > **From the full sweep:** instance beats batch by **3.2×** on AqSolDB and by a smaller margin on
 # > lipophilicity. The batch arm's update degenerates toward a single rigid offset applied to every
 # > molecule — which is why a sibling project found it could not even get that offset's sign right.
 # > The paper's headline uses the instance arm and says so.
@@ -292,7 +292,7 @@ for name, r in [("instance", inst), ("batch", bat)]:
 # The panel below comes from the real sweep: 5 endpoints, 4 shifted splits, 2 encoders, 3 seeds.
 
 # %%
-recs = [json.loads(x) for x in open(REPO / "results/phase3_ttt.jsonl") if x.strip()]
+recs = [json.loads(x) for x in open(REPO / "results/phase3_ttt_v2.jsonl") if x.strip()]
 grid = [
     r for r in recs
     if not r.get("skip_reason") and r["arm"] == "instance" and r["split"] in SHIFTED
@@ -416,7 +416,7 @@ plt.show()
 # | Decision | Counterfactual | Measured consequence |
 # |---|---|---|
 # | freeze the main head | let it adapt | the output moves without the representation changing at all |
-# | reset between molecules | adapt once on the set | instance beats batch 7.4× / 3.7× in the sweep |
+# | reset between molecules | adapt once on the set | instance beats batch 3.2× on AqSolDB in the sweep |
 # | report the whole grid | report one $(\mathrm{lr}, K)$ | "harmless" objectives become destructive at larger steps |
 # | record the tails | report the mean | a coin flip with a heavy harm tail reads as a clean null |
 #

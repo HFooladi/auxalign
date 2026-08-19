@@ -610,7 +610,7 @@ print(f"Spearman(gate,        ΔMAE) = {spearmanr(gate, delta).statistic:+.3f}  
 # encoders, five splits and three seeds.
 
 # %%
-ttt = [json.loads(x) for x in open(REPO / "results/phase3_ttt.jsonl")]
+ttt = [json.loads(x) for x in open(REPO / "results/phase3_ttt_v2.jsonl")]
 print(f"{len(ttt):,} TTT cells")
 print("endpoints:", sorted({r['endpoint'] for r in ttt if not r.get('skip_reason')}))
 
@@ -625,10 +625,10 @@ for name in ("fig_ceiling", "fig_overadapt"):
 
 # %% [markdown]
 # **Top figure — the headline.** The *oracle* line is what adaptation could achieve if it knew the
-# true residual; it is essentially flat across endpoints (9–13% of baseline error). The *cLogP* line
+# true residual; it runs 8–21% of baseline error across endpoints. The *cLogP* line
 # is what a computable auxiliary task actually achieves, and it collapses as cLogP's correlation with
 # the label falls. The shaded gap, annotated as a percentage, is how much of the available benefit is
-# captured: **16% → 1%**.
+# captured: **26% → −4%**.
 #
 # So TTT's usefulness here is not limited by the method, nor by "endpoint difficulty" — the ceiling
 # is the same everywhere. It is limited by whether an auxiliary target correlated with the label
