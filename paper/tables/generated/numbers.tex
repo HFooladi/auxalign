@@ -1,6 +1,6 @@
 %% GENERATED FILE -- do not edit by hand.
 %% Regenerate with: make -C paper artifacts
-%% Built 2026-08-19 from commit 7773b3a
+%% Built 2026-08-19 from commit 6386bf3
 %% Input digest: c2ce5f045586  (phase3_ttt_v2.jsonl, joint_v2.jsonl)
 %%
 %% results/ is NOT version controlled, so the digest above is the provenance: it changes
@@ -69,16 +69,18 @@
 \newcommand{\grpWinsClearance}{26/39}  % trunks where selected beat tail
 \newcommand{\grpWinsLdfifty}{37/40}  % trunks where selected beat tail
 \newcommand{\grpWinsLipo}{38/40}  % trunks where selected beat tail
-\newcommand{\jointAtom}{-0.24\%}  % joint - probe, pooled over endpoints
-\newcommand{\jointAtomCI}{[-1.22, +0.74]}  % trunk-clustered
+\newcommand{\jointAtomCount}{-0.24\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointAtomCountCI}{[-1.22, +0.74]}  % trunk-clustered
 \newcommand{\jointClogp}{+0.23\%}  % joint - probe, pooled over endpoints
 \newcommand{\jointClogpCI}{[-0.77, +1.22]}  % trunk-clustered
-\newcommand{\jointImproved}{251/600}  % multi-task cells that improved on the probe
+\newcommand{\jointImproved}{297/800}  % multi-task cells that improved on the probe
 \newcommand{\jointNull}{+0.93\%}  % joint - probe, pooled over endpoints
 \newcommand{\jointNullCI}{[+0.05, +1.82]}  % trunk-clustered
 \newcommand{\jointNullLipo}{+0.42\%}  % lipophilicity only
 \newcommand{\jointNullLipoCI}{[-0.85, +1.57]}  % trunk-clustered
-\newcommand{\jointNullMinP}{0.00}  % smallest p over those comparisons
+\newcommand{\jointNullMinP}{0.005}  % smallest p over those comparisons
+\newcommand{\jointRdkittwodPcaeight}{-0.05\%}  % joint - probe, pooled over endpoints
+\newcommand{\jointRdkittwodPcaeightCI}{[-0.56, +0.39]}  % trunk-clustered
 \newcommand{\jointTpsa}{+0.07\%}  % joint - probe, pooled over endpoints
 \newcommand{\jointTpsaCI}{[-0.25, +0.39]}  % trunk-clustered
 \newcommand{\ksLogpHi}{0.55}  % KS vs in-distribution, logp
@@ -101,8 +103,8 @@
 \newcommand{\nEncAgree}{4}  % endpoints whose cross-encoder rank correlation clears the 0.5 bar H4 states
 \newcommand{\nEndpoints}{5}  % headline cells
 \newcommand{\nHelped}{3}  % endpoints with a selected task above their own null floor (docs/09 §2)
-\newcommand{\nJointBeatsNull}{2}  % aux significantly better than its own null
-\newcommand{\nJointVsNull}{15}  % aux-vs-null comparisons in the joint arm
+\newcommand{\nJointBeatsNull}{4}  % aux significantly better than its own null
+\newcommand{\nJointVsNull}{20}  % aux-vs-null comparisons in the joint arm
 \newcommand{\nParamsDmpnn}{205,800}  % trunk parameters
 \newcommand{\nParamsMlp}{1,311,744}  % trunk parameters
 \newcommand{\nRowsMulti}{16}  % endpoint x aux rows in Table 2
@@ -177,10 +179,12 @@
 \newcommand{\twWinsClearance}{24/39}  % cells where TTT beat multi-task, paired
 \newcommand{\twWinsLdfifty}{17/40}  % cells where TTT beat multi-task, paired
 \newcommand{\twWinsLipo}{24/40}  % cells where TTT beat multi-task, paired
-\newcommand{\vsNullAtom}{-1.26\%}  % joint aux - joint null, same cell
-\newcommand{\vsNullAtomCI}{[-2.18, -0.38]}  % trunk-clustered
+\newcommand{\vsNullAtomCount}{-1.26\%}  % joint aux - joint null, same cell
+\newcommand{\vsNullAtomCountCI}{[-2.18, -0.38]}  % trunk-clustered
 \newcommand{\vsNullClogp}{-0.46\%}  % joint aux - joint null, same cell
 \newcommand{\vsNullClogpCI}{[-1.20, +0.28]}  % trunk-clustered
+\newcommand{\vsNullRdkittwodPcaeight}{-1.01\%}  % joint aux - joint null, same cell
+\newcommand{\vsNullRdkittwodPcaeightCI}{[-1.80, -0.23]}  % trunk-clustered
 \newcommand{\vsNullTpsa}{-0.79\%}  % joint aux - joint null, same cell
 \newcommand{\vsNullTpsaCI}{[-1.66, +0.03]}  % trunk-clustered
 \newcommand{\widthIdMax}{0.51}  % widest in-distribution fold

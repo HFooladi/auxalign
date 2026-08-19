@@ -150,6 +150,35 @@ def _chosen_tasks(sel_path: Path) -> dict[str, str]:
     }
 
 
+def _joint_aux_names(J) -> list[tuple[str, str]]:
+    """(task, MacroSuffix) for every auxiliary the joint arm actually ran, `null_random` last.
+
+    Derived rather than listed. The hardcoded triple this replaces predated the v2 selection and so
+    omitted `rdkit2d_pca8` -- which is clearance's rank-1 task -- from the null-arm macros and from
+    the count of comparisons the prose quotes. A macro that says "15 comparisons" when the arm ran
+    20 is worse than no macro.
+    """
+    seen = sorted({x["aux"] for x in J if x["aux"] != "null_random"})
+    out = [(a, _macro_suffix(a)) for a in seen] + [("null_random", "Null")]
+    names = [n for _, n in out]
+    if len(set(names)) != len(names):
+        raise ValueError(f"auxiliary macro names collide: {sorted(names)}")
+    return out
+
+
+# TeX control sequences are letters only, so a task name with a digit in it -- `rdkit2d_pca8`,
+# `ecfp2048` -- cannot be pasted into one. Digits are spelled rather than stripped: stripping maps
+# `ecfp1024` and `ecfp2048` to the same macro, and a silent collision there overwrites one number
+# with another. `_joint_aux_names` asserts uniqueness on top.
+_DIGIT_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+
+
+def _macro_suffix(task: str) -> str:
+    """`rdkit2d_pca8` -> `RdkittwodPcaeight`. Ugly, valid, and collision-free."""
+    spelled = "".join(_DIGIT_WORDS[int(c)] if c.isdigit() else c for c in task)
+    return "".join(w.capitalize() for w in spelled.split("_") if w)
+
+
 def _joint_numbers(
     joint_path: Path, cells, curation: str = DEFAULT_CURATION
 ) -> dict[str, tuple[str, str]]:
@@ -180,12 +209,7 @@ def _joint_numbers(
         e = exclusion_bound(v, value_key=key, n_boot=4000)
         return f"{e['mean']:+.2f}\\%", f"[{e['ci_lo']:+.2f}, {e['ci_hi']:+.2f}]"
 
-    for aux, name in (
-        ("clogp", "Clogp"),
-        ("atom_count", "Atom"),
-        ("tpsa", "Tpsa"),
-        ("null_random", "Null"),
-    ):
+    for aux, name in _joint_aux_names(J):
         v = [x for x in J if x["aux"] == aux]
         if not v:
             continue
@@ -197,7 +221,7 @@ def _joint_numbers(
     # probe baseline, so this differences out everything except which loss was added.
     cell = lambda x: (x["endpoint"], x["split"], x["encoder"], x["seed"])  # noqa: E731
     null_by_cell = {cell(x): x for x in J if x["aux"] == "null_random"}
-    for aux, name in (("clogp", "Clogp"), ("atom_count", "Atom"), ("tpsa", "Tpsa")):
+    for aux, name in _joint_aux_names(J)[:-1]:  # every real task; the null is the reference
         paired = []
         for x in J:
             if x["aux"] != aux or cell(x) not in null_by_cell:
@@ -227,7 +251,7 @@ def _joint_numbers(
             for x in J
             if x["aux"] == "null_random" and x["endpoint"] == ep
         }
-        for aux in ("clogp", "atom_count", "tpsa"):
+        for aux, _name in _joint_aux_names(J)[:-1]:
             pr = [
                 (x["rel_delta"], nulls[(x["split"], x["encoder"], x["seed"])]["rel_delta"])
                 for x in J
@@ -246,7 +270,7 @@ def _joint_numbers(
     if pvals:
         out["nJointVsNull"] = (str(len(pvals)), "aux-vs-null comparisons in the joint arm")
         out["nJointBeatsNull"] = (str(n_beat), "aux significantly better than its own null")
-        out["jointNullMinP"] = (f"{min(pvals):.2f}", "smallest p over those comparisons")
+        out["jointNullMinP"] = (_fmt_p(min(pvals)), "smallest p over those comparisons")
         arr = np.asarray(paired_all)
         out["jointImproved"] = (
             f"{int((arr < 0).sum())}/{len(arr)}",

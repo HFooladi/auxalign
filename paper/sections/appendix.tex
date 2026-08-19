@@ -392,18 +392,26 @@ zero establishes nothing, and an earlier version of this work stopped there.
 
 The resolution is not more seeds but a second control. Each auxiliary was re-run jointly against an
 information-free target on the \emph{same} trunk, so the contrast differences out the training run
-and asks only whether the descriptor did anything a random second objective would not. It did not, on
-any endpoint: over \nJointVsNull{} (endpoint, task) comparisons, \nJointBeatsNull{} separate from
-their own null and the smallest $p$ is \jointNullMinP{}. Relative to the random target an auxiliary
-loss in the training objective moves error by \vsNullClogp{} \vsNullClogpCI{} for cLogP,
-\vsNullAtom{} \vsNullAtomCI{} for atom count and \vsNullTpsa{} \vsNullTpsaCI{} for TPSA, and only
-\jointImproved{} multi-task cells improve on the unadapted probe at all.
+and asks only whether the descriptor did anything a random second objective would not. Over
+\nJointVsNull{} (endpoint, task) comparisons, \nJointBeatsNull{} favour the real descriptor at
+$p<0.05$, the smallest being $p = \jointNullMinP{}$.
 
-This also disposes of the one cell that appears to favour multi-task training. On clearance
-multi-task gains where \ttt{} does not --- but its own random-target control gains as much, so the
-effect is a second head regularizing the trunk and not the chemistry of cLogP. What
-Table~\ref{tab:multitask} shows is a flat null in the training objective beside a real effect at
-inference, on two endpoints, from the same loss.
+The direction of that result is the informative part, and it is not the one we expected. Relative to
+the random target, a descriptor in the training objective lowers error by \vsNullClogp{}
+\vsNullClogpCI{} for cLogP, \vsNullAtomCount{} \vsNullAtomCountCI{} for atom count,
+\vsNullTpsa{} \vsNullTpsaCI{} for TPSA and \vsNullRdkittwodPcaeight{}
+\vsNullRdkittwodPcaeightCI{} for the RDKit-2D PCA. But only \jointImproved{} multi-task cells
+improve on the unadapted probe \emph{at all}. So the descriptors are not adding information --- they
+are hovering around zero while the random target does active damage of roughly one percent of
+baseline error, and beating a null that is itself harmful is not evidence of signal. A second
+training objective acts as a regularizer here, and a real descriptor is a less destructive one than
+noise.
+
+This also disposes of the cell that appears to favour multi-task training. Wherever multi-task gains
+and \ttt{} does not, its own random-target control gains comparably, so the effect is a second head
+perturbing the trunk rather than the chemistry of the descriptor. What Table~\ref{tab:multitask}
+shows is a training objective that buys nothing, beside a real effect at inference on two endpoints
+from the same loss.
 
 \begin{table}[h]
   \centering

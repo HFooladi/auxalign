@@ -56,8 +56,9 @@ monotonically (Appendix~\ref{app:shift}).
 
 Choosing an auxiliary task by trying each one needs the test labels the method exists to do without.
 It is not necessary. Ranking candidates by the cosine between their gradient and the main task's,
-measured on the \emph{validation} fold, reproduces the ranking the test fold would give at Spearman
-\rankAgreeLo{}--\rankAgreeHi{} across all \nEndpoints{} endpoints. Everything in the ranking ---
+measured on the \emph{validation} fold, recovers much of the ranking the test fold would give ---
+Spearman \rankAgreeLo{}--\rankAgreeHi{} across the \nEndpoints{} endpoints, strong on three and
+around $0.5$ on the other two. Everything in the ranking ---
 the alignment, the informativeness filter that discards tasks sitting at their trivial-predictor
 floor, and the floor itself --- is computed without touching the fold the outcome is scored on.
 Appendix~\ref{app:selection} shows the full field each choice was made from, and the selection was
@@ -69,9 +70,11 @@ Reproducing a ranking is not the same as improving an outcome, so we ran the tas
 rather than an assertion (Table~\ref{tab:selcontrol}, pre-registered in
 Appendix~\ref{app:selcontrol}). Paired trunk by trunk, the selected group beats the rejected one on
 \nSelBeatsTail{} of \nEndpoints{} endpoints, \nSelBeatsTailSig{} of them at $p<0.05$. Against a pool
-of \nTailPool{}, the top three contain the best-performing task on \nBestInTop{} endpoints
-($p = \pBestInTop{}$ against its chance rate) and the top \emph{one} is the best on \nBestIsTop{}
-($p = \pBestIsTop{}$).
+of \nTailPool{}, the top three contain the best-performing task on \nBestInTop{} endpoints and the
+top \emph{one} is the best on \nBestIsTop{} ($p = \pBestIsTop{}$ against chance; the top-three rate
+reaches only $p = \pBestInTop{}$, so the group comparison carries the claim rather than the
+containment count). The endpoint it misses is clearance, where the best task improves error by a
+tenth of a percent.
 
 The transportable claim is therefore ``adapt on one of the top few by validation alignment'', not
 ``the top one is optimal''. The rank-3 cut is a convention rather than a discovered boundary: on
@@ -86,10 +89,9 @@ and the realized benefit is bounded below \boundClearance{} of baseline error on
 \boundLdfifty{} on acute toxicity. Those are endpoints whose labels no computable descriptor tracks
 --- visible from the training fold, before any model is adapted.
 
-Results pool the fingerprint MLP and the D-MPNN, which averages over a real disagreement --- they
-rank the ladder alike on \nEncAgree{} of \nEndpoints{} endpoints, and Caco-2 splits
-\selPctCacoDmpnn{} against \selPctCacoMlp{}. We pool because no conclusion turns on the
-architecture, not because the two agree (Appendix~\ref{app:encoders}).
+Results pool the two encoders, which averages a real disagreement --- Caco-2 splits
+\selPctCacoDmpnn{} against \selPctCacoMlp{} --- because no conclusion turns on the architecture, not
+because they agree (Appendix~\ref{app:encoders}).
 
 \subsection{Auxiliary objectives that never help, and eventually destroy}
 \label{sec:overadapt}
@@ -121,12 +123,15 @@ sits.
 \label{sec:multitask}
 
 If descending an auxiliary loss at inference lowers error, why not put it in the training objective
-and pay nothing at test time? On these targets, training on it is a null. Across \nJointVsNull{}
-(endpoint, task) comparisons, each auxiliary paired against an information-free target on the
-\emph{same} trunk, \nJointBeatsNull{} separate from their own null --- smallest $p$
-\jointNullMinP{} --- and only \jointImproved{} multi-task cells improve on the unadapted probe.
-Test-time training on the same loss beats it on \twWinsAqsoldb{} cells for aqueous solubility
-($p = \twPAqsoldb{}$) and \twWinsCaco{} for Caco-2 ($p = \twPCaco{}$), with lipophilicity a trend
-(\twWinsLipo{}, $p = \twPLipo{}$) and acute toxicity indistinguishable (\twWinsLdfifty{},
-$p = \twPLdfifty{}$). Where an auxiliary loss helps, inference is where it has to be spent
-(Appendix~\ref{app:multitask}).
+and pay nothing at test time? Because in training it buys nothing: only \jointImproved{} multi-task
+cells improve on the unadapted probe at all. \nJointBeatsNull{} of \nJointVsNull{} paired contrasts
+do favour the real descriptor over an information-free target on the same trunk (smallest
+$p = \jointNullMinP{}$), but the effect there is the \emph{random} target doing damage --- near one
+percent of baseline --- which a descriptor merely avoids. A second training objective is a
+regularizer here, and a descriptor a less harmful one than noise.
+
+Inference is different. Test-time training beats multi-task
+training on \twWinsAqsoldb{} cells for aqueous solubility ($p = \twPAqsoldb{}$) and \twWinsCaco{}
+for Caco-2 ($p = \twPCaco{}$), with lipophilicity a trend (\twWinsLipo{}, $p = \twPLipo{}$) and
+acute toxicity indistinguishable (\twWinsLdfifty{}, $p = \twPLdfifty{}$). Where an auxiliary loss
+helps at all, inference is where it has to be spent (Appendix~\ref{app:multitask}).

@@ -15,18 +15,12 @@ rule recovers it, a negative visible before a model is trained. Reporting \ttt{}
 working on molecules, without naming the auxiliary task or whether it cleared a floor, reports the
 task and calls it the method.
 
-The same applies to reading results in this area. An improvement reported on one endpoint, at one
-step size, without a ceiling to divide by, is not portable --- none of the three quantities that
-would let a reader transfer it has been measured, and all three are cheap: an oracle costs one extra
-run per cell, a step-size grid a few more, and the alignment that predicts the outcome nothing.
-
 \paragraph{Limitations.}
 %% Kept in the body, not the appendix: a reader deciding whether to act on this needs them here.
 %% Compressed to a run-in list because the body must fit five pages; the content is unchanged.
-Two of \nEndpoints{} endpoints have $n<1200$, with correspondingly wide intervals. The oracle is an
-\emph{empirical} ceiling under one arm and step budget, not a bound on what any adaptation procedure
-could achieve. The selection control orders the selected group against the rejected one but not the
-three tasks within it, whose margins sit inside the noise. Both encoders are single architecture
-families and disagree often enough that pooled numbers average a real split. Every endpoint is a
-regression task with a correlated physicochemical descriptor; a bioactivity endpoint, where none
-exists, is the experiment this most obviously demands next.
+Two of \nEndpoints{} endpoints have $n<1200$. The oracle is an \emph{empirical} ceiling under one
+arm and step budget, not a bound on any adaptation procedure --- letting that budget vary per cell
+raises its capture severalfold. The selection control orders the selected group against the rejected
+one, but not the three within it. And every endpoint here is a regression task with a correlated
+physicochemical descriptor; a bioactivity endpoint, where none exists, is the experiment this
+demands next.
