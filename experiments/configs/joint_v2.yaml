@@ -1,0 +1,27 @@
+# The multi-task control at the corrected trunk.
+#
+# Task list is the union of every endpoint's v2 rank-1 selection (atom_count, clogp, rdkit2d_pca8, tpsa) plus
+# `null_random`. The null is what turns this from an underpowered comparison into a verdict: each
+# auxiliary is paired against a random target on the SAME trunk, so the contrast differences out the
+# training run and asks only whether the descriptor did anything a second objective would not.
+#
+# Baseline and null are one config now rather than two. Splitting them mattered only while
+# `build_model` made the trained trunk depend on the task list; it no longer does.
+#
+# 5 seeds, matching Phase 3, so `probe_mae` here pairs with `base_mae` there cell for cell. Under
+# the old ordering they matched in 0 of 480 cells (mean gap 0.019, max 0.167) despite the workaround
+# in joint.py aiming at exactly that -- see docs/06 and CLAUDE.md.
+
+name: joint_v2
+endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome]
+curation: v1
+splits: [scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+aux_tasks: ["atom_count", "clogp", "null_random", "rdkit2d_pca8", "tpsa"]
+seeds: [0, 1, 2, 3, 4]
+aux_weights: [1.0]
+instance_cap: 256
+hidden: {mlp: 512, dmpnn: 300}
+epochs: 60
+patience: 12
+device: cuda

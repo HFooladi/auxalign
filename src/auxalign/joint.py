@@ -86,9 +86,37 @@ def _clean(v):
     return v
 
 
+JOINT_PROVENANCE_FIELDS = ["epochs", "patience", "instance_cap", "device_kind"]
+
+
+def _joint_provenance(spec) -> dict:
+    """Settings that change the numbers without being key fields. See `harness/provenance.py`."""
+    from .harness.provenance import device_kind
+
+    return {
+        "epochs": spec.epochs,
+        "patience": spec.patience,
+        "instance_cap": spec.instance_cap,
+        "device_kind": device_kind(spec.device),
+    }
+
+
+def _joint_provenance_guard(ckpt, spec) -> None:
+    from .harness.provenance import guard
+
+    guard(
+        ckpt.records,
+        _joint_provenance(spec),
+        path=spec.checkpoint_path(),
+        fields=JOINT_PROVENANCE_FIELDS,
+    )
+
+
 def joint_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "") -> dict:
     measures = measures or {}
     rec = {k: _clean(dims.get(k)) for k in JOINT_KEY_FIELDS}
+    for k in JOINT_PROVENANCE_FIELDS:
+        rec[k] = _clean(dims.get(k))
     for k in JOINT_MEASURE_FIELDS:
         rec[k] = _clean(measures.get(k, float("nan")))
     rec["skip_reason"] = skip_reason
@@ -221,6 +249,7 @@ def run_joint(spec: JointSpec, *, log=print) -> list[dict]:
         spec.epochs, spec.patience, spec.instance_cap = 4, 4, 16
 
     ckpt = Checkpoint(spec.checkpoint_path(), JOINT_KEY_FIELDS)
+    _joint_provenance_guard(ckpt, spec)
     log(f"[{spec.name}] {spec.checkpoint_path()}")
     log(f"  {len(ckpt.records)} cells already done")
 
@@ -246,6 +275,7 @@ def run_joint(spec: JointSpec, *, log=print) -> list[dict]:
                                 continue
                             ok, why = registry.compatible(aux, encoder, spec.featurizer)
                             dims = dict(zip(JOINT_KEY_FIELDS, key, strict=True))
+                            dims.update(_joint_provenance(spec))
                             if not ok:
                                 ckpt.append(joint_record(dims, skip_reason=why))
                                 continue
