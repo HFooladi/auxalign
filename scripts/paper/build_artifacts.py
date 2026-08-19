@@ -26,6 +26,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+
+# Every result file an artifact is built from, named once. They moved wholesale at the 2026-08-19
+# re-run: the v1 files were produced before the main-head ordering fix (`CLAUDE.md`), so every trunk
+# in them differs from the ones the paper now reports. Repointing meant editing fifteen scattered
+# literals, which is fourteen chances to leave one behind and publish a table built from the old
+# trunks beside one built from the new.
+TTT_PATH = REPO / "results/phase3_ttt_v2.jsonl"
+PHASE2_PATH = REPO / "results/phase2_design_v2.jsonl"
+JOINT_PATH = REPO / "results/joint_v2.jsonl"
+SELECTION_PATH = REPO / "results/aux_selection_v2.json"
+# Not re-run, and correctly so: featurization only, no model is involved.
+SHIFT_CACHE_PATH = REPO / "results/shift_distances.npz"
 sys.path.insert(0, str(REPO / "src"))
 
 import numpy as np  # noqa: E402
@@ -254,9 +266,7 @@ def _joint_numbers(
     # per-endpoint bounds the table prints, so the sentence and the table cannot drift apart.
     n_star = {"joint": 0, "ttt": 0, "rows": 0}
     ratios = []
-    for _ep, _aux, _is_pick, j, t in _multitask_rows(
-        J, cells, _chosen_tasks(REPO / "results/aux_selection_v1.json")
-    ):
+    for _ep, _aux, _is_pick, j, t in _multitask_rows(J, cells, _chosen_tasks(SELECTION_PATH)):
         jb = float(np.mean([x["probe_mae"] for x in j]))
         tb = float(np.mean([x["base_mae"] for x in t]))
         ej = exclusion_bound(j, value_key="joint_delta_mae", n_boot=4000)
@@ -285,7 +295,7 @@ def _selection_numbers(cells, sel_path: Path) -> dict[str, tuple[str, str]]:
     on Caco-2 it does nothing while the val-selected `tpsa` is the largest deployable effect in the
     project, so a figure or table that plots only `clogp` tells the falsified story.
 
-    Read from `results/aux_selection_v1.json` rather than hardcoded, so the macros cannot drift from
+    Read from `SELECTION_PATH` rather than hardcoded, so the macros cannot drift from
     the pre-registration in docs/09 that they describe.
     """
     from auxalign.stats.pooled import pool
@@ -390,7 +400,7 @@ def _shift_and_gate_numbers(records) -> dict[str, tuple[str, str]]:
         and r.get("lr") == 1e-3
         and not divergent(r)
     ]
-    sel_path = REPO / "results/aux_selection_v1.json"
+    sel_path = SELECTION_PATH
     if ok and sel_path.exists():
         sel = json.loads(sel_path.read_text())["endpoints"]
         top = {ep: r["selected"][0] for ep, r in sel.items() if r.get("selected")}
@@ -667,9 +677,9 @@ def collect_numbers(ttt_path: Path, curation: str = DEFAULT_CURATION) -> dict[st
                     ),
                     why,
                 )
-    out.update(_joint_numbers(REPO / "results/joint_baseline.jsonl", cells, curation))
-    out.update(_selection_numbers(cells, REPO / "results/aux_selection_v1.json"))
-    out.update(_tail_numbers(cells, REPO / "results/aux_selection_v1.json"))
+    out.update(_joint_numbers(JOINT_PATH, cells, curation))
+    out.update(_selection_numbers(cells, SELECTION_PATH))
+    out.update(_tail_numbers(cells, SELECTION_PATH))
     out.update(_shift_and_gate_numbers(records))
     return out
 
@@ -761,7 +771,7 @@ def write_tables(
         # and marked. Hardcoding ("clogp", "atom_count") predated per-endpoint selection and left
         # Caco-2 compared on `clogp` -- the task that does nothing there -- while the TTT column it
         # is being compared against used `tpsa`.
-        chosen = _chosen_tasks(REPO / "results/aux_selection_v1.json")
+        chosen = _chosen_tasks(SELECTION_PATH)
 
         def star(e):
             return "$^{*}$" if e["excludes_zero"] else ""
@@ -869,7 +879,7 @@ def _threeway_numbers(
     from scipy import stats as _st
 
     out: dict[str, tuple[str, str]] = {}
-    sel_path = REPO / "results/aux_selection_v1.json"
+    sel_path = SELECTION_PATH
     if not joint_path.exists() or not sel_path.exists():
         return out
     sel = json.loads(sel_path.read_text())["endpoints"]
@@ -921,7 +931,7 @@ def write_selection_control_table(outdir: Path, ttt_path: Path, curation: str = 
     same step budget; only the auxiliary task differs.
     """
     cells, _ = headline_cells(load_arm(ttt_path, curation))
-    G = _tail_groups(cells, REPO / "results/aux_selection_v1.json")
+    G = _tail_groups(cells, SELECTION_PATH)
     if not G:
         return [], {}
     rows, seen = [], set()
@@ -1130,7 +1140,7 @@ def write_shift_cdf_artifacts(outdir: Path, figdir: Path) -> tuple[list[str], di
     """
     from auxalign.figures import SHIFTED, fig_shift_cdf, shift_distances
 
-    cache = REPO / "results/shift_distances.npz"
+    cache = SHIFT_CACHE_PATH
     if not cache.exists():
         print(
             f"  (no {cache.name}: skipping the shift-CDF figure and table. "
@@ -1243,7 +1253,7 @@ def write_encoder_table(
         and r.get("split") in SHIFTED_
         and r.get("mean_cosine") is not None
     ]
-    sel_path = REPO / "results/aux_selection_v1.json"
+    sel_path = SELECTION_PATH
     if not v or not sel_path.exists():
         return [], {}
     sel = json.loads(sel_path.read_text())["endpoints"]
@@ -1583,7 +1593,7 @@ def write_numbers(numbers, out_path: Path, inputs) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--ttt", default=str(REPO / "results/phase3_ttt.jsonl"))
+    ap.add_argument("--ttt", default=str(TTT_PATH))
     ap.add_argument("--paper", default=str(REPO / "paper"))
     ap.add_argument(
         "--curation",
@@ -1621,7 +1631,7 @@ def main() -> int:
     if args.shift_cache:
         from auxalign.figures import shift_distances
 
-        d = shift_distances(REPO / "results/shift_distances.npz", rebuild=True)
+        d = shift_distances(SHIFT_CACHE_PATH, rebuild=True)
         print(
             f"shift cache: {len(d)} (endpoint, split, seed) cells, "
             f"{sum(len(v) for v in d.values())} test molecules"
@@ -1632,7 +1642,7 @@ def main() -> int:
     )
     tabs = write_tables(
         Path(args.ttt),
-        REPO / "results/joint_baseline.jsonl",
+        JOINT_PATH,
         paper / "tables/generated",
         args.curation,
     )
@@ -1640,7 +1650,7 @@ def main() -> int:
     tabs += write_auxtask_table(paper / "tables/generated", Path(args.ttt))
     enc_tabs, enc_macros = write_encoder_table(
         Path(args.ttt),
-        REPO / "results/phase2_design.jsonl",
+        PHASE2_PATH,
         paper / "tables/generated",
         args.curation,
     )
@@ -1659,12 +1669,10 @@ def main() -> int:
     arch_tabs, arch_macros = write_architecture_table(paper / "tables/generated")
     tabs += arch_tabs
     numbers.update(arch_macros)
-    numbers.update(
-        _threeway_numbers(Path(args.ttt), REPO / "results/joint_baseline.jsonl", args.curation)
-    )
+    numbers.update(_threeway_numbers(Path(args.ttt), JOINT_PATH, args.curation))
     # Both files feed macros now, so both must feed the digest — otherwise a re-run of the joint
     # sweep would change the numbers without changing the provenance that is supposed to detect it.
-    joint = REPO / "results/joint_baseline.jsonl"
+    joint = JOINT_PATH
     numbers["curationArm"] = (args.curation, "the arm every macro above was built from")
     write_numbers(numbers, target, [args.ttt] + ([str(joint)] if joint.exists() else []))
     print(f"tables: {', '.join(tabs)}")

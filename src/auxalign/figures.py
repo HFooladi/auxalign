@@ -218,7 +218,7 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop", selection: 
     """Flat ceiling, and what is captured of it — the paper's central claim in one panel.
 
     `selection` maps endpoint -> the aux task chosen for it on the validation fold
-    (`results/aux_selection_v1.json`). Passing it adds a third series, and that series is the point
+    (`results/aux_selection_v2.json`). Passing it adds a third series, and that series is the point
     of the whole five-endpoint run: **`clogp` is the wrong task on Caco-2**, where it captures
     −0.4% of the ceiling while the val-selected `tpsa` captures 21.8%.
 
@@ -877,7 +877,7 @@ def fig_selection(
     if not v:
         return {"rows": [], "paths": []}
 
-    sel_path = Path(phase2_path).parent / "aux_selection_v1.json"
+    sel_path = Path(phase2_path).parent / "aux_selection_v2.json"
     sel = json.loads(sel_path.read_text())["endpoints"] if sel_path.exists() else {}
     if not sel:
         return {"rows": [], "paths": []}
@@ -1119,7 +1119,7 @@ def fig_encoders(
         and r.get("split") in SHIFTED
         and r.get("mean_cosine") is not None
     ]
-    sel_path = Path(phase2_path).parent / "aux_selection_v1.json"
+    sel_path = Path(phase2_path).parent / "aux_selection_v2.json"
     if not v or not sel_path.exists():
         return {"rows": [], "paths": []}
     sel = json.loads(sel_path.read_text())["endpoints"]
@@ -1335,7 +1335,7 @@ def fig_threeway(
     import matplotlib.pyplot as plt
     from scipy import stats as _st
 
-    sel_path = Path(joint_path).parent / "aux_selection_v1.json"
+    sel_path = Path(joint_path).parent / "aux_selection_v2.json"
     if not Path(joint_path).exists() or not sel_path.exists():
         return {"rows": [], "paths": []}
     sel = json.loads(sel_path.read_text())["endpoints"]
@@ -1547,11 +1547,16 @@ def fig_overadapt(records, outdir: Path, *, context: str = "workshop", tasks=Non
     return {"paths": [str(p) for p in paths]}
 
 
-REPO_RESULTS = Path("results")
+# Absolute, resolved from this file. It was `Path("results")` -- relative -- and `make artifacts`
+# runs from `paper/`, so it resolved to `paper/results`, did not exist, and every figure guarded on
+# `.exists()` was skipped in silence. The selection artifact was loaded the same way, so `selection`
+# came back empty and `fig_ceiling` quietly lost the "selected task" series that is the entire point
+# of it. The build printed no warning and exited 0.
+REPO_RESULTS = Path(__file__).resolve().parents[2] / "results"
 
 
 def build_all(
-    ttt_path="results/phase3_ttt.jsonl",
+    ttt_path="results/phase3_ttt_v2.jsonl",
     outdir="paper/figures/generated",
     *,
     curation: str | None = "v1",
@@ -1562,10 +1567,20 @@ def build_all(
     # The per-endpoint choice the figure's third series plots. Read from the selection artifact
     # rather than hardcoded, so the figure cannot drift from the pre-registration it depicts.
     selection = {}
-    sel_path = Path("results/aux_selection_v1.json")
+    sel_path = REPO_RESULTS / "aux_selection_v2.json"
     if curation == "v1" and sel_path.exists():
         sel = json.loads(sel_path.read_text())["endpoints"]
         selection = {ep: r["selected"][0] for ep, r in sel.items() if r.get("selected")}
+    if curation == "v1" and not selection:
+        raise FileNotFoundError(
+            f"{sel_path} not found: fig_ceiling would lose its selected-task series and fig_shift "
+            "would produce nothing, both without an error. Build the selection first."
+        )
+    for _p in (REPO_RESULTS / "phase2_design_v2.jsonl", REPO_RESULTS / "joint_v2.jsonl"):
+        if not _p.exists():
+            raise FileNotFoundError(
+                f"{_p} not found: the figures reading it would be skipped silently."
+            )
     return {
         "n_records": len(records),
         "curation": curation,
@@ -1574,15 +1589,13 @@ def build_all(
         "ceiling": fig_ceiling(records, out, selection=selection),
         "overadapt": fig_overadapt(records, out),
         "shift": fig_shift(records, out, selection=selection),
-        "selection": fig_selection(REPO_RESULTS / "phase2_design.jsonl", out, curation=curation)
-        if (REPO_RESULTS / "phase2_design.jsonl").exists()
+        "selection": fig_selection(REPO_RESULTS / "phase2_design_v2.jsonl", out, curation=curation)
+        if (REPO_RESULTS / "phase2_design_v2.jsonl").exists()
         else {"rows": [], "paths": []},
         "encoders": fig_encoders(
-            REPO_RESULTS / "phase2_design.jsonl", records, out, curation=curation
+            REPO_RESULTS / "phase2_design_v2.jsonl", records, out, curation=curation
         )
-        if (REPO_RESULTS / "phase2_design.jsonl").exists()
+        if (REPO_RESULTS / "phase2_design_v2.jsonl").exists()
         else {"rows": [], "paths": []},
-        "threeway": fig_threeway(
-            records, REPO_RESULTS / "joint_baseline.jsonl", out, curation=curation
-        ),
+        "threeway": fig_threeway(records, REPO_RESULTS / "joint_v2.jsonl", out, curation=curation),
     }

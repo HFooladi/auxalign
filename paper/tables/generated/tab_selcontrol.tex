@@ -2,11 +2,11 @@
 \toprule
 Endpoint & Top task & Selected (\%) & Tail (\%) & Diff & Trunks & $p$ \\
 \midrule
-AqSolDB (logS) & cLogP & +1.75 & +0.48 & \textbf{+1.27} & 36/40 & <0.001$^{*}$ \\
-Lipophilicity (logD) & cLogP & +0.69 & +0.13 & \textbf{+0.55} & 34/40 & <0.001$^{*}$ \\
-Caco-2 (log $P_{app}$) & TPSA & +2.78 & +1.59 & \textbf{+1.19} & 22/40 & 0.070 \\
-LD50 (acute tox.) & atom count & +0.43 & +0.21 & \textbf{+0.22} & 32/40 & <0.001$^{*}$ \\
-Microsomal clearance & cLogP & -0.14 & +0.01 & \textbf{-0.15} & 26/40 & 0.026$^{*}$ \\
+AqSolDB (logS) & cLogP & +1.70 & +0.46 & \textbf{+1.24} & 36/40 & <0.001$^{*}$ \\
+Lipophilicity (logD) & cLogP & +0.89 & +0.18 & \textbf{+0.71} & 38/40 & <0.001$^{*}$ \\
+Caco-2 (log $P_{app}$) & TPSA & +3.74 & +2.43 & \textbf{+1.31} & 25/40 & 0.019$^{*}$ \\
+LD50 (acute tox.) & atom count & +0.58 & +0.26 & \textbf{+0.33} & 37/40 & <0.001$^{*}$ \\
+Microsomal clearance & RDKit-2D PCA8 & -0.07 & +0.04 & \textbf{-0.12} & 26/39 & 0.039$^{*}$ \\
 \bottomrule
 \multicolumn{7}{@{}p{0.98\linewidth}@{}}{\footnotesize Auxiliary tasks at validation ranks 1--3 (\emph{selected}) against ranks 4--8 (\emph{tail}), pre-registered in Appendix~\ref{app:selcontrol}. Both columns are MAE reduction as a percentage of the same unadapted baseline, positive is improvement, and the pairing unit is the trunk: each of \nTailTrunks{} trunks contributes its mean over the selected tasks against its mean over the tail tasks, so the two columns describe the same molecules and the same trained models. $^{*}$ marks $p<0.05$ on a Wilcoxon signed-rank over trunks. The registered statistic is the mean difference; on microsomal clearance the mean and the rank test disagree in sign, driven by one D-MPNN trunk at $-11.9\%$ against a $[-11.9, +1.4]$ range.} \\
 \end{tabular}

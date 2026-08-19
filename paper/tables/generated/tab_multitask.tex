@@ -2,18 +2,22 @@
 \toprule
 Endpoint & Aux. & Multi-task $\Delta$ (\%) & TTT $\Delta$ (\%) \\
 \midrule
-AqSolDB (logS) & cLogP$^{\dagger}$ & +0.33 [-1.66, +2.31] & -2.42 [-3.37, -1.61]$^{*}$ \\
- & atom count & -1.22 [-3.58, +1.16] & -1.09 [-1.67, -0.61]$^{*}$ \\
-Lipophilicity (logD) & cLogP$^{\dagger}$ & +0.39 [-1.18, +1.87] & -0.90 [-1.22, -0.61]$^{*}$ \\
- & atom count & +1.30 [-0.14, +2.91] & -0.49 [-0.75, -0.25]$^{*}$ \\
-Caco-2 (log $P_{app}$) & TPSA$^{\dagger}$ & +0.18 [-1.94, +2.72] & -4.21 [-6.61, -2.17]$^{*}$ \\
- & atom count & +0.54 [-2.63, +4.42] & -2.04 [-3.83, -0.64]$^{*}$ \\
- & cLogP & +1.50 [-2.74, +6.07] & +0.07 [-1.13, +1.45] \\
-LD50 (acute tox.) & atom count$^{\dagger}$ & +1.49 [-1.21, +4.32] & -0.56 [-0.74, -0.38]$^{*}$ \\
- & cLogP & +0.90 [-0.58, +2.56] & -0.19 [-0.27, -0.11]$^{*}$ \\
- & TPSA & -0.17 [-1.28, +1.15] & -0.08 [-0.18, +0.01] \\
-Microsomal clearance & cLogP$^{\dagger}$ & -0.91 [-2.81, +1.18] & -0.06 [-0.12, +0.01] \\
- & atom count & -1.09 [-3.24, +0.81] & -0.11 [-0.28, +0.05] \\
+AqSolDB (logS) & cLogP$^{\dagger}$ & +1.36 [-1.22, +3.62] & -2.87 [-3.94, -1.93]$^{*}$ \\
+ & atom count & -1.02 [-3.02, +0.94] & -0.92 [-1.24, -0.60]$^{*}$ \\
+ & RDKit-2D PCA8 & +0.75 [-0.23, +1.98] & -0.99 [-1.49, -0.45]$^{*}$ \\
+Lipophilicity (logD) & cLogP$^{\dagger}$ & -0.01 [-1.15, +1.14] & -1.22 [-1.73, -0.79]$^{*}$ \\
+ & atom count & +0.57 [-0.95, +2.05] & -0.47 [-0.66, -0.29]$^{*}$ \\
+ & RDKit-2D PCA8 & -0.57 [-1.18, -0.02]$^{*}$ & -0.61 [-0.87, -0.34]$^{*}$ \\
+Caco-2 (log $P_{app}$) & TPSA$^{\dagger}$ & -0.14 [-0.79, +0.47] & -6.03 [-9.46, -3.15]$^{*}$ \\
+ & atom count & -1.60 [-4.91, +1.33] & -4.52 [-8.93, -1.57]$^{*}$ \\
+ & cLogP & +0.55 [-2.59, +3.99] & +0.58 [-0.28, +1.58] \\
+ & RDKit-2D PCA8 & -1.84 [-4.14, +0.01] & -3.53 [-5.80, -1.50]$^{*}$ \\
+LD50 (acute tox.) & atom count$^{\dagger}$ & +0.24 [-1.73, +2.31] & -0.67 [-0.85, -0.50]$^{*}$ \\
+ & cLogP & -0.32 [-2.12, +1.44] & -0.20 [-0.29, -0.10]$^{*}$ \\
+ & RDKit-2D PCA8 & +0.30 [-0.51, +1.14] & -0.74 [-0.95, -0.54]$^{*}$ \\
+Microsomal clearance & RDKit-2D PCA8$^{\dagger}$ & +0.03 [-0.26, +0.34] & +0.53 [-0.53, +2.37] \\
+ & atom count & -1.12 [-3.48, +1.04] & +0.47 [-0.18, +1.58] \\
+ & cLogP & -1.86 [-3.94, -0.06]$^{*}$ & +0.06 [-0.35, +0.65] \\
 \bottomrule
 \multicolumn{4}{@{}p{0.98\linewidth}@{}}{\footnotesize Adding the auxiliary loss to the \emph{training} objective (multi-task) against descending it at test time (TTT), on the same endpoints, splits and seeds; negative is improvement and $^{*}$ marks a trunk-clustered interval excluding zero. $^{\dagger}$ is the task the validation-fold selection chose for that endpoint --- the one the TTT results in the body use. Rows are the tasks measured in both arms.} \\
 \end{tabular}

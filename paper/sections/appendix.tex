@@ -560,12 +560,16 @@ Spearman in $0.2$--$0.6$ pooled, without naming the estimator; pooling raw gives
 ($p = \rhoRankZP{}$), which straddle the registered band. Per endpoint the range is \rhoRankMin{} to
 \rhoRankMax{}. Naming the estimator in advance is the process lesson. \emph{Second}, the registration
 predicted that a task strong on one endpoint would not travel to another where the ranking demotes
-it. TPSA behaves --- top task on Caco-2, \travelLdfifty{} on acute toxicity at \travelLdfiftyPct{}.
-The 8-dimensional PCA of the RDKit descriptor block does not: demoted to rank 4 on Caco-2 it realizes
-\travelCacoPct{} and places \travelCaco{}, ahead of two tasks the selection took. It is a compression
-of $\sim$200 descriptors rather than a single physicochemical quantity, so it is not a task identity
-in the sense the prediction assumed --- but the rank-3 cut is a convention, and this is the cell that
-shows it.
+it. TPSA is the clean case and the ranking is emphatic about it: rank 1 on Caco-2, rank \emph{11} on
+acute toxicity --- outside the eight tasks this arm measures, so it has no outcome here at all. The
+demotion is the evidence; there was nothing left to run.
+
+The 8-dimensional PCA of the RDKit descriptor block is the awkward case. Ranked last of the eight on
+Caco-2, it realizes \travelCacoPct{} and places \travelCaco{} --- better than its rank, though no
+longer ahead of the selected three as it was on the pre-fix trunks. It is a compression of
+$\sim$200 descriptors rather than a single physicochemical quantity, so it is not a task identity in
+the sense the prediction assumed, and it is the one task whose realized position the validation
+ranking consistently understates.
 
 \paragraph{Where the mean and the rank test disagree.} On clearance the registered statistic, the
 mean paired difference, is \grpDiffClearance{}, while the median is positive, the sign count is

@@ -2,7 +2,7 @@
 \toprule
 Tier & Task & Target & Encoder & Scalar MSE & Phase 3 \\
 \midrule
-A --- computable descriptor & \texttt{aromprop} & aromatic-atom proportion & either & yes & \textbf{yes} \\
+A --- computable descriptor & \texttt{aromprop} & aromatic-atom proportion & either & yes &  \\
  & \texttt{clogp} & RDKit MolLogP & either & yes & \textbf{yes} \\
  & \texttt{delaney4}$^{a}$ & all four Delaney ESOL terms at once & either & --- & \textbf{yes} \\
  & \texttt{fcsp3} & RDKit FractionCSP3 & either & yes &  \\
@@ -14,14 +14,14 @@ A --- computable descriptor & \texttt{aromprop} & aromatic-atom proportion & eit
  & \texttt{tpsa} & RDKit TPSA & either & yes & \textbf{yes} \\
 B --- structure reconstruction & \texttt{atom\_count} & per-element heavy-atom composition vector & either & --- & \textbf{yes} \\
  & \texttt{autoencode} & reconstruct the input vector from the pooled trunk & FP only & --- &  \\
- & \texttt{ecfp1024} & own 1024-bit Morgan fingerprint & either & --- &  \\
+ & \texttt{ecfp1024} & own 1024-bit Morgan fingerprint & either & --- & \textbf{yes} \\
  & \texttt{ecfp2048} & own 2048-bit Morgan fingerprint & either & --- & \textbf{yes} \\
 C --- self-supervised & \texttt{bit\_mlm} & masked-bit modelling on the fingerprint & FP only & --- &  \\
  & \texttt{contrastive} & NT-Xent invariance between two stochastic views & either & --- & \textbf{yes} \\
  & \texttt{denoise\_feat} & predict injected Gaussian noise from a corrupted input & either & --- & \textbf{yes} \\
  & \texttt{mask\_atom} & predict the element of masked-out atoms & graph only & --- &  \\
 D --- output-space & \texttt{aug\_consistency} & agree between main predictions on two views & either & --- &  \\
- & \texttt{feat\_stat\_match} & match batch embedding statistics to the train fold & either & --- & \textbf{yes} \\
+ & \texttt{feat\_stat\_match} & match batch embedding statistics to the train fold & either & --- &  \\
  & \texttt{variance\_min} & minimise main-prediction variance across views & either & --- &  \\
 \bottomrule
 \multicolumn{6}{@{}p{0.98\linewidth}@{}}{\footnotesize $^{a}$ \texttt{delaney4} predicts the four terms of Delaney's published ESOL equation jointly --- $\log S = 0.16 - 0.63\,$cLogP$\ -0.0062\,$MW$\ +0.066\,$RotB$\ -0.74\,$AromaticProportion --- rather than one descriptor. It is the ladder's strongest \emph{non-oracle} positive control: on \texttt{esol\_delaney\_exact} the label \emph{is} that equation evaluated on exactly these four terms, so the main and auxiliary Jacobians must span overlapping directions by construction, and Phase~0 requires it to be at least as aligned as \texttt{clogp}. Unlike the oracles it never reads the label, so it stays deployable. Its 4-dimensional target is why the $\hgeom$ split does not apply to it.} \\
