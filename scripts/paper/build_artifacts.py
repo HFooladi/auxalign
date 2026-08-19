@@ -535,6 +535,46 @@ def _tail_groups(cells, sel_path: Path):
     return out
 
 
+def _auxloss_numbers(records) -> dict[str, tuple[str, str]]:
+    """Does the inner loop actually descend the auxiliary objective it is given?
+
+    Every TTT claim is a claim about descending an auxiliary loss and then predicting, and nothing
+    checked the first half until `docs/11`. `aux_loss_first`/`aux_loss_last` have been on the record
+    from the start; these macros read them at the headline cell.
+    """
+    import numpy as _np
+
+    out: dict[str, tuple[str, str]] = {}
+    by: dict[str, list[float]] = {}
+    for r in records:
+        if r.get("skip_reason") or r.get("split") not in SHIFTED:
+            continue
+        if r.get("arm") != "instance" or r.get("steps") != 10 or r.get("lr") != 1e-3:
+            continue
+        f, la = r.get("aux_loss_first"), r.get("aux_loss_last")
+        if f is None or la is None or not (_np.isfinite(f) and _np.isfinite(la)) or f <= 0:
+            continue
+        by.setdefault(r["aux"], []).append(100.0 * (1 - la / f))
+    if not by:
+        return out
+    allv = _np.array([v for vs in by.values() for v in vs])
+    out["auxRedAll"] = (f"{allv.mean():.0f}\\%", "mean aux-loss reduction, headline cell")
+    out["auxDecFrac"] = (f"{100 * _np.mean(allv > 0):.0f}\\%", "cells whose aux loss fell")
+    # The split the ladder actually shows: scalar targets are optimised, nothing else is.
+    scalar = ["clogp", "tpsa", "mw", "hbd", "hba", "rotb", "delaney4"]
+    ssl = ["contrastive", "denoise_feat", "ecfp1024", "ecfp2048", "null_random"]
+    for key, names in (("auxRedScalar", scalar), ("auxRedSsl", ssl)):
+        v = [x for n in names if n in by for x in by[n]]
+        if v:
+            out[key] = (f"{_np.mean(v):.0f}\\%", "mean aux-loss reduction")
+    if "oracle_residual" in by:
+        out["auxRedOracle"] = (f"{_np.mean(by['oracle_residual']):.0f}\\%", "oracle only")
+    if "denoise_feat" in by:
+        d = _np.array(by["denoise_feat"])
+        out["auxDecDenoise"] = (f"{100 * _np.mean(d > 0):.0f}\\%", "denoise_feat cells that fell")
+    return out
+
+
 def _tail_numbers(cells, sel_path: Path) -> dict[str, tuple[str, str]]:
     """The selection control (`docs/09` Section 6): does choosing the task beat not choosing it?
 
@@ -704,6 +744,7 @@ def collect_numbers(ttt_path: Path, curation: str = DEFAULT_CURATION) -> dict[st
     out.update(_joint_numbers(JOINT_PATH, cells, curation))
     out.update(_selection_numbers(cells, SELECTION_PATH))
     out.update(_tail_numbers(cells, SELECTION_PATH))
+    out.update(_auxloss_numbers(records))
     out.update(_shift_and_gate_numbers(records))
     return out
 

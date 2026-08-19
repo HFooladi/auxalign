@@ -634,6 +634,23 @@ This is the surface. Each panel sweeps the two adaptation hyperparameters that t
 $K$ and the learning rate, for one auxiliary task, so a reader can see where the reported setting
 $(10^{-3}, K{=}10)$ sits on it and how far it is from the edge.
 
+\paragraph{And whether the objective was descended at all.} A step budget too small to move the
+auxiliary loss cannot be evidence about the auxiliary task, so it is worth checking that the inner
+loop does what it is asked. At the headline cell it does, in \auxDecFrac{} of cells, reducing the
+loss by \auxRedAll{} on average --- but that average conceals a split. The scalar physicochemical
+targets are genuinely optimised, \auxRedScalar{} on average and falling in \emph{every} cell. The
+self-supervised objectives, the fingerprint-reconstruction targets and the information-free control
+move by \auxRedSsl{}, and \texttt{denoise\_feat} fails to decrease at all in more than a third of
+them (\auxDecDenoise{} of cells fall). \texttt{oracle\_residual} reduces its loss by \auxRedOracle{},
+which is why it recovers so much less than its perfect information suggests.
+
+Two things follow. Where this paper reports that a self-supervised objective does nothing, part of
+the reason is that ten steps do not move it --- the claim is ``no effect under this step budget''
+rather than ``no effect''. And within a task, reducing the auxiliary loss further does not generally
+buy more: the correlation is absent or negative for the deployable descriptors and $+0.73$ for the
+oracle alone. That is the mechanical reason the selection rule in \S\ref{sec:selection} ranks by
+gradient \emph{alignment} and not by how far the auxiliary loss can be driven down.
+
 \begin{figure}[!ht]
   \centering
   \includegraphics[width=\linewidth]{figures/generated/fig_overadapt}
