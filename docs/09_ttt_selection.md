@@ -391,3 +391,84 @@ know, and it belongs in the paper whichever direction it falls.
 
 Seeds go from 3 to 5 on Phase 2 and the joint arm, matching Phase 3, so every trunk Phase 3 adapts
 has its own alignment measurement rather than a per-endpoint pooled one.
+
+---
+
+## 10. The rule's output, and §9's predictions scored (phase-2 re-run completed 2026-08-19)
+
+`results/phase2_design_v2.jsonl`: **22,500 rows**, both shards clean, zero errors. Recorded skips are
+the documented encoder/task incompatibilities only. Identity control `idErr ≈ 2–3e-08`,
+`null_random` cos `+0.0008`, `oracle_residual` rho `−1.0000` — the instrument is wired correctly.
+
+Applied without hand-editing, as §9 requires:
+
+```
+auxalign select-aux results/phase2_design_v2.jsonl --curation v1 --probe-which val \
+  --top 3 --always-include clogp --json results/aux_selection_v2.json
+```
+
+| endpoint | pre-registered (§2) | the rule's output | set | rank 1 |
+|---|---|---|---|---|
+| caco2_wang | `tpsa` `hbd` `hba` | `tpsa` `hbd` `hba` | same | same |
+| lipophilicity | `clogp` `delaney4` `rdkit2d_pca8` | `clogp` `delaney4` `rdkit2d_pca8` | same | same |
+| aqsoldb | `clogp` `delaney4` `rdkit2d_pca8` | `clogp` `delaney4` **`mw`** | changed | same |
+| ld50_zhu | `atom_count` `rdkit2d_pca8` `ecfp2048` | `atom_count` `rdkit2d_pca8` **`mw`** | changed | same |
+| clearance_microsome | `clogp` `delaney4` `rdkit2d_pca8` | **`rdkit2d_pca8`** **`mw`** **`rotb`** | changed | **changed** |
+
+**Top-3 set unchanged on 2 of 5; rank 1 unchanged on 4 of 5.**
+
+### Every change is a boundary swap inside the noise band
+
+| endpoint | floor | clears | rank3→rank4 margin | what moved |
+|---|---|---|---|---|
+| lipophilicity | 0.0137 | 2/3 | **+0.0058** | nothing |
+| caco2_wang | 0.0508 | 2/3 | **+0.0037** | nothing |
+| aqsoldb | 0.0162 | 3/3 | +0.0019 | rank 3: `rdkit2d_pca8` 0.0172 ↔ `mw` 0.0191 |
+| ld50_zhu | 0.0177 | **0/3** | +0.0009 | rank 3: `ecfp2048` ↔ `mw` |
+| clearance_microsome | 0.0283 | **0/3** | +0.0004 | all three; best task 0.0056, five times *below* its own floor |
+
+The two endpoints whose selection is stable are the two with the largest margins and with tasks that
+clear the floor. The three that moved are ordered by margin, and the one that moved most —
+clearance, including its rank 1 — is the one where nothing clears the floor at all and the ranking
+is therefore ordering noise. **The selection is reproducible exactly where the paper claims a task
+exists to select, and irreproducible exactly where it says none does.**
+
+### Scoring
+
+- **"The rule returns the §2 list on at least three of five." ❌ FAILED — 2 of 5.** And the failure
+  is mine rather than the data's: §9 quoted resampling survival of 0.78/0.52/0.34/0.29/0.20, whose
+  sum is **2.13 expected unchanged endpoints**. A threshold of ≥3 was above my own model's
+  expectation, so the prediction was mis-set at the moment it was written. The stability model was
+  well calibrated; the prediction drawn from it was not.
+- **"Rank 1 is more stable than the set, and most stable where a ladder clears the floor." ✅ HELD.**
+  Rank 1 survives on 4 of 5 against the set's 2 of 5, and the single rank-1 change is clearance,
+  which clears 0/3.
+- **"Disagreement concentrates on clearance and ld50." ⚠️ PARTLY.** Both changed as predicted, but
+  aqsoldb changed too — the case §9 named as the signal that something other than resampling noise
+  was moving the ranking. On inspection it is not that: aqsoldb's swap is at rank 3 across a
+  +0.0019 margin between two tasks separated by 0.002, which is precisely the coin flip its 52%
+  survival estimate described. The prediction was too coarse — it asked *which* endpoints move
+  without conditioning on how likely each was to move.
+
+### The claim that got weaker, and must be restated
+
+Val-vs-test rank agreement, the number §1 and paper §3.2 quote:
+
+| endpoint | v1 | v2 |
+|---|---|---|
+| caco2_wang | +0.930 | +0.881 |
+| ld50_zhu | +0.812 | +0.868 |
+| lipophilicity | +0.744 | +0.797 |
+| clearance_microsome | +0.852 | **+0.593** |
+| aqsoldb | +0.703 | **+0.503** |
+
+The paper says "reproduces the ranking the test fold would give at Spearman \rankAgreeLo–\rankAgreeHi",
+currently rendering **0.70–0.93**. On the corrected trunks it is **0.50–0.88**. The macro updates
+itself, but the sentence around it claims more than 0.50 supports and has to be rewritten. Note the
+two that fell are aqsoldb and clearance while ld50 and lipophilicity *rose* — this is not a uniform
+weakening, and the pooled statement was hiding per-endpoint spread that is now too wide to hide.
+
+### What Phase 3 runs
+
+Per the rule: the v2 top 3, plus validation ranks 4–8, plus `clogp` and the two controls — one
+config per endpoint, all tasks on one trunk, 10–11 tasks each.
