@@ -1,3 +1,104 @@
+%% Ordering is deliberate and is checked by the shape of the body's pointers, not by taste.
+%% Two groups. Part 1 (curation..stats) is reference material in the order the pipeline runs;
+%% Part 2 (shift..multitask) is evidence in the order Section 3 cites it. Together they make the
+%% body's \ref{app:...} pointers run strictly FORWARD -- a reader following them never turns back.
+%% Before moving a section, re-derive that: the body cites shiftcdf, stats, shift, selection,
+%% selcontrol, encoders, overadapt, multitask, in that order, and their positions must increase.
+%% The five sections the body never cites (curation, detail, algorithm, ladder, controls) are the
+%% free slots, and are placed so that every cross-reference between appendix sections is local or
+%% backward. This removed three long forward jumps (ladder->controls was +11, stats->controls +9).
+%% Two forward pointers survive, both out of detail, and this grouping cannot remove them: stats is
+%% genuinely last in the pipeline, and encoders is evidence, so neither can precede detail.
+
+\noindent
+This appendix falls in two groups. Appendices~\ref{app:curation}--\ref{app:stats} are reference
+material, ordered as the pipeline runs: which molecules exist, how they are split and trained, what
+a single adaptation step does, the auxiliary-task ladder and the controls it is read against, and
+how significance is computed. Appendices~\ref{app:shift}--\ref{app:multitask} are the evidence, in
+the order Section~\ref{sec:results} cites it.
+
+\section{Structure curation}
+\label{app:curation}
+
+Every endpoint is curated before it is split, featurized or trained on. Figure~\ref{fig:pipeline}
+gives the pipeline and Table~\ref{tab:curation} what it removes from each endpoint. The design
+follows the RDKit-based curation practice established for ChEMBL \citep{bento2020curation}, with two
+departures noted below.
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{What curation removes.} ``Not organic'' is the fragment audit (no organic parent,
+  or a metal that is the compound rather than a counterion); ``Unusable'' is unparseable or fewer
+  than two heavy atoms; ``Desalted'' counts \emph{retained} molecules that had a counterion
+  stripped; ``Dup.\ groups'' is structures measured more than once, and ``Conflicts'' the records
+  discarded because such a group disagreed by more than one log unit. AqSolDB is the outlier on
+  every axis --- it aggregates nine sources and includes inorganic and organometallic entries. Caco-2
+  loses 10\% of its records to deduplication alone, with no structural rejections at all.}
+  \label{tab:curation}
+  \small
+  \setlength{\tabcolsep}{5pt}
+  \input{tables/generated/tab_curation}
+\end{table}
+
+\begin{figure}[!ht]
+  \centering
+  \input{figures/fig_pipeline}
+  \caption{\textbf{Preprocessing, in the order it runs.} Steps 1--6 are structure curation and
+  produce the molecule set; steps 7--8 turn that set into model inputs. The ordering is
+  load-bearing in two places. Curation precedes \emph{splitting}, because a split computed on
+  uncurated structures can place two records of the same molecule in different folds. And the
+  fragment audit precedes \emph{standardization}, for the reason given below. Each rejection writes
+  a reason into the record rather than silently dropping a row, so the accounting in
+  Table~\ref{tab:curation} is complete by construction.}
+  \label{fig:pipeline}
+\end{figure}
+
+\paragraph{Standardization.}
+A molecule is kept only if it has an \emph{organic parent} fragment --- one that contains carbon and
+draws all of its elements from the set the graph encoder can represent (H, B, C, N, O, F, Si, P, S,
+Cl, Br, I) --- and only if every fragment that would be discarded is an accepted counterion (that
+set plus Li, Na, K, Mg, Ca). The parent is then passed through RDKit's \texttt{ChargeParent}
+(normalize, strip counterions, neutralize) and stripped of stereochemistry, and the resulting
+canonical SMILES is both the retained structure and the identity used for deduplication.
+
+Two departures from the reference practice, each forced by a failure mode we could measure:
+
+\emph{The element filter runs on fragments, before standardization, not on the standardized
+molecule.} \texttt{ChargeParent} does not reject a compound it cannot represent --- it returns a
+plausible one. Chromium trifluoride becomes \texttt{[Cr]}, a mixed-metal oxide becomes water,
+cisplatin becomes ammonia, ferrocene becomes cyclopentadiene, and each retains the label measured on
+the original compound. Nothing raises. The first three are caught by requiring carbon; ferrocene is
+not, because its $\mathrm{Fe}^{2+}$ is written as a separate ionic fragment and so carries no bonds
+at all. Auditing the fragments that are about to be \emph{discarded} is what catches it. The
+symmetric error is equally consequential: an element filter applied to the whole molecule rejects
+sodium acetate along with 515 other ordinary carboxylate salts in AqSolDB, whose parents are
+perfectly representable.
+
+\emph{Stereochemistry is removed before deduplication.} Neither encoder can see it --- Morgan
+fingerprints are generated without chirality and Murcko scaffolds are computed without it --- so a
+pair of enantiomers is a pair of \emph{identical inputs carrying different labels}. Removing the
+annotation makes that visible to the deduplication step instead of leaving it as label noise that
+the sampler can split across folds. Tautomers are deliberately not canonicalized, following the same
+practice: RDKit's tautomer enumeration is not idempotent and can discard stereochemistry.
+
+\paragraph{Duplicate measurements.}
+After standardization, records sharing a canonical SMILES are one molecule measured more than once.
+Where such a group agrees to within one log unit its label is the group mean; where it does not, the
+entire group is discarded rather than averaged. One log unit is roughly the reproducibility floor
+reported for the same physicochemical quantity measured across sources \citep{landrum2024noise}, and
+averaging past it manufactures a label for a substance nobody measured --- AqSolDB contains
+structures whose replicate measurements differ by more than six log units. The rule costs
+\textbf{277} AqSolDB records and at most nine elsewhere.
+
+
+\paragraph{What this buys.}
+The curated endpoints contain no duplicate structures, so no molecule appears in more than one fold
+under any split. That property is not automatic: on the uncurated records \textbf{9\%} of the
+AqSolDB and \textbf{11\%} of the Caco-2 test fold under the random split are structures that also
+appear in training, as a different salt form or a different stereoisomer --- indistinguishable to the
+encoders, and sitting in the in-distribution control arm against which every shifted result is
+measured.
+
 \section{Experimental detail}
 \label{app:detail}
 
@@ -183,6 +284,122 @@ rather than a selection made after seeing which of them worked. Records are appe
 JSONL keyed on a dedup tuple, so re-running a completed configuration appends zero lines;
 incompatible cells write an explicit \texttt{skip\_reason} rather than being silently absent.
 
+\section{How much shift each split creates}
+\label{app:shiftcdf}
+
+Every statement in this paper about one fold being ``more shifted'' than another rests on a single
+scalar --- the mean distance from train that Figure~\ref{fig:shift} puts on its $x$-axis. This is the
+distribution behind that scalar, over all \nShiftMols{} test molecules, and it carries two things the
+mean cannot.
+
+\begin{figure}[!ht]
+  \centering
+  \includegraphics[width=\linewidth]{figures/generated/fig_shift_cdf}
+  \caption{\textbf{Covariate shift produced by each splitting strategy.} Cumulative distribution of
+  each test molecule's distance from the training fold, $1 - $ its mean Tanimoto to its five nearest
+  training neighbours --- the same quantity Figure~\ref{fig:shift} averages to one point per fold.
+  A curve further right is a fold whose molecules sit further from anything seen in training; a
+  \emph{steeper} curve is a fold whose molecules are uniformly distant rather than a mixture. Five
+  seeds are pooled per fold. The dashed reference is the random split's test fold, this paper's
+  in-distribution control, rather than the training fold: a training molecule is scored against a
+  set containing itself, which pulls its distance toward zero by roughly $0.11$ and would overstate
+  every gap here by about that much. The sixth panel averages the five endpoint curves with equal
+  weight --- pooling molecules instead would let AqSolDB's 882-molecule folds outvote Caco-2's 82 by
+  an order of magnitude.}
+  \label{fig:shiftcdf}
+\end{figure}
+
+\begin{table}[h]
+  \centering
+  \caption{\textbf{Shift severity per split, as a distance between distributions.}}
+  \label{tab:shiftcdf}
+  \small
+  \input{tables/generated/tab_shiftcdf}
+\end{table}
+
+\paragraph{The ordering is the same on every dataset.} UMAP-cluster holdout is the most shifted split
+on \nUmapMostShifted{} of \nEndpoints{} endpoints (KS \ksUmapLo{}--\ksUmapHi{} against the
+in-distribution fold), scaffold holdout the least (\ksScaffoldLo{}--\ksScaffoldHi{}), with the two
+property splits between them (\ksMwLo{}--\ksMwHi{} for molecular weight,
+\ksLogpLo{}--\ksLogpHi{} for cLogP) and swapping places by endpoint. That consistency is what
+licenses treating \emph{split} as a severity axis in Figure~\ref{fig:shift} rather than as five
+unordered conditions. It also puts a number on a choice usually made by convention: a scaffold split,
+the field's default answer to ``test out of distribution'', produces roughly half the distributional
+shift of holding out a UMAP cluster, and on lipophilicity a quarter of it.
+
+\paragraph{The splits differ in spread, not only in location.} An in-distribution fold is a
+\emph{mixture} --- its 10th--90th percentile spans up to \widthIdMax{} --- containing molecules that
+sit next to training data and molecules that do not. A UMAP fold is narrow and uniformly distant,
+down to \widthUmapMin{} on Caco-2. Two folds can therefore share a mean distance and contain
+entirely different molecules, which is the most likely reason Figure~\ref{fig:shift}'s trajectories
+rise and fall rather than climbing: mean distance is a poor summary of a fold whose shape changes
+with the split that made it. We report the mean anyway, because it is what the outcome analysis is
+indexed by, but Figure~\ref{fig:shiftcdf} is what it is a summary of.
+
+\section{The procedure, in full}
+\label{app:algorithm}
+
+Algorithms~\ref{alg:select} and~\ref{alg:ttt} are the two halves of what the body describes:
+choosing the auxiliary task without test labels, and adapting on it at inference. They are written
+against the implementation rather than the idea of it, so the details that decide whether a
+reproduction behaves the same way --- which parameters move, what is frozen, when state is restored
+--- are on the page.
+
+Three of those details are load-bearing and easy to omit. The \textbf{main head never adapts}:
+letting it move would fit the auxiliary objective by shifting the output directly, which is not
+test-time training. The \textbf{auxiliary head does not adapt either} --- only the trunk does, so
+the auxiliary loss can only be reduced by changing the representation. And the model is
+\textbf{restored after every molecule}, in a \texttt{finally}, so a crashed adaptation cannot leak
+into the next prediction; with $K = 0$ the procedure is bitwise a no-op, which is the invariant we
+test rather than assert.
+
+\begin{algorithm}[!ht]
+\caption{Auxiliary-task selection. Reads the training and validation folds only.}
+\label{alg:select}
+\begin{algorithmic}[1]
+  \Require trunk $f_\theta$ and main head $\wmain$ trained on the main loss alone; candidate tasks
+  $\mathcal{A}$; folds $\mathcal{D}_{\mathrm{tr}}, \mathcal{D}_{\mathrm{va}}$
+  \For{each $a \in \mathcal{A}$}
+    \State fit head $\waux^{a}$ by ridge on $f_\theta(\mathcal{D}_{\mathrm{tr}})$, penalty chosen on
+    $\mathcal{D}_{\mathrm{va}}$ \Comment{trunk frozen}
+    \If{$\mathcal{L}_a$ on $\mathcal{D}_{\mathrm{va}} \geq 0.9 \times$ its trivial-predictor floor}
+      \State \textbf{discard} $a$ \Comment{uninformative: nothing was learned}
+    \EndIf
+    \State $c_a \gets \operatorname{mean}_{x \in \mathcal{D}_{\mathrm{va}}}
+      \cos\!\big(\gradmain(x),\, \gradaux[a](x)\big)$ \Comment{trunk gradients, read not applied}
+  \EndFor
+  \State $b \gets \max_{a} |c_a|$ over the information-free control \Comment{the endpoint's own floor}
+  \State \Return the $k$ tasks with largest $|c_a|$, each flagged with whether $|c_a| > b$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[!ht]
+\caption{Test-time training on one molecule. Reads no label.}
+\label{alg:ttt}
+\begin{algorithmic}[1]
+  \Require molecule $x$; selected task $a$; steps $K$; learning rate $\eta$
+  \State $\sigma \gets$ \textsc{Snapshot}$(f_\theta, \wmain, \waux^{a})$
+  \State $\hat y_{\mathrm{before}} \gets \wmain^{\top} f_\theta(x)$ \Comment{eval mode}
+  \State freeze all parameters; unfreeze $\theta$ only
+  \Statex \hspace{\algorithmicindent}\emph{$\wmain$ and $\waux^{a}$ stay frozen throughout}
+  \State disable dropout; build a fresh optimiser over $\theta$
+  \Statex \hspace{\algorithmicindent}\emph{fresh per molecule, so no momentum carries over}
+  \For{$k = 1 \ldots K$}
+    \State $g \gets \nabla_\theta \mathcal{L}_a\big(\waux^{a\top} f_\theta(x)\big)$
+    \Comment{auxiliary target is computable from $x$}
+    \State clip $\lVert g \rVert$ to $1$; $\theta \gets \theta - \eta \, g$ (SGD, momentum $0.9$)
+  \EndFor
+  \State $\hat y_{\mathrm{after}} \gets \wmain^{\top} f_\theta(x)$ \Comment{eval mode}
+  \State \textsc{Restore}$(\sigma)$ \Comment{in a \texttt{finally}: always, even on failure}
+  \State \Return $\hat y_{\mathrm{after}}$
+\end{algorithmic}
+\end{algorithm}
+
+The batch arm differs in one line: the loop of Algorithm~\ref{alg:ttt} runs once over the whole
+shifted test set rather than per molecule, and all predictions are read from the single adapted
+state before restoring. Both arms are reported throughout; the per-molecule arm is stronger on every
+endpoint we measured.
+
 \section{The auxiliary-task ladder}
 \label{app:ladder}
 
@@ -220,88 +437,57 @@ useless as candidates. They are excluded from every ladder count here, which is 
   \input{tables/generated/tab_auxtasks}
 \end{table}
 
-\section{Structure curation}
-\label{app:curation}
+\section{Controls}
+\label{app:controls}
 
-Every endpoint is curated before it is split, featurized or trained on. Figure~\ref{fig:pipeline}
-gives the pipeline and Table~\ref{tab:curation} what it removes from each endpoint. The design
-follows the RDKit-based curation practice established for ChEMBL \citep{bento2020curation}, with two
-departures noted below.
+Three controls bracket the instrument. They are not baselines to beat --- they are what makes a
+middling number mean anything, and each one caught a real defect during development.
 
-\begin{table}[h]
-  \centering
-  \caption{\textbf{What curation removes.} ``Not organic'' is the fragment audit (no organic parent,
-  or a metal that is the compound rather than a counterion); ``Unusable'' is unparseable or fewer
-  than two heavy atoms; ``Desalted'' counts \emph{retained} molecules that had a counterion
-  stripped; ``Dup.\ groups'' is structures measured more than once, and ``Conflicts'' the records
-  discarded because such a group disagreed by more than one log unit. AqSolDB is the outlier on
-  every axis --- it aggregates nine sources and includes inorganic and organometallic entries. Caco-2
-  loses 10\% of its records to deduplication alone, with no structural rejections at all.}
-  \label{tab:curation}
-  \small
-  \setlength{\tabcolsep}{5pt}
-  \input{tables/generated/tab_curation}
-\end{table}
+\paragraph{\texttt{null\_random} --- the floor.} A fixed standard-normal target derived from a hash
+of the SMILES, so the same molecule gets the same value in every split, seed and process. It carries
+no information, but it is not \emph{noise} that changes under re-measurement, which would confound
+``no alignment'' with ``unstable measurement''. It must read $\approx 0$; if it does not, the
+measurement is manufacturing signal. It is what caught the head-fit blow-up described in
+Appendix~\ref{app:detail} --- reading $+0.90$ where it had to read zero.
 
-\begin{figure}[!ht]
-  \centering
-  \input{figures/fig_pipeline}
-  \caption{\textbf{Preprocessing, in the order it runs.} Steps 1--6 are structure curation and
-  produce the molecule set; steps 7--8 turn that set into model inputs. The ordering is
-  load-bearing in two places. Curation precedes \emph{splitting}, because a split computed on
-  uncurated structures can place two records of the same molecule in different folds. And the
-  fragment audit precedes \emph{standardization}, for the reason given below. Each rejection writes
-  a reason into the record rather than silently dropping a row, so the accounting in
-  Table~\ref{tab:curation} is complete by construction.}
-  \label{fig:pipeline}
-\end{figure}
+\paragraph{\texttt{oracle\_label} --- the ceiling.} The auxiliary target \emph{is} the main label, so
+$r_{aux} \equiv r_{main}$ and $\nabla\hat z \equiv \nabla\hat y$ up to the head, and the identity
+forces a cosine of $+1$. This is the end-to-end check that batching, gradient extraction and the
+decomposition are wired together correctly. It reads $+1$ only when both heads are at their optimum,
+which is how the main-head refit was found to be necessary rather than cosmetic.
 
-\paragraph{Standardization.}
-A molecule is kept only if it has an \emph{organic parent} fragment --- one that contains carbon and
-draws all of its elements from the set the graph encoder can represent (H, B, C, N, O, F, Si, P, S,
-Cl, Br, I) --- and only if every fragment that would be discarded is an accepted counterion (that
-set plus Li, Na, K, Mg, Ca). The parent is then passed through RDKit's \texttt{ChargeParent}
-(normalize, strip counterions, neutralize) and stripped of stereochemistry, and the resulting
-canonical SMILES is both the retained structure and the identity used for deduplication.
+\paragraph{\texttt{oracle\_residual} --- the headroom.} The auxiliary target is the trained model's
+own error $\hat y - y$, so it has by construction exactly the information a TTT step needs. No
+computable auxiliary task can beat it under the same arm and step budget, which is what makes the
+capture ratios in \S\ref{sec:task} readable against an achievable maximum rather than against
+zero. Its targets depend on the fitted model, so they are attached after training by an explicit
+hook; before that the head holds a zero placeholder and a flag records that it has not been
+finalized, so a placeholder can never be mistaken for a measurement.
 
-Two departures from the reference practice, each forced by a failure mode we could measure:
+Both oracles require the test label and are barred from every deployable claim. They appear only as
+the ceiling that the computable tasks are measured against.
 
-\emph{The element filter runs on fragments, before standardization, not on the standardized
-molecule.} \texttt{ChargeParent} does not reject a compound it cannot represent --- it returns a
-plausible one. Chromium trifluoride becomes \texttt{[Cr]}, a mixed-metal oxide becomes water,
-cisplatin becomes ammonia, ferrocene becomes cyclopentadiene, and each retains the label measured on
-the original compound. Nothing raises. The first three are caught by requiring carbon; ferrocene is
-not, because its $\mathrm{Fe}^{2+}$ is written as a separate ionic fragment and so carries no bonds
-at all. Auditing the fragments that are about to be \emph{discarded} is what catches it. The
-symmetric error is equally consequential: an element filter applied to the whole molecule rejects
-sodium acetate along with 515 other ordinary carboxylate salts in AqSolDB, whose parents are
-perfectly representable.
+\paragraph{When the floor moved, and why.} With the head ridge selected per task on validation, the
+alignment floor does \emph{not} sit at zero: \texttt{null\_random} reads $-0.0254$
+$[-0.0371, -0.0139]$ on LD50 and $-0.0106$ $[-0.0193, -0.0026]$ on AqSolDB. The cause is the ridge
+itself, not the trunk. An uninformative target's best validation fit is maximal shrinkage --- the
+median selected $\lambda$ is $10^{2}$ for \texttt{null\_random} against $5.5 \times 10^{-4}$ for
+cLogP on LD50 --- and as $\lambda \to \infty$ the ridge solution tends to $Z^\top t$ while the main
+head tends to $Z^\top y$, which drives $|h|$ up for \emph{any} target. The null's median $|h|$ is
+$0.47$ against a $0.04$--$0.13$ median across tasks, which amplifies a small residual-sign bias into
+a visible cosine. A degenerate trunk, the other candidate explanation, is ruled out by those same
+well-conditioned medians.
 
-\emph{Stereochemistry is removed before deduplication.} Neither encoder can see it --- Morgan
-fingerprints are generated without chirality and Murcko scaffolds are computed without it --- so a
-pair of enantiomers is a pair of \emph{identical inputs carrying different labels}. Removing the
-annotation makes that visible to the deduplication step instead of leaving it as label noise that
-the sampler can split across folds. Tautomers are deliberately not canonicalized, following the same
-practice: RDKit's tautomer enumeration is not idempotent and can discard stereochemistry.
+The fix is the $\alpha$-matched arm, in which every head is pinned to $\lambda = 1.0$: the floor
+returns to $-0.0025$ $[-0.0066, +0.0012]$ on LD50, $-0.0028$ on AqSolDB and $+0.0016$ on
+lipophilicity, all consistent with zero, and the null's median $|h|$ falls from $0.47$ to $0.086$.
+This is why no absolute cosine magnitude is thresholded anywhere in this work: the quantity being
+compared would be a nuisance parameter. Comparisons are made against the floor measured in the
+\emph{same} arm.
 
-\paragraph{Duplicate measurements.}
-After standardization, records sharing a canonical SMILES are one molecule measured more than once.
-Where such a group agrees to within one log unit its label is the group mean; where it does not, the
-entire group is discarded rather than averaged. One log unit is roughly the reproducibility floor
-reported for the same physicochemical quantity measured across sources \citep{landrum2024noise}, and
-averaging past it manufactures a label for a substance nobody measured --- AqSolDB contains
-structures whose replicate measurements differ by more than six log units. The rule costs
-\textbf{277} AqSolDB records and at most nine elsewhere.
-
-
-\paragraph{What this buys.}
-The curated endpoints contain no duplicate structures, so no molecule appears in more than one fold
-under any split. That property is not automatic: on the uncurated records \textbf{9\%} of the
-AqSolDB and \textbf{11\%} of the Caco-2 test fold under the random split are structures that also
-appear in training, as a different salt form or a different stereoisomer --- indistinguishable to the
-encoders, and sitting in the in-distribution control arm against which every shifted result is
-measured.
-
+The outcome-level floor was never affected: on LD50 \texttt{null\_random} changes MAE by $-0.0003$
+$[-0.0015, +0.0005]$ against a $0.67$ baseline. Every number in the body is an outcome rather than an
+alignment.
 \section{Statistics}
 \label{app:stats}
 
@@ -375,137 +561,27 @@ tail masses are recorded for every cell. A coin-flip direction with a heavier ha
 outcome than a clean null and is indistinguishable from it in the mean; a predecessor project found
 exactly that (49.5\% of molecules improved, harm tail $1.3\times$ heavier).
 
-\section{The multi-task comparison, per endpoint}
-\label{app:multitask}
+\section{Benefit against shift severity}
+\label{app:shift}
 
-Section~\ref{sec:multitask} states the verdict; the per-endpoint breakdown is here because the body
-has five pages. The multi-task arm is trained exactly as in Appendix~\ref{app:detail} except that one
-auxiliary loss is added to the training objective, and its MAE is scored on the same capped molecule
-set as the unadapted baseline, so the two columns describe the same molecules.
-
-\paragraph{The null arm, and why it settles the comparison.} Read on its own,
-Table~\ref{tab:multitask} is inconclusive: multi-task point estimates are frequently the larger ones,
-but every multi-task interval spans zero, because it is a \emph{between-model} difference carrying
-the full variance of a training run while \ttt{} is a \emph{within-model paired} one --- the
-intervals are \ciWidthMin--\ciWidthMax$\times$ wider. Comparing two arms whose intervals both span
-zero establishes nothing, and an earlier version of this work stopped there.
-
-The resolution is not more seeds but a second control. Each auxiliary was re-run jointly against an
-information-free target on the \emph{same} trunk, so the contrast differences out the training run
-and asks only whether the descriptor did anything a random second objective would not. Over
-\nJointVsNull{} (endpoint, task) comparisons, \nJointBeatsNull{} favour the real descriptor at
-$p<0.05$, the smallest being $p = \jointNullMinP{}$.
-
-The direction of that result is the informative part, and it is not the one we expected. Relative to
-the random target, a descriptor in the training objective lowers error by \vsNullClogp{}
-\vsNullClogpCI{} for cLogP, \vsNullAtomCount{} \vsNullAtomCountCI{} for atom count,
-\vsNullTpsa{} \vsNullTpsaCI{} for TPSA and \vsNullRdkittwodPcaeight{}
-\vsNullRdkittwodPcaeightCI{} for the RDKit-2D PCA. But only \jointImproved{} multi-task cells
-improve on the unadapted probe \emph{at all}. So the descriptors are not adding information --- they
-are hovering around zero while the random target does active damage of roughly one percent of
-baseline error, and beating a null that is itself harmful is not evidence of signal. A second
-training objective acts as a regularizer here, and a real descriptor is a less destructive one than
-noise.
-
-This also disposes of the cell that appears to favour multi-task training. Wherever multi-task gains
-and \ttt{} does not, its own random-target control gains comparably, so the effect is a second head
-perturbing the trunk rather than the chemistry of the descriptor. What Table~\ref{tab:multitask}
-shows is a training objective that buys nothing, beside a real effect at inference on two endpoints
-from the same loss.
-
-\begin{table}[h]
-  \centering
-  \caption{\textbf{Multi-task training against test-time training.} Multi-task puts the same
-  auxiliary loss in the \emph{training} objective and pays nothing at inference. Both columns are MAE
-  change as a percentage of their own unadapted baseline, scored on identical molecules; $^{*}$ marks
-  an interval excluding zero. Multi-task point estimates are frequently larger, but its intervals are
-  \ciWidthMin--\ciWidthMax$\times$ wider because it is a \emph{between-model} difference while TTT is
-  a \emph{within-model paired} one. Multi-task is three seeds, TTT five.}
-  \label{tab:multitask}
-  \small
-  \input{tables/generated/tab_multitask}
-\end{table}
+Appendix~\ref{app:shiftcdf} establishes that the four splits really do move the test fold, and by
+how much. This asks the question that matters for the method: does the benefit follow. It is the
+premise \ttt{} rests on and the one most often asserted rather than measured, so both halves of the
+answer are here --- the trend, and how loose it is.
 
 \begin{figure}[!ht]
   \centering
-  \includegraphics[width=\linewidth]{figures/generated/fig_threeway}
-  \caption{\textbf{The same comparison, paired cell by cell.} One point per
-  (split, encoder, seed); both axes are MAE reduction over the \emph{shared} single-task baseline,
-  so the origin is ``neither helped'', the diagonal is ``both helped equally'', and the shaded
-  half-plane is where adapting at test time beat training on the same loss. The answer is
-  conditional. On the two endpoints where \ttt{} has a real effect it also beats multi-task training
-  on the same task (AqSolDB \twWinsAqsoldb{} cells, $p = \twPAqsoldb{}$; Caco-2 \twWinsCaco{},
-  $p = \twPCaco{}$, Wilcoxon signed-rank). Lipophilicity is a trend (\twWinsLipo{},
-  $p = \twPLipo{}$) and LD50 indistinguishable (\twWinsLdfifty{}, $p = \twPLdfifty{}$). On
-  clearance the ordering \emph{reverses} --- multi-task gains where \ttt{} does not --- but that
-  gain does not survive its own null arm, which gains as much from a random target, so it is trunk
-  regularization rather than an auxiliary effect.}
-  \label{fig:threeway}
+  \includegraphics[width=\linewidth]{figures/generated/fig_shift}
+  \caption{\textbf{\ttt{} benefit against distance from the training distribution.} One trajectory
+  per endpoint over its five folds ordered by distance from train, with the in-distribution fold as
+  an open marker; small multiples carry every cell on free $y$-axes, with the range printed because
+  the endpoints differ by roughly $50\times$ in effect size. Benefit does rise with shift --- every
+  endpoint's in-distribution fold sits at the low-benefit end, and pooled improvement runs
+  \shiftPctId{} of baseline in distribution against \shiftPctMw{} on the most shifted split --- but
+  the trajectories are not monotone. AqSolDB's UMAP fold is its most distant and among its least
+  helped. Distance predicts \emph{that} there is benefit to be had, not how much.}
+  \label{fig:shift}
 \end{figure}
-
-\section{The procedure, in full}
-\label{app:algorithm}
-
-Algorithms~\ref{alg:select} and~\ref{alg:ttt} are the two halves of what the body describes:
-choosing the auxiliary task without test labels, and adapting on it at inference. They are written
-against the implementation rather than the idea of it, so the details that decide whether a
-reproduction behaves the same way --- which parameters move, what is frozen, when state is restored
---- are on the page.
-
-Three of those details are load-bearing and easy to omit. The \textbf{main head never adapts}:
-letting it move would fit the auxiliary objective by shifting the output directly, which is not
-test-time training. The \textbf{auxiliary head does not adapt either} --- only the trunk does, so
-the auxiliary loss can only be reduced by changing the representation. And the model is
-\textbf{restored after every molecule}, in a \texttt{finally}, so a crashed adaptation cannot leak
-into the next prediction; with $K = 0$ the procedure is bitwise a no-op, which is the invariant we
-test rather than assert.
-
-\begin{algorithm}[!ht]
-\caption{Auxiliary-task selection. Reads the training and validation folds only.}
-\label{alg:select}
-\begin{algorithmic}[1]
-  \Require trunk $f_\theta$ and main head $\wmain$ trained on the main loss alone; candidate tasks
-  $\mathcal{A}$; folds $\mathcal{D}_{\mathrm{tr}}, \mathcal{D}_{\mathrm{va}}$
-  \For{each $a \in \mathcal{A}$}
-    \State fit head $\waux^{a}$ by ridge on $f_\theta(\mathcal{D}_{\mathrm{tr}})$, penalty chosen on
-    $\mathcal{D}_{\mathrm{va}}$ \Comment{trunk frozen}
-    \If{$\mathcal{L}_a$ on $\mathcal{D}_{\mathrm{va}} \geq 0.9 \times$ its trivial-predictor floor}
-      \State \textbf{discard} $a$ \Comment{uninformative: nothing was learned}
-    \EndIf
-    \State $c_a \gets \operatorname{mean}_{x \in \mathcal{D}_{\mathrm{va}}}
-      \cos\!\big(\gradmain(x),\, \gradaux[a](x)\big)$ \Comment{trunk gradients, read not applied}
-  \EndFor
-  \State $b \gets \max_{a} |c_a|$ over the information-free control \Comment{the endpoint's own floor}
-  \State \Return the $k$ tasks with largest $|c_a|$, each flagged with whether $|c_a| > b$
-\end{algorithmic}
-\end{algorithm}
-
-\begin{algorithm}[!ht]
-\caption{Test-time training on one molecule. Reads no label.}
-\label{alg:ttt}
-\begin{algorithmic}[1]
-  \Require molecule $x$; selected task $a$; steps $K$; learning rate $\eta$
-  \State $\sigma \gets$ \textsc{Snapshot}$(f_\theta, \wmain, \waux^{a})$
-  \State $\hat y_{\mathrm{before}} \gets \wmain^{\top} f_\theta(x)$ \Comment{eval mode}
-  \State freeze all parameters; unfreeze $\theta$ only
-  \Statex \hspace{\algorithmicindent}\emph{$\wmain$ and $\waux^{a}$ stay frozen throughout}
-  \State disable dropout; build a fresh optimiser over $\theta$
-  \Statex \hspace{\algorithmicindent}\emph{fresh per molecule, so no momentum carries over}
-  \For{$k = 1 \ldots K$}
-    \State $g \gets \nabla_\theta \mathcal{L}_a\big(\waux^{a\top} f_\theta(x)\big)$
-    \Comment{auxiliary target is computable from $x$}
-    \State clip $\lVert g \rVert$ to $1$; $\theta \gets \theta - \eta \, g$ (SGD, momentum $0.9$)
-  \EndFor
-  \State $\hat y_{\mathrm{after}} \gets \wmain^{\top} f_\theta(x)$ \Comment{eval mode}
-  \State \textsc{Restore}$(\sigma)$ \Comment{in a \texttt{finally}: always, even on failure}
-  \State \Return $\hat y_{\mathrm{after}}$
-\end{algorithmic}
-\end{algorithm}
-
-The batch arm differs in one line: the loop of Algorithm~\ref{alg:ttt} runs once over the whole
-shifted test set rather than per molecule, and all predictions are read from the single adapted
-state before restoring. Both arms are reported throughout; the per-molecule arm is stronger on every
-endpoint we measured.
 
 \section{How the auxiliary task was selected}
 \label{app:selection}
@@ -666,128 +742,70 @@ gradient \emph{alignment} and not by how far the auxiliary loss can be driven do
   \label{fig:overadapt}
 \end{figure}
 
-\section{How much shift each split creates}
-\label{app:shiftcdf}
+\section{The multi-task comparison, per endpoint}
+\label{app:multitask}
 
-Every statement in this paper about one fold being ``more shifted'' than another rests on a single
-scalar --- the mean distance from train that Figure~\ref{fig:shift} puts on its $x$-axis. This is the
-distribution behind that scalar, over all \nShiftMols{} test molecules, and it carries two things the
-mean cannot.
+Section~\ref{sec:multitask} states the verdict; the per-endpoint breakdown is here because the body
+has five pages. The multi-task arm is trained exactly as in Appendix~\ref{app:detail} except that one
+auxiliary loss is added to the training objective, and its MAE is scored on the same capped molecule
+set as the unadapted baseline, so the two columns describe the same molecules.
 
-\begin{figure}[!ht]
-  \centering
-  \includegraphics[width=\linewidth]{figures/generated/fig_shift_cdf}
-  \caption{\textbf{Covariate shift produced by each splitting strategy.} Cumulative distribution of
-  each test molecule's distance from the training fold, $1 - $ its mean Tanimoto to its five nearest
-  training neighbours --- the same quantity Figure~\ref{fig:shift} averages to one point per fold.
-  A curve further right is a fold whose molecules sit further from anything seen in training; a
-  \emph{steeper} curve is a fold whose molecules are uniformly distant rather than a mixture. Five
-  seeds are pooled per fold. The dashed reference is the random split's test fold, this paper's
-  in-distribution control, rather than the training fold: a training molecule is scored against a
-  set containing itself, which pulls its distance toward zero by roughly $0.11$ and would overstate
-  every gap here by about that much. The sixth panel averages the five endpoint curves with equal
-  weight --- pooling molecules instead would let AqSolDB's 882-molecule folds outvote Caco-2's 82 by
-  an order of magnitude.}
-  \label{fig:shiftcdf}
-\end{figure}
+\paragraph{The null arm, and why it settles the comparison.} Read on its own,
+Table~\ref{tab:multitask} is inconclusive: multi-task point estimates are frequently the larger ones,
+but every multi-task interval spans zero, because it is a \emph{between-model} difference carrying
+the full variance of a training run while \ttt{} is a \emph{within-model paired} one --- the
+intervals are \ciWidthMin--\ciWidthMax$\times$ wider. Comparing two arms whose intervals both span
+zero establishes nothing, and an earlier version of this work stopped there.
+
+The resolution is not more seeds but a second control. Each auxiliary was re-run jointly against an
+information-free target on the \emph{same} trunk, so the contrast differences out the training run
+and asks only whether the descriptor did anything a random second objective would not. Over
+\nJointVsNull{} (endpoint, task) comparisons, \nJointBeatsNull{} favour the real descriptor at
+$p<0.05$, the smallest being $p = \jointNullMinP{}$.
+
+The direction of that result is the informative part, and it is not the one we expected. Relative to
+the random target, a descriptor in the training objective lowers error by \vsNullClogp{}
+\vsNullClogpCI{} for cLogP, \vsNullAtomCount{} \vsNullAtomCountCI{} for atom count,
+\vsNullTpsa{} \vsNullTpsaCI{} for TPSA and \vsNullRdkittwodPcaeight{}
+\vsNullRdkittwodPcaeightCI{} for the RDKit-2D PCA. But only \jointImproved{} multi-task cells
+improve on the unadapted probe \emph{at all}. So the descriptors are not adding information --- they
+are hovering around zero while the random target does active damage of roughly one percent of
+baseline error, and beating a null that is itself harmful is not evidence of signal. A second
+training objective acts as a regularizer here, and a real descriptor is a less destructive one than
+noise.
+
+This also disposes of the cell that appears to favour multi-task training. Wherever multi-task gains
+and \ttt{} does not, its own random-target control gains comparably, so the effect is a second head
+perturbing the trunk rather than the chemistry of the descriptor. What Table~\ref{tab:multitask}
+shows is a training objective that buys nothing, beside a real effect at inference on two endpoints
+from the same loss.
 
 \begin{table}[h]
   \centering
-  \caption{\textbf{Shift severity per split, as a distance between distributions.}}
-  \label{tab:shiftcdf}
+  \caption{\textbf{Multi-task training against test-time training.} Multi-task puts the same
+  auxiliary loss in the \emph{training} objective and pays nothing at inference. Both columns are MAE
+  change as a percentage of their own unadapted baseline, scored on identical molecules; $^{*}$ marks
+  an interval excluding zero. Multi-task point estimates are frequently larger, but its intervals are
+  \ciWidthMin--\ciWidthMax$\times$ wider because it is a \emph{between-model} difference while TTT is
+  a \emph{within-model paired} one. Multi-task is three seeds, TTT five.}
+  \label{tab:multitask}
   \small
-  \input{tables/generated/tab_shiftcdf}
+  \input{tables/generated/tab_multitask}
 \end{table}
-
-\paragraph{The ordering is the same on every dataset.} UMAP-cluster holdout is the most shifted split
-on \nUmapMostShifted{} of \nEndpoints{} endpoints (KS \ksUmapLo{}--\ksUmapHi{} against the
-in-distribution fold), scaffold holdout the least (\ksScaffoldLo{}--\ksScaffoldHi{}), with the two
-property splits between them (\ksMwLo{}--\ksMwHi{} for molecular weight,
-\ksLogpLo{}--\ksLogpHi{} for cLogP) and swapping places by endpoint. That consistency is what
-licenses treating \emph{split} as a severity axis in Figure~\ref{fig:shift} rather than as five
-unordered conditions. It also puts a number on a choice usually made by convention: a scaffold split,
-the field's default answer to ``test out of distribution'', produces roughly half the distributional
-shift of holding out a UMAP cluster, and on lipophilicity a quarter of it.
-
-\paragraph{The splits differ in spread, not only in location.} An in-distribution fold is a
-\emph{mixture} --- its 10th--90th percentile spans up to \widthIdMax{} --- containing molecules that
-sit next to training data and molecules that do not. A UMAP fold is narrow and uniformly distant,
-down to \widthUmapMin{} on Caco-2. Two folds can therefore share a mean distance and contain
-entirely different molecules, which is the most likely reason Figure~\ref{fig:shift}'s trajectories
-rise and fall rather than climbing: mean distance is a poor summary of a fold whose shape changes
-with the split that made it. We report the mean anyway, because it is what the outcome analysis is
-indexed by, but Figure~\ref{fig:shiftcdf} is what it is a summary of.
-
-\section{Benefit against shift severity}
-\label{app:shift}
-
-Appendix~\ref{app:shiftcdf} establishes that the four splits really do move the test fold, and by
-how much. This asks the question that matters for the method: does the benefit follow. It is the
-premise \ttt{} rests on and the one most often asserted rather than measured, so both halves of the
-answer are here --- the trend, and how loose it is.
 
 \begin{figure}[!ht]
   \centering
-  \includegraphics[width=\linewidth]{figures/generated/fig_shift}
-  \caption{\textbf{\ttt{} benefit against distance from the training distribution.} One trajectory
-  per endpoint over its five folds ordered by distance from train, with the in-distribution fold as
-  an open marker; small multiples carry every cell on free $y$-axes, with the range printed because
-  the endpoints differ by roughly $50\times$ in effect size. Benefit does rise with shift --- every
-  endpoint's in-distribution fold sits at the low-benefit end, and pooled improvement runs
-  \shiftPctId{} of baseline in distribution against \shiftPctMw{} on the most shifted split --- but
-  the trajectories are not monotone. AqSolDB's UMAP fold is its most distant and among its least
-  helped. Distance predicts \emph{that} there is benefit to be had, not how much.}
-  \label{fig:shift}
+  \includegraphics[width=\linewidth]{figures/generated/fig_threeway}
+  \caption{\textbf{The same comparison, paired cell by cell.} One point per
+  (split, encoder, seed); both axes are MAE reduction over the \emph{shared} single-task baseline,
+  so the origin is ``neither helped'', the diagonal is ``both helped equally'', and the shaded
+  half-plane is where adapting at test time beat training on the same loss. The answer is
+  conditional. On the two endpoints where \ttt{} has a real effect it also beats multi-task training
+  on the same task (AqSolDB \twWinsAqsoldb{} cells, $p = \twPAqsoldb{}$; Caco-2 \twWinsCaco{},
+  $p = \twPCaco{}$, Wilcoxon signed-rank). Lipophilicity is a trend (\twWinsLipo{},
+  $p = \twPLipo{}$) and LD50 indistinguishable (\twWinsLdfifty{}, $p = \twPLdfifty{}$). On
+  clearance the ordering \emph{reverses} --- multi-task gains where \ttt{} does not --- but that
+  gain does not survive its own null arm, which gains as much from a random target, so it is trunk
+  regularization rather than an auxiliary effect.}
+  \label{fig:threeway}
 \end{figure}
-
-\section{Controls}
-\label{app:controls}
-
-Three controls bracket the instrument. They are not baselines to beat --- they are what makes a
-middling number mean anything, and each one caught a real defect during development.
-
-\paragraph{\texttt{null\_random} --- the floor.} A fixed standard-normal target derived from a hash
-of the SMILES, so the same molecule gets the same value in every split, seed and process. It carries
-no information, but it is not \emph{noise} that changes under re-measurement, which would confound
-``no alignment'' with ``unstable measurement''. It must read $\approx 0$; if it does not, the
-measurement is manufacturing signal. It is what caught the head-fit blow-up described in
-Appendix~\ref{app:detail} --- reading $+0.90$ where it had to read zero.
-
-\paragraph{\texttt{oracle\_label} --- the ceiling.} The auxiliary target \emph{is} the main label, so
-$r_{aux} \equiv r_{main}$ and $\nabla\hat z \equiv \nabla\hat y$ up to the head, and the identity
-forces a cosine of $+1$. This is the end-to-end check that batching, gradient extraction and the
-decomposition are wired together correctly. It reads $+1$ only when both heads are at their optimum,
-which is how the main-head refit was found to be necessary rather than cosmetic.
-
-\paragraph{\texttt{oracle\_residual} --- the headroom.} The auxiliary target is the trained model's
-own error $\hat y - y$, so it has by construction exactly the information a TTT step needs. No
-computable auxiliary task can beat it under the same arm and step budget, which is what makes the
-capture ratios in \S\ref{sec:task} readable against an achievable maximum rather than against
-zero. Its targets depend on the fitted model, so they are attached after training by an explicit
-hook; before that the head holds a zero placeholder and a flag records that it has not been
-finalized, so a placeholder can never be mistaken for a measurement.
-
-Both oracles require the test label and are barred from every deployable claim. They appear only as
-the ceiling that the computable tasks are measured against.
-
-\paragraph{When the floor moved, and why.} With the head ridge selected per task on validation, the
-alignment floor does \emph{not} sit at zero: \texttt{null\_random} reads $-0.0254$
-$[-0.0371, -0.0139]$ on LD50 and $-0.0106$ $[-0.0193, -0.0026]$ on AqSolDB. The cause is the ridge
-itself, not the trunk. An uninformative target's best validation fit is maximal shrinkage --- the
-median selected $\lambda$ is $10^{2}$ for \texttt{null\_random} against $5.5 \times 10^{-4}$ for
-cLogP on LD50 --- and as $\lambda \to \infty$ the ridge solution tends to $Z^\top t$ while the main
-head tends to $Z^\top y$, which drives $|h|$ up for \emph{any} target. The null's median $|h|$ is
-$0.47$ against a $0.04$--$0.13$ median across tasks, which amplifies a small residual-sign bias into
-a visible cosine. A degenerate trunk, the other candidate explanation, is ruled out by those same
-well-conditioned medians.
-
-The fix is the $\alpha$-matched arm, in which every head is pinned to $\lambda = 1.0$: the floor
-returns to $-0.0025$ $[-0.0066, +0.0012]$ on LD50, $-0.0028$ on AqSolDB and $+0.0016$ on
-lipophilicity, all consistent with zero, and the null's median $|h|$ falls from $0.47$ to $0.086$.
-This is why no absolute cosine magnitude is thresholded anywhere in this work: the quantity being
-compared would be a nuisance parameter. Comparisons are made against the floor measured in the
-\emph{same} arm.
-
-The outcome-level floor was never affected: on LD50 \texttt{null\_random} changes MAE by $-0.0003$
-$[-0.0015, +0.0005]$ against a $0.67$ baseline. Every number in the body is an outcome rather than an
-alignment.
