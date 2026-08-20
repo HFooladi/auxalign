@@ -9,13 +9,10 @@
 %% backward. This removed three long forward jumps (ladder->controls was +11, stats->controls +9).
 %% Two forward pointers survive, both out of detail, and this grouping cannot remove them: stats is
 %% genuinely last in the pipeline, and encoders is evidence, so neither can precede detail.
-
-\noindent
-This appendix falls in two groups. Appendices~\ref{app:curation}--\ref{app:stats} are reference
-material, ordered as the pipeline runs: which molecules exist, how they are split and trained, what
-a single adaptation step does, the auxiliary-task ladder and the controls it is read against, and
-how significance is computed. Appendices~\ref{app:shift}--\ref{app:multitask} are the evidence, in
-the order Section~\ref{sec:results} cites it.
+%%
+%% The two groups are shown to the READER by the \tocgroup headings in the table of contents, not
+%% by prose. A paragraph here used to restate them; it was cut because it paraphrased, in prose,
+%% the seven entries listed directly above it in the ToC. Do not reintroduce one.
 
 \section{Structure curation}
 \label{app:curation}
@@ -561,6 +558,12 @@ tail masses are recorded for every cell. A coin-flip direction with a heavier ha
 outcome than a clean null and is indistinguishable from it in the mean; a predecessor project found
 exactly that (49.5\% of molecules improved, harm tail $1.3\times$ heavier).
 
+%% Second ToC group heading -- the reference/evidence boundary. Unlike the first (main.tex, placed
+%% between \tableofcontents and the \input) this one has to sit against a \section, so it carries
+%% the whatsit hazard: \@startsection's \addvspace can no longer merge with the preceding glue.
+%% Harmless here -- a full paragraph precedes it, not an abstract, and this is outside the page
+%% limit -- but it was measured rather than assumed. Move this and the heading moves with it.
+\addtocontents{toc}{\protect\tocgroup{Evidence --- in the order Section~\ref{sec:results} cites it}}
 \section{Benefit against shift severity}
 \label{app:shift}
 

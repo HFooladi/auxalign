@@ -98,6 +98,13 @@
 \clearpage
 \tableofcontents
 
+%% First of the two ToC group headings. It goes HERE, between \tableofcontents and the \input,
+%% rather than inside appendix.tex: the .toc is written in document order, so this lands after the
+%% suppressed body entries and immediately before Appendix A's -- and it keeps the \addtocontents
+%% whatsit away from a \section boundary, which is the hazard documented above. The second heading
+%% has no such option and sits in appendix.tex before \section{Benefit against shift severity}.
+\addtocontents{toc}{\protect\tocgroup{Reference --- the experiment as built, in pipeline order}}
+
 \input{sections/appendix}
 
 \end{document}

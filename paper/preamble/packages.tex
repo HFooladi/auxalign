@@ -27,6 +27,21 @@
 \usepackage{algorithm}
 \usepackage{algpseudocode}
 
+%% hyperref LAST, which is its documented requirement -- it patches a great many internals and has
+%% to see the final definitions. Added for the appendix: seventeen pages and thirteen sections with
+%% no outline pane and no clickable references is not navigable, and the printed ToC alone only
+%% half fixes that. `hidelinks` gives clickable targets with NO coloured text and NO boxes, so the
+%% page prints exactly as it did before -- a NeurIPS paper, not a web page.
+%%
+%% bookmarksdepth is the trap, and it fails SILENTLY. hyperref.sty does `\let\Hy@bookmarksdepth
+%% \c@tocdepth`, and this file sets tocdepth to -1 to keep the body out of the printed listing --
+%% so without the override below the bookmark pane comes out empty or appendix-only. Setting it
+%% explicitly also insulates bookmarks from the \setcounter{tocdepth}{1} that main.tex writes into
+%% the .toc stream. The intended split is: printed ToC = appendix only, bookmark pane = the WHOLE
+%% document. If you ever see the pane lose the body sections, this line is why.
+\usepackage[hidelinks]{hyperref}
+\hypersetup{bookmarksdepth=section, bookmarksnumbered=true, linktoc=all}
+
 %% Kept deliberately small and close to paper/preamble/packages.tex. Every
 %% extra package is a way for a co-author's TeX install to fail to build this
 %% three days before the deadline -- neurips_2026.sty already needs environ +
@@ -39,24 +54,35 @@
 %% comment at that \addtocontents for the mechanism. Nothing but ToC printing reads tocdepth.
 \setcounter{tocdepth}{-1}
 
-%% article.cls puts \addvspace{1.0em} before every \l@section entry and sets them \bfseries. That is
-%% tuned for a handful of body sections; at thirteen appendix entries it is 13em of whitespace and a
-%% solid block of bold, and it split the listing across two pages. Redefined verbatim from
-%% article.cls with two changes only -- 1.0em -> 0.25em, and \bfseries dropped -- so the numberline
-%% and right-aligned page number behave exactly as stock. No package added, per the note above.
+%% article.cls sets \l@section to \addvspace{1.0em} + \bfseries and, crucially, NO dot leaders --
+%% \hfil, not \leaders. That is tuned for a handful of body sections, and for the usual paper whose
+%% ToC also lists subsections, whose \@dottedtocline entries fill the gap. This appendix has
+%% thirteen sections and ZERO subsections, so stock gives thirteen bold lines each trailing about
+%% four inches of unbroken white before its page number, with nothing for the eye to track along.
+%%
+%% Built on \@dottedtocline rather than hand-copying its leader code, for two reasons that are not
+%% obvious. hyperref patches \@dottedtocline/\contentsline to wrap entries in links, so delegating
+%% is what makes ToC entries clickable at all. And \@dottedtocline sets \rightskip to \@tocrmarg
+%% (2.55em) where a naive copy uses \@pnumwidth (1.55em) -- the wider margin is what keeps the dots
+%% from running into the page number. Stock: \@pnumwidth 1.55em, \@tocrmarg 2.55em, \@dotsep 4.5.
+%%
+%% The \ifnum guard is load-bearing. \@dottedtocline does its own tocdepth test, so without the
+%% guard the \addvspace still fires for each SUPPRESSED body entry and opens four phantom gaps
+%% above the first appendix line.
 \makeatletter
 \renewcommand*\l@section[2]{%
   \ifnum \c@tocdepth >\z@
     \addpenalty\@secpenalty
     \addvspace{0.25em \@plus\p@}%
-    \setlength\@tempdima{1.5em}%
-    \begingroup
-      \parindent \z@ \rightskip \@pnumwidth
-      \parfillskip -\@pnumwidth
-      \leavevmode
-      \advance\leftskip\@tempdima
-      \hskip -\leftskip
-      #1\nobreak\hfil \nobreak\hb@xt@\@pnumwidth{\hss #2}\par
-    \endgroup
+    \@dottedtocline{1}{0em}{1.5em}{#1}{#2}%
   \fi}
+
+%% Group heading inside the ToC, written into the .toc stream by \addtocontents (\protect'ed) from
+%% main.tex and sections/appendix.tex. The appendix is ordered reference (A-G) then evidence (H-M);
+%% without these the listing is a flat thirteen and only the prose below it names the split.
+%% \penalty\@highpenalty so a heading cannot be stranded at the foot of a page from its group.
+\newcommand*\tocgroup[1]{%
+  \par\addvspace{1.0em \@plus\p@}%
+  \noindent{\normalfont\bfseries\small #1}\par
+  \addvspace{0.35em}\penalty\@highpenalty}
 \makeatother
