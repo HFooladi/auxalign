@@ -10,6 +10,33 @@ application --- a held-out scaffold series is exactly the regime the method was 
 physicochemical descriptors are computable for any molecule without a label --- but whether it helps
 there, and under what conditions, has not been established.
 
+%% Figure 1. Two bands in ONE float so the float algorithm cannot separate or reorder them: the
+%% concept band is hand-drawn TikZ (it diagrams a mechanism, so it is not generated), the data band
+%% is written by src/auxalign/figures.py::fig_overview_panels and included at natural size -- NO
+%% width= key, the PDF is already exactly \textwidth. Scaling it would rescale the fonts baked into
+%% it, which is the whole reason the workshop style context exists.
+%%
+%% \nointerlineskip is load-bearing: without it the \par between the bands contributes a full
+%% \baselineskip of glue and the two read as two stacked figures rather than one.
+\begin{figure}[t]
+  \centering
+  \input{figures/fig_overview}%
+  \par\nointerlineskip
+  \vspace{1mm}
+  \includegraphics{figures/generated/fig_overview_panels.pdf}
+  \caption{\textbf{Choose the task, not the molecule.}
+  \textbf{(a)}~The trunk is adapted for $K$ steps on an auxiliary loss computable from the molecule;
+  the main head never moves. \textbf{(b)}~The alignment factorises exactly (Eq.~\ref{eq:decomp}) and
+  only one factor needs the label, so the quantity that ranks \emph{tasks} on a validation fold
+  cannot gate \emph{molecules} at test time. \textbf{(c)}~MAE reduction as a percentage of the
+  unadapted baseline; $|r|$ orders and labels the endpoints and is never fit or selected on.
+  \emph{Oracle} adapts on the true residual and so bounds what any auxiliary task could recover
+  under the same arm, step budget and learning rate; the shading is the headroom left, the intervals
+  95\% over trunks. \textbf{(d)}~Per-cell ROC AUC of the label-free gate, over every deployable cell
+  on a shifted split, against chance at $0.50$.}
+  \label{fig:overview}
+\end{figure}
+
 The usual design cannot answer it: one endpoint, one auxiliary task, one step size, and a mean
 improvement --- which leaves unmeasured both how much benefit was available, so a small gain cannot
 be told from a small \emph{opportunity}, and what property of the auxiliary task decides how much is
@@ -26,8 +53,8 @@ adapting on \selTaskCaco{} lowers error by \selPctCaco{} while \clogp{} changes 
 That makes auxiliary-task \emph{selection} the operative question, and it has a label-free answer.
 Ranking candidates by the cosine between their gradient and the main task's, measured on the
 \emph{validation} fold, reproduces the ranking the test fold would give at Spearman
-\rankAgreeLo{}--\rankAgreeHi{}, and the top few contain the best-performing task on all
-\nEndpoints{} endpoints. The finer-grained version of the question has no such answer: a
+\rankAgreeLo{}--\rankAgreeHi{}, and adapting on a task it selects beats adapting on one it rejects
+on \nSelBeatsTail{} of \nEndpoints{} endpoints. The finer-grained version of the question has no such answer: a
 per-molecule gate built from the label-free half of the alignment reaches AUC \gateAuc{},
 indistinguishable from chance. One can choose the task without labels; one cannot choose the
 molecule. Selection is not always enough either --- on \nHelped{} of \nEndpoints{} endpoints it
@@ -36,20 +63,14 @@ information-free control --- so the limit is neither the method nor endpoint dif
 an aligned computable auxiliary target exists at all.
 
 \paragraph{Contributions.}
-\begin{itemize}
-  \setlength{\itemsep}{0pt}
-  \item An \emph{oracle-referenced} measurement of \ttt{} across \nEndpoints{} endpoints and four
-        shift types, showing that the auxiliary task rather than the endpoint is the dominant
-        variable (\S\ref{sec:task}, Table~\ref{tab:headline}).
-  \item That task can be chosen without test labels, by validation-fold gradient alignment, and the
-        selection was registered before the adaptation runs it predicts
-        (\S\ref{sec:selection}).
-  \item A negative result with a bound: the label-free \emph{per-molecule} gate implied by the same
-        decomposition reaches AUC \gateAuc{} and does not beat always-adapting
-        (\S\ref{sec:gate}).
-  \item Auxiliary objectives that look harmless at one step size are shown to be never helpful and
-        eventually destructive, reaching \worstCaseNull{} of baseline error
-        (\S\ref{sec:overadapt}, Figure~\ref{fig:overadapt}).
-  \item A stated limitation rather than a claim: at practical seed counts \ttt{} cannot be
-        distinguished from multi-task training (\S\ref{sec:multitask}, Table~\ref{tab:multitask}).
-\end{itemize}
+An \emph{oracle-referenced} measurement of \ttt{} across \nEndpoints{} endpoints and four shift
+types, showing that the auxiliary task rather than the endpoint is the dominant variable
+(\S\ref{sec:task}, Table~\ref{tab:headline}); that this task can be chosen without test labels by
+validation-fold gradient alignment, registered before the adaptation runs it predicts
+(\S\ref{sec:selection}); a negative result with a bound, in that the label-free \emph{per-molecule}
+gate implied by the same decomposition reaches AUC \gateAuc{} and does not beat always-adapting
+(\S\ref{sec:gate}); evidence that auxiliary objectives which look harmless at one step size are
+never helpful and eventually destructive, reaching \worstCaseNull{} of baseline error
+(\S\ref{sec:overadapt}, Figure~\ref{fig:overadapt}); and a stated limitation rather than a claim,
+that at practical seed counts \ttt{} cannot be distinguished from multi-task training
+(\S\ref{sec:multitask}, Table~\ref{tab:multitask}).

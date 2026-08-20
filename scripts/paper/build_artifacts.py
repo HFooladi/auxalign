@@ -45,6 +45,7 @@ import numpy as np  # noqa: E402
 from auxalign.figures import (  # noqa: E402
     CLOGP_DOMINANCE,
     build_all,
+    gate_cells,
     headline_cells,
     load,
     select_arm,
@@ -437,14 +438,10 @@ def _shift_and_gate_numbers(records) -> dict[str, tuple[str, str]]:
                     f"selected task on the {split} split",
                 )
 
-    dep = [
-        r
-        for r in records
-        if not r.get("skip_reason")
-        and r.get("aux") not in ("oracle_residual",)
-        and r.get("split") in SHIFTED
-    ]
-    auc = [r for r in dep if r.get("gate_auc") is not None and np.isfinite(r["gate_auc"])]
+    # The same population Figure 1(d) draws, imported rather than restated: the panel and the
+    # macro are one claim, and a predicate that drifted between them would show one number in
+    # the figure and print another in the sentence beside it.
+    auc = gate_cells(records)
     if auc:
         p = pool(auc, value_key="gate_auc")
         out["gateAuc"] = (f"{p['mean']:.2f}", "label-free gate, pooled over trunks")
@@ -1741,9 +1738,15 @@ def main() -> int:
     numbers["curationArm"] = (args.curation, "the arm every macro above was built from")
     write_numbers(numbers, target, [args.ttt] + ([str(joint)] if joint.exists() else []))
     print(f"tables: {', '.join(tabs)}")
-    print(f"figures: {len(art['ceiling']['paths']) + len(art['overadapt']['paths'])} files")
+    print(
+        f"figures: {sum(len(v['paths']) for v in art.values() if isinstance(v, dict) and 'paths' in v)} files"
+    )
     print(f"numbers: {len(numbers)} macros -> {target}")
-    print(f"divergent cells dropped: {art['ceiling']['n_divergent_dropped']}")
+    print(f"divergent cells dropped: {art['overview']['n_divergent_dropped']}")
+    # The cheapest possible tripwire for a `gate_cells` predicate that silently narrowed:
+    # Figure 1(d) and \gateAuc are the same population, so this line is what the macro saw.
+    _g = art["overview"]["gate"]
+    print(f"gate panel: {_g['n_cells']} cells over {_g['n_trunks']} trunks -> {_g['mean']:.4f}")
     rep = divergence_report(
         headline_cells(load_arm(args.ttt, args.curation), drop_divergent=False)[0]
     )

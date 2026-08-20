@@ -27,6 +27,10 @@
 \begin{document}
 
 \maketitle
+%% Figure 1 is declared early in the introduction so a [t] float can reach page two. The
+%% class does not suppress top floats after \maketitle, so without this the figure lands
+%% ABOVE the title on page one.
+\suppressfloats[t]
 
 \begin{abstract}
   Test-time training (\ttt{}) adapts a model to each unlabeled test input by descending an auxiliary
@@ -47,8 +51,8 @@
 
   The task can be chosen without test labels. Ranking candidates by gradient alignment measured on
   the \emph{validation} fold reproduces the ranking that the test fold would give at Spearman
-  \rankAgreeLo{}--\rankAgreeHi{}, and the top-ranked few contain the best-performing task on all
-  \nEndpoints{} endpoints. The complementary question --- which \emph{molecules} to adapt --- remains
+  \rankAgreeLo{}--\rankAgreeHi{}, and adapting on a task the ranking selects beats adapting on one
+  it rejects on \nSelBeatsTail{} of \nEndpoints{} endpoints. The complementary question --- which \emph{molecules} to adapt --- remains
   out of reach: a label-free per-molecule gate reaches AUC \gateAuc{}, indistinguishable from chance.
 
   \ttt{} for molecular property prediction is therefore real but conditional. Where an aligned

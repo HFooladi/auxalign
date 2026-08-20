@@ -165,7 +165,13 @@ def test_figures_build_and_match_the_records():
     import tempfile
     from pathlib import Path
 
-    from auxalign.figures import fig_ceiling, headline_cells
+    from auxalign.figures import (
+        ceiling_rows,
+        fig_ceiling,
+        fig_overview_panels,
+        gate_cells,
+        headline_cells,
+    )
 
     recs = []
     for ep, base, d_clogp, d_oracle in [
@@ -188,6 +194,10 @@ def test_figures_build_and_match_the_records():
                             "base_mae": base,
                             "delta_mae": d,
                             "skip_reason": "",
+                            # Figure 1(d)'s column. Constant per aux so the pooled AUC below
+                            # is predictable, and present on the oracle too so the test can
+                            # show that `gate_cells` drops it.
+                            "gate_auc": 0.6 if aux == "clogp" else 0.9,
                         }
                     )
     cells, dropped = headline_cells(recs)
@@ -195,6 +205,9 @@ def test_figures_build_and_match_the_records():
 
     with tempfile.TemporaryDirectory() as tmp:
         out = fig_ceiling(recs, Path(tmp))
+        panels = fig_overview_panels(recs, Path(tmp))
+        assert (Path(tmp) / "fig_overview_panels.pdf").exists()
+        assert (Path(tmp) / "fig_overview_panels.png").exists()
     got = {r["endpoint"]: r for r in out["rows"]}
     # Sign is flipped to "improvement", and capture is clogp/oracle.
     assert got["aqsoldb"]["clogp"] == pytest.approx(10.0, abs=0.01)
@@ -203,3 +216,19 @@ def test_figures_build_and_match_the_records():
     assert got["ld50_zhu"]["capture"] == pytest.approx(2.0, abs=0.01)
     # Ordered by cLogP dominance, not by effect size.
     assert [r["endpoint"] for r in out["rows"]] == ["aqsoldb", "ld50_zhu"]
+
+    # Figure 1(c) and the standalone figure must be the SAME rows, not two computations that
+    # happen to agree today. `ceiling_rows` is the shared path and this is what pins it.
+    rows, dropped_again = ceiling_rows(recs)
+    assert dropped_again == dropped
+    assert rows == out["rows"] == panels["rows"]
+
+    # Figure 1(d)'s population: every deployable cell on a shifted split, and NOT the oracle,
+    # whose target is the label and whose gate is therefore not label-free. Half the records are
+    # oracle_residual, so dropping it must halve the count -- and must move the pooled AUC off
+    # the 0.9 those rows carry.
+    gate = gate_cells(recs)
+    assert len(gate) == len(recs) // 2
+    assert {r["aux"] for r in gate} == {"clogp"}
+    assert panels["gate"]["n_cells"] == len(gate)
+    assert panels["gate"]["mean"] == pytest.approx(0.6, abs=1e-9)

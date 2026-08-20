@@ -4,22 +4,6 @@
 \subsection{The auxiliary task, not the endpoint, sets the benefit}
 \label{sec:task}
 
-\begin{figure}[t]
-  \centering
-  \includegraphics{figures/generated/fig_ceiling.pdf}
-  \caption{\textbf{The same endpoint gains nothing or a great deal depending on which auxiliary task
-  is adapted on.} Each point is an endpoint, ordered by $|r| = |\mathrm{corr}(\text{cLogP}, y)|$
-  across the dataset --- a descriptor used to order and label the endpoints, never to fit or select
-  anything. \emph{Oracle} adapts on the true residual and therefore bounds what any auxiliary task
-  could recover under the same arm, step budget and learning rate. \emph{Selected} is the task chosen
-  for that endpoint on its validation fold; \emph{cLogP} is the fixed default. All three are MAE
-  reduction as a percentage of the unadapted baseline, on the same molecules, 95\% intervals
-  bootstrapped over trunks, with the fraction of the ceiling captured annotated. On Caco-2 the two
-  lines separate completely: the selected task captures \capSelCaco{} of the ceiling and cLogP
-  captures none. The two rightmost endpoints are small ($n<1200$), hence their wider intervals.}
-  \label{fig:ceiling}
-\end{figure}
-
 \begin{table}[t]
   \centering
   \caption{\textbf{Oracle-referenced TTT across \nEndpoints{} endpoints}, instance arm, $K=10$,
@@ -32,12 +16,12 @@
   \input{tables/generated/tab_headline}
 \end{table}
 
-Adapting on the right auxiliary task is worth more than the choice of endpoint. On Caco-2
-permeability, descending a TPSA loss at test time lowers error by \selPctCaco{} of baseline while
-cLogP --- the descriptor this literature reaches for by default --- changes nothing
-(\clogpPctCaco{}, interval spanning zero). Same trunks, same splits, same molecules, same step
-budget; only the auxiliary target differs. A TTT result reported for one fixed auxiliary task
-therefore measures that task at least as much as it measures the method.
+Adapting on the right auxiliary task is worth more than the choice of endpoint
+(Figure~\ref{fig:overview}(c), Table~\ref{tab:headline}): on Caco-2 permeability, descending a TPSA
+loss at test time lowers error by \selPctCaco{} of baseline while cLogP --- the descriptor this
+literature reaches for by default --- changes nothing (\clogpPctCaco{}, interval spanning zero) on
+the same trunks, splits, molecules and step budget. A TTT result reported for one fixed auxiliary
+task therefore measures that task at least as much as it measures the method.
 
 The oracle column bounds what is available. It runs \oraclePctClearance{}--\oraclePctCaco{} of
 baseline error and does not track $|r|$, so the intuition that endpoints hard for the base model
@@ -47,9 +31,8 @@ any. Ordering endpoints by cLogP correlation predicts capture only while cLogP i
 forced to use.
 
 Benefit also rises with the severity of the shift --- the premise the method rests on, usually
-asserted rather than measured. Pooled over endpoints the selected task recovers \shiftPctId{} of
-baseline in distribution against \shiftPctMw{} on the most shifted split, directionally rather than
-monotonically (Appendix~\ref{app:shift}).
+asserted rather than measured --- directionally rather than monotonically
+(Figure~\ref{fig:overview}(a), Appendix~\ref{app:shift}).
 
 \subsection{The task can be chosen without test labels}
 \label{sec:selection}
@@ -111,13 +94,13 @@ The task can be chosen without labels; the finer-grained version of the question
 Equation~\ref{eq:decomp} suggests a deployable rule --- $\operatorname{sign}(\raux)\cdot\hgeom$ is
 computable at test time, so if it predicted whether adaptation helps a \emph{given molecule} one
 could adapt selectively. It does not: pooled over trunks the induced gate reaches ROC AUC \gateAuc{}
-\gateAucCI{} and beats both always- and never-adapting in a small minority of cells. All of the
+\gateAucCI{} and beats both always- and never-adapting in a small minority of cells
+(Figure~\ref{fig:overview}(d)). All of the
 predictive power sits in $\operatorname{sign}(\rmain)$, the sign of the model's own error, which is
 exactly what the label would have supplied.
 
-This is the title in one contrast: adaptation should be applied uniformly with a well-chosen
-auxiliary task, not gated per molecule. The gap is where the headroom in Table~\ref{tab:headline}
-sits.
+This is the title in one contrast: adapt uniformly with a well-chosen auxiliary task rather than
+gating per molecule; the gap is where Table~\ref{tab:headline}'s headroom sits.
 
 \subsection{TTT against multi-task training}
 \label{sec:multitask}

@@ -1,12 +1,19 @@
 """The paper's figures, regenerated from the JSONLs. No number is ever typed by hand.
 
-Three figures carry the argument:
+Four figures carry the argument:
 
-**fig_ceiling** — the headline. Available headroom against realized benefit, across five endpoints
-ordered by how strongly the aux target correlates with the label. The oracle line is flat; the
-`clogp` line collapses. Both are plotted on **one axis** in the same units (% of baseline MAE), so
-the widening gap *is* the finding and no dual scale is needed — the capture percentage is annotated
-rather than given a second y-axis.
+**fig_overview_panels** — Figure 1's data band, the two panels the paper leads with. Panel (c) is
+the headline: available headroom against realized benefit, across five endpoints ordered by how
+strongly the aux target correlates with the label. The oracle line is flat; the `clogp` line
+collapses. Both are plotted on **one axis** in the same units (% of baseline MAE), so the widening
+gap *is* the finding and no dual scale is needed — the capture percentage is annotated rather than
+given a second y-axis. Panel (d) is the negative half of the title: the per-cell ROC AUC of the
+label-free gate, against a chance line it does not clear. The concept band above them is hand-drawn
+(`paper/figures/fig_overview.tex`) because it diagrams a mechanism, not a measurement.
+
+**fig_ceiling** — panel (c) alone at full width, for the notebooks and for talks. It shares
+`ceiling_rows` and `_draw_ceiling` with the panel, so the two can differ in type size and in
+nothing else.
 
 **fig_shift** — the premise. TTT is a method for distribution shift, so benefit ought to rise with
 the shift; most papers assert that rather than measuring it. One trajectory per endpoint over its
@@ -31,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .stats.pooled import divergent, exclusion_bound
+from .stats.pooled import divergent, exclusion_bound, pool
 from .viz import (
     CATEGORICAL_COLORS,
     NEUTRAL,
@@ -214,18 +221,32 @@ def headline_cells(records, *, arm="instance", steps=10, lr=1e-3, drop_divergent
     return out, n_before - len(out)
 
 
-def fig_ceiling(records, outdir: Path, *, context: str = "workshop", selection: dict | None = None):
-    """Flat ceiling, and what is captured of it — the paper's central claim in one panel.
+# The endpoint whose capture label survives into the compact panel. Caco-2 is the cell the argument
+# turns on -- the val-selected task captures a third of the ceiling there and cLogP captures none --
+# and at panel width there is room for exactly one. The caption names this endpoint too, so the
+# annotated point and the sentence beside it are the same endpoint by construction.
+HEADLINE_ENDPOINT = "caco2_wang"
+
+
+def ceiling_rows(records, *, selection: dict | None = None) -> tuple[list[dict], int]:
+    """Oracle / validation-selected / cLogP per endpoint, ordered by cLogP dominance.
+
+    Factored out of the drawing on 2026-08-20, when this became panel (c) of Figure 1: the
+    standalone `fig_ceiling` and the compact panel now read the same code path. The numbers *are*
+    the claim and the axes are presentation, so two renderings that each recompute their own rows
+    would be two claims waiting to disagree.
 
     `selection` maps endpoint -> the aux task chosen for it on the validation fold
-    (`results/aux_selection_v2.json`). Passing it adds a third series, and that series is the point
-    of the whole five-endpoint run: **`clogp` is the wrong task on Caco-2**, where it captures
-    −0.4% of the ceiling while the val-selected `tpsa` captures 21.8%.
+    (`results/aux_selection_v2.json`). Passing it adds the `selected*` keys and re-points `capture`
+    at the selected task, which is the point of the five-endpoint run: **`clogp` is the wrong task
+    on Caco-2**, where it captures -3.0% of the ceiling while the val-selected `tpsa` captures 31.6%.
 
-    Without it this figure plots `clogp` alone as "the computable task" and reproduces the
-    `docs/05` story — capture collapsing monotonically with cLogP dominance. That story is an
-    artifact of always using cLogP. Once each endpoint gets the task its own labels point at, the
-    collapse breaks: Caco-2 sits at rank 3 of 5 on cLogP dominance and captures the MOST.
+    Without it the rows carry `clogp` alone as "the computable task" and reproduce the `docs/05`
+    story -- capture collapsing monotonically with cLogP dominance. That story is an artifact of
+    always using cLogP. Once each endpoint gets the task its own labels point at, the collapse
+    breaks: Caco-2 sits at rank 3 of 5 on cLogP dominance and captures the MOST.
+
+    Returns ``(rows, n_divergent_dropped)``.
     """
     cells, n_dropped = headline_cells(records)
     selection = selection or {}
@@ -266,99 +287,324 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop", selection: 
                 capture_clogp=row["capture"],
             )
         rows.append(row)
+    return rows, n_dropped
 
+
+def gate_cells(records) -> list[dict]:
+    """The cells behind ``\\gateAuc`` -- Figure 1(d)'s population, defined once.
+
+    Deliberately **not** `headline_cells`. The gate is a property of the (trunk, aux head) pair
+    rather than of one adaptation setting, so every arm, step count and learning rate that recorded
+    an AUC counts. The two populations do not agree: this filter pools 22,852 cells over 200 trunks
+    to 0.52 [0.50, 0.54], while restricting to the headline cell leaves 960 and pools to
+    0.53 [0.51, 0.56]. The prose quotes the first, so a panel drawn from the second would print a
+    different number beside the same sentence.
+
+    `oracle_residual` is excluded because its target is the label: its gate is not label-free, and
+    including it would inflate the very quantity the negative result is about.
+
+    `scripts/paper/build_artifacts.py` imports this rather than restating the predicate, which is
+    what keeps the figure and the macro one claim instead of two.
+    """
+    return [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("aux") != "oracle_residual"
+        and r.get("split") in SHIFTED
+        and r.get("gate_auc") is not None
+        and np.isfinite(r["gate_auc"])
+    ]
+
+
+def _draw_ceiling(ax, rows, *, compact: bool = False) -> None:
+    """Draw the ceiling claim onto one axis.
+
+    `compact=True` is the Figure-1 panel: abbreviated endpoint names, a single capture label, and
+    smaller marks. One drawing path rather than two, so the standalone figure and the panel cannot
+    diverge in anything but type size.
+    """
     has_sel = any("selected" in r for r in rows)
+    x = np.arange(len(rows))
+    oracle_c, clogp_c = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+
+    series = [
+        ("oracle", oracle_c, "Oracle" if compact else "Oracle (adapts on the true residual)", "o")
+    ]
+    if has_sel:
+        # The selected task takes the second categorical slot and cLogP drops to a reference
+        # line: the argument is now "the right task per endpoint", with cLogP as the baseline
+        # that argument is against.
+        series.append(
+            (
+                "selected",
+                CATEGORICAL_COLORS[2],
+                "Selected on val." if compact else "Selected on validation (per endpoint)",
+                "D",
+            )
+        )
+    series.append(("clogp", clogp_c, "cLogP" if compact else "cLogP (the fixed default)", "s"))
+
+    for key, color, label, marker in series:
+        if not all(key in r for r in rows):
+            continue
+        y = [r[key] for r in rows]
+        lo = [r[key] - r[f"{key}_lo"] for r in rows]
+        hi = [r[f"{key}_hi"] - r[key] for r in rows]
+        ax.errorbar(
+            x,
+            y,
+            yerr=[lo, hi],
+            color=color,
+            marker=marker,
+            markersize=3.6 if compact else 5,
+            linewidth=1.4 if compact else 2,
+            capsize=1.8 if compact else 2.5,
+            elinewidth=0.8 if compact else 1.0,
+            label=label,
+            zorder=3,
+        )
+
+    # The gap between the lines is the finding, so shade it rather than leaving the reader to
+    # measure it.
+    gap_key = "selected" if has_sel else "clogp"
+    ax.fill_between(
+        x,
+        [r[gap_key] for r in rows],
+        [r["oracle"] for r in rows],
+        color=NEUTRAL,
+        alpha=0.10,
+        zorder=1,
+        linewidth=0,
+    )
+    for i, (xi, r) in enumerate(zip(x, rows, strict=True)):
+        if not np.isfinite(r["capture"]):
+            continue
+        if compact and r["endpoint"] != HEADLINE_ENDPOINT:
+            continue
+        # The bare percentage is ambiguous on its own, so the label that comes first carries the
+        # noun and the rest inherit it. In compact mode only one label is drawn, so it carries it.
+        carries_noun = compact or i == 0
+        label = f"{r['capture']:.0f}% of the ceiling" if carries_noun else f"{r['capture']:.0f}%"
+        ax.annotate(
+            label,
+            (xi, r[gap_key] + (0.40 if compact else 0.34) * (r["oracle"] - r[gap_key])),
+            # The first label carries the noun, so it is much the longest -- and it sits at the
+            # leftmost x, where centring drives it through the y-axis tick labels (measured: a
+            # 31% overlap with the "5"). Anchor that one to the right of its point; the shaded
+            # gap is widest there, so it has room. The bare percentages stay centred, and so does
+            # the compact one: Caco-2 is mid-axis with room either side.
+            ha="left" if (i == 0 and not compact) else "center",
+            va="center",
+            fontsize=5.6 if compact else 7,
+            color=NEUTRAL,
+            bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85),
+            zorder=4,
+        )
+
+    ax.axhline(0.0, color=NEUTRAL, linewidth=0.8, linestyle=":", zorder=0)
+    ax.set_xticks(x)
+    # "across the dataset", NOT "on the training fold" -- see the CLOGP_DOMINANCE comment above:
+    # the train-fold value is a property of the split, not of the endpoint (Caco-2 runs 0.419 to
+    # 0.012 across splits). The prose was corrected for this and the axis label was missed, which
+    # is exactly the drift a hardcoded string invites. If this label is ever dropped to buy space,
+    # the words have to land in the caption.
+    xlabel = "Endpoint, ordered by |corr(cLogP, label)| across the dataset"
+    if compact:
+        ax.set_xticklabels(
+            [f"{PRETTY_SHORT[r['endpoint']]}\n|r| = {r['dom']:.2f}" for r in rows],
+            fontsize=5.4,
+            linespacing=1.25,
+        )
+        # x is categorical here, so the global minor ticks are clutter between the categories --
+        # the same reason `viz.tilt_xticklabels` turns them off.
+        ax.tick_params(axis="x", which="minor", bottom=False, top=False)
+        ax.tick_params(axis="y", labelsize=5.4)
+        ax.set_ylabel("MAE reduction (% of baseline)", fontsize=6.0)
+        ax.set_xlabel(xlabel, fontsize=5.8)
+        ax.legend(
+            loc="upper left",
+            frameon=True,
+            fontsize=5.4,
+            handlelength=1.3,
+            borderpad=0.3,
+            labelspacing=0.22,
+            handletextpad=0.5,
+        )
+    else:
+        ax.set_xticklabels(
+            [f"{PRETTY[r['endpoint']]}\n|r| = {r['dom']:.2f}" for r in rows], fontsize=7
+        )
+        ax.set_ylabel("MAE reduction (% of baseline)")
+        ax.set_xlabel(xlabel)
+        # Upper left: the only region with no marks in it. `center left` put the box on top of the
+        # oracle line and hid the first capture label, which is the one that defines what the
+        # labels mean.
+        ax.legend(loc="upper left", frameon=True)
+    ax.margins(x=0.06)
+
+
+def _draw_gate(ax, gate, p) -> None:
+    """Panel (d): the label-free per-molecule gate, against chance.
+
+    A histogram rather than a single interval because the claim is about the whole population --
+    "no cell has a usable gate", not "the average cell does not". The pooled mark above it is the
+    number the prose quotes, formatted the way `build_artifacts._fmt` formats it so the panel and
+    the macro are one string rather than two roundings of one float.
+    """
+    v = np.array([r["gate_auc"] for r in gate], dtype=float)
+    # NEUTRAL, not a categorical slot: this is a distribution of cells, not a series, and the
+    # blue slot means "oracle" in the panel beside it.
+    ax.hist(v, bins=np.linspace(0.0, 1.0, 41), color=NEUTRAL, alpha=0.30, linewidth=0)
+    # 0.50 is the reference, so it takes NEUTRAL and a dashed rule -- the same convention every
+    # axhline(0) in this module uses. It must not read as a series. Stopped short of the top so
+    # it does not run through the pooled value, which is the one number the panel exists to show.
+    ax.axvline(0.50, ymax=0.72, color=NEUTRAL, linewidth=0.8, linestyle="--", zorder=3)
+
+    top = ax.get_ylim()[1]
+    # Headroom for the verdict mark, so it never lands on a bar.
+    ax.set_ylim(0, 1.42 * top)
+    ax.errorbar(
+        [p["mean"]],
+        [1.10 * top],
+        xerr=[[p["mean"] - p["ci_lo"]], [p["ci_hi"] - p["mean"]]],
+        color=CATEGORICAL_COLORS[1],
+        marker="o",
+        markersize=3.4,
+        capsize=2.0,
+        elinewidth=1.0,
+        linewidth=0,
+        zorder=5,
+    )
+    ax.annotate(
+        f"pooled {p['mean']:.2f}\n[{p['ci_lo']:.2f}, {p['ci_hi']:.2f}]",
+        (p["mean"], 1.18 * top),
+        ha="center",
+        va="bottom",
+        fontsize=5.4,
+        color=CATEGORICAL_COLORS[1],
+        linespacing=1.2,
+        zorder=6,
+    )
+    ax.annotate(
+        "chance",
+        (0.50, 0.03 * top),
+        xytext=(-2.5, 0),
+        textcoords="offset points",
+        rotation=90,
+        ha="right",
+        va="bottom",
+        fontsize=5.0,
+        color=NEUTRAL,
+    )
+
+    ax.set_xlim(0.0, 1.0)
+    ax.set_xticks([0.0, 0.5, 1.0])
+    ax.tick_params(axis="x", labelsize=5.4)
+    ax.tick_params(axis="x", which="minor", bottom=False, top=False)
+    # The raw cell count is not the reader's question, and the tick labels would cost a tenth of a
+    # narrow panel. The n is stated in the label instead -- computed, never typed.
+    ax.set_yticks([])
+    ax.grid(axis="x", visible=False)
+    ax.set_xlabel(
+        f"Label-free gate ROC AUC\n{len(v):,} cells, {p['n_trunks']} trunks",
+        fontsize=5.8,
+        linespacing=1.25,
+    )
+
+
+def fig_ceiling(records, outdir: Path, *, context: str = "workshop", selection: dict | None = None):
+    """Flat ceiling, and what is captured of it -- the paper's central claim in one panel.
+
+    Kept at full width for the notebooks and for talks; the paper includes the compact version of
+    the same rows as panel (c) of `fig_overview_panels`. Both call `ceiling_rows` and
+    `_draw_ceiling`, so they can differ in type size and in nothing else.
+    """
+    rows, n_dropped = ceiling_rows(records, selection=selection)
 
     with style_context(context):
         import matplotlib.pyplot as plt
 
         fig, ax = plt.subplots(figsize=figure_size(context, width="text", aspect=0.46))
-        x = np.arange(len(rows))
-        oracle_c, clogp_c = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
-
-        series = [("oracle", oracle_c, "Oracle (adapts on the true residual)", "o")]
-        if has_sel:
-            # The selected task takes the second categorical slot and cLogP drops to a reference
-            # line: the argument is now "the right task per endpoint", with cLogP as the baseline
-            # that argument is against.
-            series.append(
-                ("selected", CATEGORICAL_COLORS[2], "Selected on validation (per endpoint)", "D")
-            )
-        series.append(("clogp", clogp_c, "cLogP (the fixed default)", "s"))
-
-        for key, color, label, marker in series:
-            if not all(key in r for r in rows):
-                continue
-            y = [r[key] for r in rows]
-            lo = [r[key] - r[f"{key}_lo"] for r in rows]
-            hi = [r[f"{key}_hi"] - r[key] for r in rows]
-            ax.errorbar(
-                x,
-                y,
-                yerr=[lo, hi],
-                color=color,
-                marker=marker,
-                markersize=5,
-                linewidth=2,
-                capsize=2.5,
-                elinewidth=1.0,
-                label=label,
-                zorder=3,
-            )
-
-        # The gap between the lines is the finding, so shade it rather than leaving the reader to
-        # measure it.
-        gap_key = "selected" if has_sel else "clogp"
-        ax.fill_between(
-            x,
-            [r[gap_key] for r in rows],
-            [r["oracle"] for r in rows],
-            color=NEUTRAL,
-            alpha=0.10,
-            zorder=1,
-            linewidth=0,
-        )
-        for i, (xi, r) in enumerate(zip(x, rows, strict=True)):
-            if np.isfinite(r["capture"]):
-                # The bare percentage is ambiguous on its own, so the first one carries the noun
-                # and the rest inherit it.
-                label = f"{r['capture']:.0f}% of ceiling" if i == 0 else f"{r['capture']:.0f}%"
-                # The first label carries the noun, so it is much the longest — and it sits at the
-                # leftmost x, where centring drives it through the y-axis tick labels (measured: a
-                # 31% overlap with the "5"). Anchor that one to the right of its point; the shaded
-                # gap is widest there, so it has room. The bare percentages stay centred.
-                ax.annotate(
-                    label,
-                    (xi, r[gap_key] + 0.34 * (r["oracle"] - r[gap_key])),
-                    ha="left" if i == 0 else "center",
-                    va="center",
-                    fontsize=7,
-                    color=NEUTRAL,
-                    bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.85),
-                    zorder=4,
-                )
-
-        ax.axhline(0.0, color=NEUTRAL, linewidth=0.8, linestyle=":", zorder=0)
-        ax.set_xticks(x)
-        ax.set_xticklabels(
-            [f"{PRETTY[r['endpoint']]}\n|r| = {r['dom']:.2f}" for r in rows], fontsize=7
-        )
-        ax.set_ylabel("MAE reduction (% of baseline)")
-        # "across the dataset", NOT "on the training fold" — see the CLOGP_DOMINANCE comment
-        # above: the train-fold value is a property of the split, not of the endpoint (Caco-2 runs
-        # 0.419 to 0.012 across splits). The prose was corrected for this and the axis label was
-        # missed, which is exactly the drift a hardcoded string invites.
-        ax.set_xlabel("Endpoint, ordered by |corr(cLogP, label)| across the dataset")
-        # Upper left: the only region with no marks in it. `center left` put the box on top of the
-        # oracle line and hid the first capture label, which is the one that defines what the
-        # labels mean.
-        ax.legend(loc="upper left", frameon=True)
-        ax.margins(x=0.06)
+        _draw_ceiling(ax, rows)
         fig.tight_layout()
         paths = save_publication_figure(fig, outdir / "fig_ceiling")
         plt.close(fig)
 
     return {"rows": rows, "n_divergent_dropped": n_dropped, "paths": [str(p) for p in paths]}
+
+
+def fig_overview_panels(
+    records, outdir: Path, *, context: str = "workshop", selection: dict | None = None
+):
+    """The data band of Figure 1 -- panels (c) and (d), drawn as one full-width strip.
+
+    One file rather than two because the two panels must share a top edge, a baseline and a type
+    size with each other *and* with the hand-drawn concept band above them
+    (`paper/figures/fig_overview.tex`); two separate `\\includegraphics` would align only by luck.
+
+    (c) is the ceiling claim compressed -- abbreviated endpoint names and a single capture label,
+    because a third of the text block is not all of it. (d) is the label-free gate's per-cell AUC
+    against chance, which is the negative half of the title.
+    """
+    rows, n_dropped = ceiling_rows(records, selection=selection)
+    gate = gate_cells(records)
+    if not rows:
+        raise ValueError("no ceiling rows: Figure 1(c) would render as an empty axis")
+    if not gate:
+        # Loud, not silent. An empty (d) reads as "we did not measure it" rather than "it sits at
+        # chance", and the claim it carries would be invisible rather than absent.
+        raise ValueError(
+            "no finite gate_auc in these records: Figure 1(d) has no data, and the negative result "
+            "it carries would be invisible rather than absent"
+        )
+    p_gate = pool(gate, value_key="gate_auc")
+
+    with style_context(context):
+        import matplotlib.pyplot as plt
+
+        fig = plt.figure(figsize=figure_size(context, width="text", height=1.60))
+        # Margins set here rather than by `tight_layout`: they are chosen to line this band up with
+        # the TikZ band above it, and tight_layout would silently re-derive them from text extents.
+        gs = fig.add_gridspec(
+            1,
+            2,
+            width_ratios=[2.2, 1.0],
+            wspace=0.20,
+            left=0.074,
+            right=0.988,
+            top=0.945,
+            bottom=0.295,
+        )
+        axc = fig.add_subplot(gs[0, 0])
+        axd = fig.add_subplot(gs[0, 1])
+        _draw_ceiling(axc, rows, compact=True)
+        _draw_gate(axd, gate, p_gate)
+        # Panel letters in figure coordinates, aligned to each axes' own left edge. `savefig.bbox`
+        # is "standard" in the venue contexts, so anything outside the canvas is clipped rather
+        # than grown -- these have to sit inside the `top` margin above.
+        for ax, lab in ((axc, "(c)"), (axd, "(d)")):
+            fig.text(
+                ax.get_position().x0 - 0.050,
+                0.985,
+                lab,
+                fontsize=7.5,
+                fontweight="bold",
+                va="top",
+                ha="left",
+            )
+        paths = save_publication_figure(fig, outdir / "fig_overview_panels")
+        plt.close(fig)
+
+    return {
+        "rows": rows,
+        "n_divergent_dropped": n_dropped,
+        "gate": {
+            "n_cells": len(gate),
+            **{k: p_gate[k] for k in ("mean", "ci_lo", "ci_hi", "n_trunks")},
+        },
+        "paths": [str(p) for p in paths],
+    }
 
 
 OVERADAPT_TITLES = {
@@ -1573,7 +1819,7 @@ def build_all(
         selection = {ep: r["selected"][0] for ep, r in sel.items() if r.get("selected")}
     if curation == "v1" and not selection:
         raise FileNotFoundError(
-            f"{sel_path} not found: fig_ceiling would lose its selected-task series and fig_shift "
+            f"{sel_path} not found: Figure 1(c) would lose its selected-task series and fig_shift "
             "would produce nothing, both without an error. Build the selection first."
         )
     for _p in (REPO_RESULTS / "phase2_design_v2.jsonl", REPO_RESULTS / "joint_v2.jsonl"):
@@ -1587,6 +1833,7 @@ def build_all(
         # The endpoint -> task mapping, distinct from the "selection" FIGURE below.
         "selected_tasks": selection,
         "ceiling": fig_ceiling(records, out, selection=selection),
+        "overview": fig_overview_panels(records, out, selection=selection),
         "overadapt": fig_overadapt(records, out),
         "shift": fig_shift(records, out, selection=selection),
         "selection": fig_selection(REPO_RESULTS / "phase2_design_v2.jsonl", out, curation=curation)

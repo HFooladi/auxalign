@@ -5,9 +5,20 @@
 \usepackage{booktabs}     % generated tables use \toprule/\midrule/\bottomrule
 \usepackage{graphicx}
 \usepackage{amsmath,amssymb}
-\usepackage{tikz}         % figure1_ttt_overview body is \input, not included
+\usepackage{tikz}         % fig_overview.tex and fig_pipeline.tex are \input as bodies, not
+                          % \includegraphics'd -- see the header of either file
 \usetikzlibrary{positioning, arrows.meta, calc, decorations.pathreplacing}
 \usepackage{xcolor}
+
+%% Okabe-Ito, mirrored from src/auxalign/viz.py (CATEGORICAL_COLORS + NEUTRAL) so the hand-drawn
+%% concept band of Figure 1 and the matplotlib band underneath it read as one figure rather than
+%% two. The slot order is load-bearing: oiBlue is the oracle bound, oiGreen the validation-selected
+%% task, oiVermillion the thing that fails -- cLogP in panel (c), the per-molecule gate in (b) and
+%% (d). tests/test_paper_palette.py holds these against the Python values.
+\definecolor{oiBlue}{HTML}{0072B2}
+\definecolor{oiVermillion}{HTML}{D55E00}
+\definecolor{oiGreen}{HTML}{009E73}
+\definecolor{oiGray}{HTML}{666666}
 
 %% algorithm + algpseudocode carry Appendix~\ref{app:algorithm}. Added against the rule below and
 %% worth naming why: the alternative is hand-rolling pseudocode in tabular, which reads worse and

@@ -28,9 +28,9 @@ sign, which is what \S\ref{sec:gate} tests.
 
 \paragraph{Endpoints and shift.}
 We use \nEndpoints{} regression endpoints spanning a factor of \domRangeFold{} in
-$|r| = |\mathrm{corr}(\text{cLogP}, y)|$ measured across the dataset: AqSolDB ($|r|=\domAqsoldb{}$),
-lipophilicity ($\domLipo{}$), Caco-2 permeability ($\domCaco{}$), acute oral toxicity
-($\domLdfifty{}$) and microsomal clearance ($\domClearance{}$). Each is split four ways to induce
+$|r| = |\mathrm{corr}(\text{cLogP}, y)|$ across the dataset --- AqSolDB, lipophilicity, Caco-2
+permeability, acute oral toxicity, microsomal clearance, in that order of $|r|$
+(Figure~\ref{fig:overview}(c)). Each is split four ways to induce
 chemical-space shift --- by Murcko scaffold, by UMAP cluster, and by holding out the heavy or the
 lipophilic tail --- with a random split retained as an in-distribution control. The four are not
 equivalent, and Appendix~\ref{app:shiftcdf} measures how far each moves the test fold: UMAP holdout
