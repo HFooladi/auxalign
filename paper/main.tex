@@ -72,6 +72,32 @@
 
 %% Everything past here is outside the 5-page limit.
 \appendix
+
+%% Appendix-only table of contents. The appendix is 17 pages and 13 sections against a 5-page body,
+%% and neurips_2026.sty does not load hyperref -- so the PDF has no outline pane and no clickable
+%% cross-references, and this is the only navigation a reader gets. If hyperref is ever added, this
+%% stays useful in print but stops being the sole means of getting around.
+%%
+%% What makes it appendix-ONLY, and why it is done in this particular way. \section always writes
+%% its line to the .toc; tocdepth filters at print time. So `tocdepth=-1` in the preamble suppresses
+%% every entry, and the \addtocontents below writes a \setcounter INTO the .toc stream, raising the
+%% filter partway through the listing -- body sections are already printed past by then, the
+%% appendix's thirteen are not. Delete either half and the body's four sections rejoin the listing.
+%%
+%% The suppressing half MUST live in the preamble. Doing it symmetrically -- an \addtocontents
+%% before \input{01-introduction} -- costs the body two lines: it leaves a whatsit between the
+%% abstract and \section{Introduction}, so \@startsection's \addvspace can no longer see the
+%% preceding glue to merge with, and the extra space spills the Discussion onto page 6. Measured,
+%% not guessed. Anything inserted between the abstract and the first section has this hazard.
+%%
+%% \clearpage because without it the listing starts wherever the bibliography happens to end and
+%% breaks across two pages. With it the whole thing plus the roadmap plus the start of Appendix A
+%% share one page and the total is unchanged at 22. Do not add a \medskip after \tableofcontents
+%% to separate it from the roadmap: it reads slightly better and costs a full extra page.
+\addtocontents{toc}{\protect\setcounter{tocdepth}{1}}
+\clearpage
+\tableofcontents
+
 \input{sections/appendix}
 
 \end{document}

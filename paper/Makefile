@@ -130,7 +130,7 @@ watch:
 
 clean:
 	rm -f $(MAIN).aux $(MAIN).bbl $(MAIN).blg $(MAIN).log $(MAIN).out \
-	      $(MAIN).fls $(MAIN).fdb_latexmk $(MAIN).synctex.gz $(MAIN).run.xml
+	      $(MAIN).toc $(MAIN).fls $(MAIN).fdb_latexmk $(MAIN).synctex.gz $(MAIN).run.xml
 
 distclean: clean
 	rm -f $(MAIN).pdf

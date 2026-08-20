@@ -31,3 +31,32 @@
 %% extra package is a way for a co-author's TeX install to fail to build this
 %% three days before the deadline -- neurips_2026.sty already needs environ +
 %% trimspaces beyond a basic scheme.
+
+%% Suppresses every \tableofcontents entry by default. main.tex raises it to 1 mid-listing, via
+%% \addtocontents right after \appendix, so the ToC there lists the appendix and not the body's
+%% four sections. It lives here rather than symmetrically in main.tex because inserting the
+%% matching \addtocontents ahead of \section{Introduction} costs the body two lines -- see the
+%% comment at that \addtocontents for the mechanism. Nothing but ToC printing reads tocdepth.
+\setcounter{tocdepth}{-1}
+
+%% article.cls puts \addvspace{1.0em} before every \l@section entry and sets them \bfseries. That is
+%% tuned for a handful of body sections; at thirteen appendix entries it is 13em of whitespace and a
+%% solid block of bold, and it split the listing across two pages. Redefined verbatim from
+%% article.cls with two changes only -- 1.0em -> 0.25em, and \bfseries dropped -- so the numberline
+%% and right-aligned page number behave exactly as stock. No package added, per the note above.
+\makeatletter
+\renewcommand*\l@section[2]{%
+  \ifnum \c@tocdepth >\z@
+    \addpenalty\@secpenalty
+    \addvspace{0.25em \@plus\p@}%
+    \setlength\@tempdima{1.5em}%
+    \begingroup
+      \parindent \z@ \rightskip \@pnumwidth
+      \parfillskip -\@pnumwidth
+      \leavevmode
+      \advance\leftskip\@tempdima
+      \hskip -\leftskip
+      #1\nobreak\hfil \nobreak\hb@xt@\@pnumwidth{\hss #2}\par
+    \endgroup
+  \fi}
+\makeatother
