@@ -87,14 +87,37 @@ pages: $(MAIN).pdf
 # Double-blind is not just an empty author block. LaTeX embeds \jobname paths, matplotlib can bake
 # filesystem paths into figure PDFs, and a repo URL pasted from a README sails through
 # proofreading. Grep the rendered bytes, not the sources.
+# Two classes of pattern, because they are not the same risk.
+#
+# ANON_AFFIL -- affiliations, this repo's name, the sibling projects, URLs. None of these can ever
+# legitimately appear in the PDF, so a hit ANYWHERE is a failure.
+#
+# ANON_NAMES -- co-author surnames. A surname inside the REFERENCE LIST is not a leak: reference
+# lists routinely contain the authors' own names, and double-blind is about first-person
+# self-reference, affiliations, acknowledgements and links, not about who happens to have written
+# the work you cite. The exception exists because the paper names the Chemprop D-MPNN architecture
+# and so must cite Yang et al. (2019), on whose author list a co-author of this paper appears.
+# It is scoped to the reference list ONLY -- the same surname anywhere in the body or the appendix
+# still fails, which is the case that would actually deanonymise the submission.
+ANON_AFFIL = univie|vienna|basf|auxalign|molttt|bindttt|rxnttt|focalign|github\.com|wandb
+ANON_NAMES = fooladi|kirchmair|mathea
+
 blind-check: $(MAIN).pdf
 	@echo "Scanning $(MAIN).pdf for identity leaks..."
-	@if pdftotext $(MAIN).pdf - 2>/dev/null | grep -inE \
-	     'fooladi|kirchmair|mathea|univie|vienna|basf|auxalign|molttt|bindttt|rxnttt|focalign|github\.com|wandb' ; then \
+	@txt=$$(pdftotext $(MAIN).pdf - 2>/dev/null); \
+	 nref=$$(printf '%s\n' "$$txt" | grep -c '^References$$'); \
+	 ncon=$$(printf '%s\n' "$$txt" | grep -c '^Contents$$'); \
+	 if [ "$$nref" != "1" ] || [ "$$ncon" != "1" ]; then \
+	   echo "  blind-check cannot locate the reference list (References=$$nref Contents=$$ncon)."; \
+	   echo "  Refusing to run with an unbounded co-author exception -- fix the anchors."; exit 1; fi; \
+	 outside=$$(printf '%s\n' "$$txt" | awk '/^References$$/{r=1} /^Contents$$/{r=0} !r'); \
+	 hits=$$( { printf '%s\n' "$$txt" | grep -inE '$(ANON_AFFIL)'; \
+	             printf '%s\n' "$$outside" | grep -inE '$(ANON_NAMES)'; } ); \
+	 if [ -n "$$hits" ]; then printf '%s\n' "$$hits"; \
 	   echo "LEAK: identifying text found in the rendered PDF"; exit 1; fi
 	@if strings $(MAIN).pdf | grep -inE '/home/|/Users/|fooladi|auxalign' ; then \
 	   echo "LEAK: identifying string embedded in the PDF"; exit 1; fi
-	@echo "  OK -- no identifying strings found"
+	@echo "  OK -- no identifying strings found (co-author surnames permitted in the reference list only)"
 
 # A failed build leaves the PREVIOUS main.pdf in place, and every gate below takes $(MAIN).pdf as
 # a prerequisite -- so `make verify` will happily certify a stale artifact. It did: a malformed

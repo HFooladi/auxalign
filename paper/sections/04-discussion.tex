@@ -2,25 +2,25 @@
 \label{sec:discussion}
 
 The practical reading is short. Before running test-time training on a new endpoint, rank the
-candidate auxiliary targets by gradient alignment on the validation fold and check whether the best
-clears that endpoint's own information-free floor. One descriptor pass and one probe identify the
-task worth adapting on, and say in advance whether any task is: adapting on a task the ranking
-selects beats adapting on one it rejects on \nSelBeatsTail{} of \nEndpoints{} endpoints, and the top
-three contain the best of \nTailPool{} on \nBestInTop{} ($p = \pBestInTop{}$).
+candidate auxiliary targets by gradient alignment on the validation fold, then check whether the best
+of them clears that endpoint's information-free floor. One descriptor pass and one fit identify the
+task worth adapting on --- and say in advance whether any task is.
+Adapting on a task the ranking selects beats adapting on one it rejects on \nSelBeatsTail{} of
+\nEndpoints{} endpoints.
 
-The floor check is the part most easily skipped. Where it passes, \ttt{} recovers up to \capSelCaco{}
-of an oracle adapting on the true residual; where it fails --- on two of \nEndpoints{} endpoints here
---- benefit is bounded below \boundClearance{} and \boundLdfifty{} of baseline error and no selection
-rule recovers it, a negative visible before a model is trained. Reporting \ttt{} as working or not
-working on molecules, without naming the auxiliary task or whether it cleared a floor, reports the
-task and calls it the method.
+The floor check is the part most easily skipped, and it is the one that decides whether the method
+applies at all. Where it passes, \ttt{} recovers up to \capSelCaco{} of what an oracle adapting on
+the true error achieves. Where it fails --- on two of \nEndpoints{} endpoints here --- benefit is
+bounded below \boundClearance{} and \boundLdfifty{} of baseline error, and no selection rule
+recovers it. That negative is visible before a model is ever trained. To report \ttt{} as working or
+not working on molecules, without naming the auxiliary task or saying whether it cleared a floor, is
+to report the task and call it the method.
 
 \paragraph{Limitations.}
 %% Kept in the body, not the appendix: a reader deciding whether to act on this needs them here.
 %% Compressed to a run-in list because the body must fit five pages; the content is unchanged.
-Two of \nEndpoints{} endpoints have $n<1200$. The oracle is an \emph{empirical} ceiling under one
-arm and step budget, not a bound on any adaptation procedure --- letting that budget vary per cell
-raises its capture severalfold. The selection control orders the selected group against the rejected
-one, but not the three within it. And every endpoint here is a regression task with a correlated
-physicochemical descriptor; a bioactivity endpoint, where none exists, is the experiment this
-demands next.
+Two of \nEndpoints{} endpoints have $n<1200$. The oracle is an \emph{empirical} ceiling at one step
+budget, not a bound on any procedure: letting the budget vary per cell raises its capture severalfold.
+The selection control orders the selected group against the rejected one, but not the tasks within
+it. And every endpoint here is a regression task with a correlated physicochemical descriptor; a
+bioactivity endpoint, where none exists, is the experiment this demands next.

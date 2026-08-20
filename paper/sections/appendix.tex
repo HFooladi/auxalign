@@ -101,7 +101,9 @@ measured.
 
 \paragraph{Endpoints.}
 Five public regression endpoints, all read from local copies of the TDC distributions
-\citep{huang2021tdc}; nothing downloads at run time. Every endpoint passes through the curation
+\citep{huang2021tdc}, which redistributes rather than originates them: aqueous solubility is AqSolDB
+\citep{sorkun2019aqsoldb} and the permeability set is that of \citet{wang2016caco2}. Nothing
+downloads at run time. Every endpoint passes through the curation
 pipeline of Appendix~\ref{app:curation} before anything else touches it, and the sizes in
 Table~\ref{tab:datasets} are the curated ones. Fold sizes are quoted for the scaffold split; the
 others differ by at most one group.
@@ -151,9 +153,10 @@ skew to $+0.31$ and makes it commensurate with the other four rather than shifti
 particular answer.
 
 \paragraph{Splits.}
-Five axes: \texttt{random} (the in-distribution control), \texttt{scaffold} (Bemis--Murcko groups,
-whole groups never split), \texttt{umap} (UMAP over ECFP with Jaccard metric, Ward-clustered into
-10 groups, whole clusters held out), and two property splits, \texttt{mw} and \texttt{logp}, which
+Five axes: \texttt{random} (the in-distribution control), \texttt{scaffold} (Bemis--Murcko groups
+\citep{bemis1996scaffold}, whole groups never split), \texttt{umap} (UMAP over ECFP with Jaccard
+metric, Ward-clustered into 10 groups, whole clusters held out, after
+\citealp{guo2025umapsplit}), and two property splits, \texttt{mw} and \texttt{logp}, which
 sort by the descriptor and hold out the extreme end. All results in the paper are on the four
 shifted splits; \texttt{random} appears only as the control arm. Fractions are 0.8/0.1/0.1.
 
@@ -183,7 +186,10 @@ which makes them invariant to that scaling.
 \paragraph{Architecture and training.}
 Table~\ref{tab:architecture} is the complete specification --- architectures, capacities, parameter
 counts, optimization and the test-time adaptation grid --- sufficient to reproduce every number in
-this paper. Three choices in it are not arbitrary and are worth stating in words.
+this paper. The graph encoder is our own implementation of the directed-bond message-passing
+architecture of \citet{yang2019dmpnn} --- directed bond messages, depth 3, mean pool over atoms ---
+not a call into the Chemprop package, which is not a dependency of this work. Three further choices
+are not arbitrary and are worth stating in words.
 
 The two encoders sit at opposite ends of the representational-entanglement axis: a wide fingerprint
 MLP keeps auxiliary tasks nearly gradient-disjoint, while a graph encoder collapses them into a
@@ -490,7 +496,8 @@ alignment.
 
 \paragraph{Molecules are not independent; scaffolds are the unit.}
 Within a cell, a congeneric series contributes roughly one observation rather than
-\texttt{len(series)}, so every interval and test clusters molecules by Bemis--Murcko scaffold.
+\texttt{len(series)}, so every interval and test clusters molecules by Bemis--Murcko scaffold
+\citep{bemis1996scaffold}.
 Confidence intervals resample whole clusters with replacement (5000 draws, percentile method),
 reproducing each drawn cluster at its true size so large series keep their weight in the mean. Fewer
 than two clusters returns a NaN interval rather than a zero-width one, since a single cluster
