@@ -6,24 +6,34 @@
 
 \begin{table}[t]
   \centering
-%% The Delta and Capture columns are BOTH cLogP's, not the selected task's -- build_artifacts.py
-%% computes Capture as (cLogP Delta)/oracle. The caption said "selected/oracle" until 2026-08-20,
-%% which is right only on the two endpoints where cLogP IS the selected task and wrong on the
-%% other three: Caco-2 reads -3.0 in this column while \capSelCaco{} is 31.6%. Do not reword it
-%% back without changing what scripts/paper/build_artifacts.py puts in the column.
+%% Both Delta columns and Capture come from figures.py::ceiling_rows, the same call Figure 1(c)
+%% draws from. Until 2026-08-22 this table re-derived its own rows and carried cLogP alone, so it
+%% reported -3.0% capture on Caco-2 while the figure on the facing page plotted 31.6% -- the table
+%% told the falsified "capture collapses with cLogP dominance" story that docs/10 SS2 killed.
+%% If a column is added, add it to ceiling_rows; do not compute one here.
   \caption{\textbf{Oracle-referenced TTT across \nEndpoints{} endpoints}, instance arm, $K=10$,
-  shifted splits only, five seeds. $\Delta$ is MAE reduction as a percentage of the unadapted
-  baseline (larger is better); intervals are 95\% bootstrap over trunks. \emph{Capture} is
-  $\Delta/$oracle --- what \clogp{} recovers of the ceiling, not what the selected task recovers
-  (\S\ref{sec:selection}). Two endpoints have intervals spanning zero, and are reported rather
-  than dropped.}
+  shifted splits only, five seeds. $\Delta$, \emph{Oracle} and \emph{Capture} are percentages and
+  larger is better: the first two are MAE reduction against the unadapted baseline, which \emph{MAE}
+  gives in the endpoint's own units, and bracketed ranges are 95\% bootstrap intervals over trunks. \emph{Selected} is the task
+  the validation-fold ranking chose for that endpoint (\S\ref{sec:selection}); \clogp{} is the
+  descriptor this literature reaches for by default, measured on the same trunks, splits, molecules
+  and step budget. \emph{Capture} is the selected task's $\Delta/$oracle. On AqSolDB and
+  lipophilicity the ranking chose \clogp{} itself, so the two $\Delta$ columns coincide there --- the
+  default is not always wrong, only unreliable. On Caco-2 it is wrong by the width of the table.
+  Intervals spanning zero are reported rather than dropped.}
   \label{tab:headline}
-  \small
+  %% \footnotesize, not \small: at \small the eight columns run 43pt past the margin. Buying the
+  %% fit with type size rather than by dropping the cLogP column, which is the comparison the
+  %% table exists to make.
+  \footnotesize
+  %% 8 columns x 2 gutters: 1.5pt off each buys 24pt, which is the last 5pt of overrun and some
+  %% margin. Scoped by the table environment, so no other table moves.
+  \setlength{\tabcolsep}{4.5pt}
   \input{tables/generated/tab_headline}
 \end{table}
 
 Which auxiliary task you adapt on matters more than which endpoint you are working on
-(Figure~\ref{fig:overview}(c), Table~\ref{tab:headline}). On Caco-2 permeability, descending a TPSA
+(Figure~\ref{fig:overview}(c), Figure~\ref{fig:taskspread}, Table~\ref{tab:headline}). On Caco-2 permeability, descending a TPSA
 loss at test time lowers error by \selPctCaco{} of baseline. cLogP --- the descriptor this literature
 reaches for by default --- changes nothing (\clogpPctCaco{}, interval spanning zero). Those two runs
 share trunks, splits, molecules and step budget; only the auxiliary task differs. A \ttt{} result
@@ -41,6 +51,29 @@ directionally rather than monotonically (Figure~\ref{fig:overview}(a), Appendix~
 
 \subsection{The task can be chosen without test labels}
 \label{sec:selection}
+
+%% Figure 2. Declared at the top of the subsection whose claim it carries, but referenced from
+%% SS3.1 as well: the vertical spread within a panel IS "the task, not the endpoint, sets the
+%% benefit", and the left-to-right decline is "the validation fold knows which task". One float
+%% rather than two because the two claims are the same picture read along different axes.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/generated/fig_task_spread}
+  \caption{\textbf{The auxiliary task is the variable, and the validation fold orders it.}
+  Realized MAE reduction for every candidate auxiliary task an endpoint ran, placed at the rank the
+  \emph{validation}-fold alignment gave it; instance arm, $K=10$, shifted splits, five seeds,
+  intervals 95\% bootstrap over trunks. \emph{Oracle ceiling} adapts on the model's true error and
+  bounds what any auxiliary task could recover at this step budget; \emph{random target} is the
+  information-free control. Filled diamonds are the three tasks the selection took, open circles
+  the ones it rejected, and \clogp{} keeps its own colour wherever it lands --- rank~1 on AqSolDB
+  and lipophilicity, where it is also the selected task, and rank~9 on Caco-2, where it is the
+  worst task on the endpoint with the most headroom. Two things are visible at once: the spread
+  within a panel is the effect the paper is about, and it declines left to right, which is the
+  ranking working. On LD50 and clearance the whole ladder sits against the random-target line
+  while the ceiling stays far above it --- headroom exists, and no computable target here reaches
+  it.}
+  \label{fig:taskspread}
+\end{figure}
 
 Choosing an auxiliary task by trying each one needs exactly the test labels the method exists to do
 without. It turns out not to be necessary. Rank the candidates by the alignment of

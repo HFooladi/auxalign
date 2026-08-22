@@ -228,6 +228,19 @@ def headline_cells(records, *, arm="instance", steps=10, lr=1e-3, drop_divergent
 HEADLINE_ENDPOINT = "caco2_wang"
 
 
+def _endpoint_baseline(cells, endpoint: str) -> float:
+    """The one unadapted MAE that every series for an endpoint is a percentage of.
+
+    Read off the cLogP cells rather than pooled over tasks, because the divergence rule drops
+    different cells for different tasks: a per-task denominator would let two series differ by
+    their baselines rather than by their effect. `ceiling_rows` and `task_spread_rows` share this
+    so Figure 1(c), Figure 2 and Table 1 cannot print three oracle heights for one endpoint --
+    they did differ by 0.23 points on Caco-2 while this was computed in two places.
+    """
+    c = [r for r in cells if r["endpoint"] == endpoint and r["aux"] == "clogp"]
+    return float(np.mean([r["base_mae"] for r in c])) if c else float("nan")
+
+
 def ceiling_rows(records, *, selection: dict | None = None) -> tuple[list[dict], int]:
     """Oracle / validation-selected / cLogP per endpoint, ordered by cLogP dominance.
 
@@ -257,12 +270,15 @@ def ceiling_rows(records, *, selection: dict | None = None) -> tuple[list[dict],
         oracle = [r for r in cells if r["endpoint"] == ep and r["aux"] == "oracle_residual"]
         if not clogp or not oracle:
             continue
-        base = float(np.mean([r["base_mae"] for r in clogp]))
+        base = _endpoint_baseline(cells, ep)
         ec = exclusion_bound(clogp, value_key="delta_mae", n_boot=2000)
         eo = exclusion_bound(oracle, value_key="delta_mae", n_boot=2000)
         row = {
             "endpoint": ep,
             "dom": dom,
+            # Carried on the row so Table 1 can print the denominator its percentages are of,
+            # rather than recomputing a baseline that could differ from this one.
+            "base_mae": base,
             # Sign flipped to "improvement", so up is better and the reader does not have to
             # hold a negative-is-good convention in their head for the whole figure.
             "clogp": -100 * ec["mean"] / base,
@@ -529,6 +545,172 @@ def fig_ceiling(records, outdir: Path, *, context: str = "workshop", selection: 
         _draw_ceiling(ax, rows)
         fig.tight_layout()
         paths = save_publication_figure(fig, outdir / "fig_ceiling")
+        plt.close(fig)
+
+    return {"rows": rows, "n_divergent_dropped": n_dropped, "paths": [str(p) for p in paths]}
+
+
+def task_spread_rows(records, selection_json: dict) -> tuple[list[dict], int]:
+    """Realized dMAE for every candidate auxiliary task, at its validation rank.
+
+    Figure 2's rows. Where `ceiling_rows` collapses an endpoint to three numbers -- oracle, the
+    selected task, cLogP -- this keeps the whole ladder, because the claim the paper makes is about
+    the *spread across tasks within* an endpoint and a spread cannot be drawn from three points.
+
+    The x-axis is the ordering the method proposes (validation-fold alignment rank, from the
+    selection artifact) and the y-axis is the outcome it is judged on. Nothing on either axis is fit
+    on the test fold, so the figure is the method's own prediction against its realized result.
+
+    `oracle_residual` and `null_random` carry no validation rank and come back as the two reference
+    *levels* rather than as points on the ladder they bracket: the ceiling any auxiliary task could
+    reach at this step budget, and what an information-free target achieves at the same one.
+    """
+    cells, n_dropped = headline_cells(records)
+    rows = []
+    for ep in CLOGP_DOMINANCE:
+        sel = selection_json.get(ep)
+        oracle = [r for r in cells if r["endpoint"] == ep and r["aux"] == "oracle_residual"]
+        if not sel or not oracle:
+            continue
+        rank = {d["aux"]: d["rank"] for d in sel["ranking"]}
+        chosen = set(sel.get("selected") or ())
+        base = _endpoint_baseline(cells, ep)
+
+        def _pct(cs, _b=base):
+            e = exclusion_bound(cs, value_key="delta_mae", n_boot=2000)
+            # Sign flipped to "improvement", as everywhere else in this module.
+            return {
+                "delta": -100 * e["mean"] / _b,
+                "lo": -100 * e["ci_hi"] / _b,
+                "hi": -100 * e["ci_lo"] / _b,
+            }
+
+        tasks = []
+        for aux in sorted({r["aux"] for r in cells if r["endpoint"] == ep}):
+            if aux in ("oracle_residual", "null_random"):
+                continue
+            cs = [r for r in cells if r["endpoint"] == ep and r["aux"] == aux]
+            if not cs or aux not in rank:
+                # A task with outcome data but no validation rank has no x position. Skipping it
+                # silently would drop it from the ladder it belongs to, so it is counted instead.
+                continue
+            tasks.append({"aux": aux, "rank": rank[aux], "selected": aux in chosen, **_pct(cs)})
+
+        null = [r for r in cells if r["endpoint"] == ep and r["aux"] == "null_random"]
+        rows.append(
+            {
+                "endpoint": ep,
+                "base_mae": base,
+                "oracle": _pct(oracle)["delta"],
+                "null_random": _pct(null)["delta"] if null else float("nan"),
+                "tasks": sorted(tasks, key=lambda t: t["rank"]),
+                "selected_aux": sel["selected"][0] if sel.get("selected") else None,
+            }
+        )
+    return rows, n_dropped
+
+
+def fig_task_spread(records, outdir: Path, *, context: str = "workshop", selection_json=None):
+    """Figure 2 -- the auxiliary task is the variable, and the validation rank orders it.
+
+    Figure 1(c) carries one point per endpoint, so the quantity the paper's title is about -- how
+    much the outcome moves when only the auxiliary task changes -- is the one thing it cannot show.
+    This is that axis: every candidate task an endpoint ran, at the rank the validation fold gave
+    it, between the oracle ceiling and the information-free floor.
+
+    Colors are `_draw_ceiling`'s, deliberately: oracle, selected and cLogP mean the same thing here
+    as in Figure 1, and a reader who has learned the mapping once should not have to learn it twice.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    rows, n_dropped = task_spread_rows(records, selection_json or {})
+    if not rows:
+        raise ValueError(
+            "no task-spread rows: Figure 2 would render as empty axes. The selection artifact is "
+            "the likely cause -- without it no task has an x position."
+        )
+
+    oracle_c, clogp_c, sel_c = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1], CATEGORICAL_COLORS[2]
+
+    with style_context(context):
+        fig, axes = plt.subplots(
+            1, len(rows), figsize=figure_size(context, width="text", aspect=0.44)
+        )
+        axes = np.atleast_1d(axes)
+        for ax, r in zip(axes, rows, strict=True):
+            xs = [t["rank"] for t in r["tasks"]]
+
+            # The two reference levels first, so the ladder is drawn on top of the band it sits in.
+            ax.axhline(r["oracle"], color=oracle_c, linewidth=1.0, linestyle="--", zorder=1)
+            if np.isfinite(r["null_random"]):
+                ax.axhline(r["null_random"], color=NEUTRAL, linewidth=0.8, linestyle=":", zorder=1)
+            ax.axhline(0.0, color=NEUTRAL, linewidth=0.5, alpha=0.6, zorder=0)
+
+            for t in r["tasks"]:
+                # cLogP is the comparison the paper is against, so it keeps its Figure-1 color
+                # wherever it lands -- which is rank 1 on two endpoints and rank 9 on Caco-2.
+                is_clogp = t["aux"] == "clogp"
+                c = clogp_c if is_clogp else (sel_c if t["selected"] else NEUTRAL)
+                ax.errorbar(
+                    t["rank"],
+                    t["delta"],
+                    yerr=[[t["delta"] - t["lo"]], [t["hi"] - t["delta"]]],
+                    color=c,
+                    marker="D" if t["selected"] else ("s" if is_clogp else "o"),
+                    markersize=3.0,
+                    markerfacecolor=c if (t["selected"] or is_clogp) else "none",
+                    markeredgecolor=c,
+                    linewidth=0.0,
+                    elinewidth=0.7,
+                    capsize=1.4,
+                    zorder=3,
+                )
+
+            ax.set_title(PRETTY_SHORT[r["endpoint"]], fontsize=6.4, pad=3)
+            ax.set_xticks(xs)
+            ax.set_xticklabels([str(x) for x in xs], fontsize=5.0)
+            # The shared style turns minor ticks on, which on a rank axis draws a dense comb of
+            # ticks between integers that no value can fall on.
+            ax.tick_params(axis="x", which="minor", bottom=False, top=False)
+            ax.tick_params(axis="y", labelsize=5.4)
+            ax.grid(axis="y", linewidth=0.4, alpha=0.4)
+            ax.grid(axis="x", visible=False)
+
+        axes[0].set_ylabel("MAE reduction (% of baseline)", fontsize=6.0)
+        fig.supxlabel(
+            "Auxiliary task, at its validation-fold alignment rank (1 = best)",
+            fontsize=6.5,
+            y=0.09,
+        )
+        handles = [
+            Line2D([], [], color=oracle_c, linestyle="--", linewidth=1.0, label="Oracle ceiling"),
+            Line2D([], [], color=NEUTRAL, linestyle=":", linewidth=0.8, label="Random target"),
+            Line2D(
+                [], [], color=sel_c, marker="D", linewidth=0, markersize=3.0, label="Selected (1-3)"
+            ),
+            Line2D(
+                [],
+                [],
+                color=NEUTRAL,
+                marker="o",
+                linewidth=0,
+                markersize=3.0,
+                markerfacecolor="none",
+                label="Rejected (4+)",
+            ),
+            Line2D([], [], color=clogp_c, marker="s", linewidth=0, markersize=3.0, label="cLogP"),
+        ]
+        fig.legend(
+            handles=handles,
+            loc="lower center",
+            ncol=5,
+            frameon=False,
+            fontsize=5.8,
+            bbox_to_anchor=(0.5, 0.005),
+        )
+        fig.tight_layout(rect=(0, 0.14, 1, 1))
+        paths = save_publication_figure(fig, outdir / "fig_task_spread")
         plt.close(fig)
 
     return {"rows": rows, "n_divergent_dropped": n_dropped, "paths": [str(p) for p in paths]}
@@ -1813,9 +1995,14 @@ def build_all(
     # The per-endpoint choice the figure's third series plots. Read from the selection artifact
     # rather than hardcoded, so the figure cannot drift from the pre-registration it depicts.
     selection = {}
+    # The same artifact at two granularities: `selection` is endpoint -> chosen task, which is all
+    # the ceiling rows need; `selection_json` keeps the full per-endpoint ranking, which is what
+    # gives Figure 2 its x-axis. One read, so the two figures cannot depict different selections.
+    selection_json = {}
     sel_path = REPO_RESULTS / "aux_selection_v2.json"
     if curation == "v1" and sel_path.exists():
         sel = json.loads(sel_path.read_text())["endpoints"]
+        selection_json = sel
         selection = {ep: r["selected"][0] for ep, r in sel.items() if r.get("selected")}
     if curation == "v1" and not selection:
         raise FileNotFoundError(
@@ -1834,6 +2021,7 @@ def build_all(
         "selected_tasks": selection,
         "ceiling": fig_ceiling(records, out, selection=selection),
         "overview": fig_overview_panels(records, out, selection=selection),
+        "task_spread": fig_task_spread(records, out, selection_json=selection_json),
         "overadapt": fig_overadapt(records, out),
         "shift": fig_shift(records, out, selection=selection),
         "selection": fig_selection(REPO_RESULTS / "phase2_design_v2.jsonl", out, curation=curation)

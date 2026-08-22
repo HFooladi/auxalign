@@ -232,3 +232,70 @@ def test_figures_build_and_match_the_records():
     assert {r["aux"] for r in gate} == {"clogp"}
     assert panels["gate"]["n_cells"] == len(gate)
     assert panels["gate"]["mean"] == pytest.approx(0.6, abs=1e-9)
+
+
+def test_task_spread_and_ceiling_rows_agree_on_the_oracle_height():
+    """Figure 2 and Figure 1(c) must put an endpoint's oracle at the same height.
+
+    The two are drawn by different row builders, and each computed its own denominator until
+    `_endpoint_baseline` was factored out: `ceiling_rows` from the cLogP cells, `task_spread_rows`
+    from the oracle's. The divergence rule drops different cells for different tasks, so the two
+    baselines are not the same number -- on Caco-2 they differed by 0.23 points, which is one
+    ceiling line in Figure 1(c) and a visibly different one in Figure 2 for the same endpoint.
+
+    The records below make the disagreement large rather than subtle: the oracle cells carry twice
+    the baseline MAE of the cLogP cells, so a per-task denominator would halve one of the two.
+    """
+    import tempfile
+    from pathlib import Path
+
+    from auxalign.figures import ceiling_rows, fig_task_spread, task_spread_rows
+
+    recs = []
+    for seed in range(3):
+        for split in ("scaffold", "umap"):
+            for aux, base, d in (
+                ("clogp", 1.0, -0.10),
+                ("mw", 1.0, -0.05),
+                ("null_random", 1.0, 0.00),
+                ("oracle_residual", 2.0, -1.00),
+            ):
+                recs.append(
+                    {
+                        "endpoint": "aqsoldb",
+                        "split": split,
+                        "encoder": "mlp",
+                        "seed": seed,
+                        "aux": aux,
+                        "arm": "instance",
+                        "steps": 10,
+                        "lr": 1e-3,
+                        "base_mae": base,
+                        "delta_mae": d,
+                        "skip_reason": "",
+                    }
+                )
+
+    sel = {
+        "aqsoldb": {
+            "selected": ["clogp"],
+            "ranking": [{"aux": "clogp", "rank": 1}, {"aux": "mw", "rank": 2}],
+        }
+    }
+    crows, _ = ceiling_rows(recs, selection={"aqsoldb": "clogp"})
+    trows, _ = task_spread_rows(recs, sel)
+
+    # Both must divide by the cLogP cells' 1.0, so the oracle reads -(-1.0)/1.0 = 100%.
+    assert crows[0]["oracle"] == pytest.approx(100.0, abs=0.01)
+    assert trows[0]["oracle"] == pytest.approx(crows[0]["oracle"], abs=1e-9)
+    assert trows[0]["base_mae"] == pytest.approx(crows[0]["base_mae"], abs=1e-9)
+
+    # The ladder carries only ranked tasks; the two reference levels are not points on it.
+    assert [t["aux"] for t in trows[0]["tasks"]] == ["clogp", "mw"]
+    assert trows[0]["null_random"] == pytest.approx(0.0, abs=0.01)
+    assert trows[0]["tasks"][0]["selected"] and not trows[0]["tasks"][1]["selected"]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fig_task_spread(recs, Path(tmp), selection_json=sel)
+        assert (Path(tmp) / "fig_task_spread.pdf").exists()
+        assert (Path(tmp) / "fig_task_spread.png").exists()

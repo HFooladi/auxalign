@@ -44,7 +44,9 @@ import numpy as np  # noqa: E402
 
 from auxalign.figures import (  # noqa: E402
     CLOGP_DOMINANCE,
+    PRETTY_AUX,
     build_all,
+    ceiling_rows,
     gate_cells,
     headline_cells,
     load,
@@ -784,28 +786,39 @@ def write_tables(
     written = []
 
     # --- Table 1: the headline. One row per endpoint, ordered by cLogP dominance. ---
+    #
+    # Built from `ceiling_rows`, NOT from the cLogP cells directly. Until 2026-08-22 this
+    # re-derived its own rows and carried cLogP alone, so the Delta and Capture columns were
+    # cLogP's while Figure 1(c) -- which has always called `ceiling_rows` with the selection --
+    # plotted the validation-selected task. The two disagreed about the endpoint the argument
+    # turns on: Caco-2 read -3.0% capture in the table and 31.6% in the figure beside it.
+    # `ceiling_rows` re-points `capture` at the selected task when a selection is passed, so both
+    # now come from one computation. Do not reintroduce a second derivation here.
+    selection = {}
+    if SELECTION_PATH.exists():
+        _sel = json.loads(SELECTION_PATH.read_text())["endpoints"]
+        selection = {ep: r["selected"][0] for ep, r in _sel.items() if r.get("selected")}
+    crows, _ = ceiling_rows(records, selection=selection)
+
     rows = []
-    for ep, dom in sorted(CLOGP_DOMINANCE.items(), key=lambda kv: -kv[1]):
-        c = [r for r in cells if r["endpoint"] == ep and r["aux"] == "clogp"]
-        o = [r for r in cells if r["endpoint"] == ep and r["aux"] == "oracle_residual"]
-        if not c or not o:
+    for r in crows:
+        if "selected" not in r:
+            # An endpoint with no validation selection has no headline task, and a blank cell in
+            # the column the table exists for would read as "the task did nothing".
             continue
-        base = float(np.mean([r["base_mae"] for r in c]))
-        ec = exclusion_bound(c, value_key="delta_mae", n_boot=4000)
-        eo = exclusion_bound(o, value_key="delta_mae", n_boot=4000)
-
-        # Sign flipped to "improvement", so the table reads larger = better.
-        def pct(v, _b=base):
-            return -100 * v / _b
-
         rows.append(
             [
-                _TEX_NAME[ep],
-                f"{dom:.2f}",
-                f"{base:.3f}",
-                f"{pct(ec['mean']):.2f} [{pct(ec['ci_hi']):.2f}, {pct(ec['ci_lo']):.2f}]",
-                f"{pct(eo['mean']):.2f}",
-                f"\\textbf{{{100 * ec['mean'] / eo['mean']:.1f}}}" if eo["mean"] < 0 else "---",
+                _TEX_NAME[r["endpoint"]],
+                f"{r['dom']:.2f}",
+                f"{r['base_mae']:.3f}",
+                PRETTY_AUX.get(r["selected_aux"], r["selected_aux"].replace("_", " ")),
+                # One decimal in the intervals, two on the point estimate. At two decimals both
+                # interval columns together ran the table 138pt past the margin, and the second
+                # decimal of a bootstrap bound is not a quantity anyone reads off a table.
+                f"\\textbf{{{r['selected']:.2f}}} [{r['selected_lo']:.1f}, {r['selected_hi']:.1f}]",
+                f"{r['clogp']:.2f} [{r['clogp_lo']:.1f}, {r['clogp_hi']:.1f}]",
+                f"{r['oracle']:.2f}",
+                f"\\textbf{{{r['capture']:.1f}}}" if np.isfinite(r["capture"]) else "---",
             ]
         )
     t1 = _tabular(
@@ -814,11 +827,13 @@ def write_tables(
             "Endpoint",
             "$|r|$",
             "MAE",
-            "cLogP $\\Delta$ (\\%) [95\\% CI]",
-            "Oracle (\\%)",
-            "Capture (\\%)",
+            "Selected task",
+            "Selected $\\Delta$",
+            "cLogP $\\Delta$",
+            "Oracle",
+            "Capture",
         ],
-        "lccccc",
+        "llcccccc",
     )
     (outdir / "tab_headline.tex").write_text(t1 + "\n")
     written.append("tab_headline")

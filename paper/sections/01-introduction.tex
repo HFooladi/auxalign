@@ -1,12 +1,12 @@
 \section{Introduction}
 \label{sec:intro}
 
-Test-time training adapts a model to each unlabeled test input by descending an auxiliary loss
-before predicting. It lowers error under distribution shift in vision
+Test-time training adapts a trained model to each unlabeled test input during inference by descending
+an auxiliary loss before predicting. It lowers error under distribution shift in vision
 \citep{sun2020ttt, gandelsman2022ttt}, video \citep{wang2025ttt}, language \citep{hardt2024ttt} and
 proteins \citep{bushuiev2024proteinttt}; \citet{xiao2024ttasurvey} survey the wider literature.
 Small-molecule property prediction under chemical-space shift looks like the natural next
-application. A held-out scaffold series is exactly the regime the method was designed for, and
+application. A held-out scaffold or chemical series is exactly the regime the method was designed for, and
 physicochemical descriptors are computable for any molecule without a label. Whether it actually
 helps there, and under what conditions, has not been established.
 
