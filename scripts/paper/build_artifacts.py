@@ -1411,6 +1411,18 @@ def write_encoder_table(
             _fmt(pct["dmpnn"][0], 1, pct=True),
             "selected task, D-MPNN only",
         )
+        # The paired-fold count and its p, as macros rather than only as a table cell. The caption
+        # under this table hardcoded them, and when the re-run moved clearance's selected task from
+        # clogp to rdkit2d_pca8 the cell changed and the sentence did not: it claimed the MLP won
+        # 18 of 20 at p < 0.001 while the table beside it read 6/19 at p = 0.080. Quote these.
+        out[f"encWins{rom}"] = (
+            f"{wins}/{len(pm)}",
+            "paired folds the D-MPNN wins on the selected task",
+        )
+        out[f"encP{rom}"] = (
+            f"{pval:.3f}" if np.isfinite(pval) else "n/a",
+            "Wilcoxon signed-rank, D-MPNN against MLP",
+        )
         rows.append(
             [
                 PRETTY_SHORT.get(ep, ep),

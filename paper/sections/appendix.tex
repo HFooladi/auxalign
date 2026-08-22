@@ -693,8 +693,10 @@ auxiliary ladder; it clears on \nEncAgree{} of \nEndpoints{} endpoints.
   in units of the endpoint's floor; agreement would place the points on the diagonal, and $\rho$ is
   bold where it clears $0.5$. \emph{Bottom:} realized \ttt{} benefit on the selected task for each
   architecture, with trunk-clustered intervals. The gap is not cosmetic and not one-directional: on
-  Caco-2 the D-MPNN gains \selPctCacoDmpnn{} against the MLP's \selPctCacoMlp{} and wins 17 of 20
-  paired folds ($p = 0.003$), while on clearance the MLP is ahead and wins 18 of 20 ($p < 0.001$).
+  Caco-2 the D-MPNN gains \selPctCacoDmpnn{} against the MLP's \selPctCacoMlp{} and takes
+  \encWinsCaco{} of the paired folds ($p = \encPCaco{}$), while on clearance the MLP is ahead and the
+  D-MPNN takes only \encWinsClearance{} ($p = \encPClearance{}$) --- a trend rather than a result,
+  and the weaker half of the disagreement.
   The ceiling runs the other way: pooled over endpoints the oracle recovers \oraclePctMlp{} on the
   MLP against \oraclePctDmpnn{} on the D-MPNN, so the MLP has roughly twice the headroom and
   captures far less of it.}
