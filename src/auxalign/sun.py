@@ -105,6 +105,11 @@ SUN_DIM_FIELDS += SUN_PROVENANCE_FIELDS
 # aux loss, which a 1.3M-parameter trunk drives to memorization for `null_random` just as readily as
 # for `clogp` (0.99 -> 0.09 on both, measured). The val-fold loss against the val-fold floor is the
 # measure that separates them, and without it on the row the curve cannot be read as learning.
+# The trained model's own scores. `val_mae` is what Sun et al.'s split-point rule reads -- "maximise
+# performance of the joint-training baseline on the original distribution" -- so without it on the
+# row that rule can only be evaluated by joining the curve file on `is_best`.
+SUN_MODEL_FIELDS = ["val_mae", "test_mae", "best_epoch", "n_epochs"]
+
 SUN_AUX_FIT_FIELDS = [
     "aux_loss_train",
     "aux_loss_val",
@@ -134,7 +139,7 @@ def sun_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "
     rec = {k: _clean(dims.get(k)) for k in SUN_DIM_FIELDS}
     for k in TTT_MEASURE_FIELDS:
         rec[k] = _clean(measures.get(k, float("nan")))
-    for k in SUN_AUX_FIT_FIELDS:
+    for k in SUN_MODEL_FIELDS + SUN_AUX_FIT_FIELDS:
         rec[k] = _clean(measures.get(k, float("nan")))
     rec["skip_reason"] = skip_reason
     return rec
@@ -477,6 +482,12 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
         f"(ep {res.best_epoch}/{len(res.history)}, {train_secs:.0f}s)"
     )
 
+    scores = {
+        "val_mae": res.val["mae"],
+        "test_mae": res.test["mae"],
+        "best_epoch": res.best_epoch,
+        "n_epochs": len(res.history),
+    }
     geom = {
         "n_trunk_params": model.n_trunk_params,
         "n_branch_params": sum(p.numel() for p in model.head_params(None)),
@@ -565,6 +576,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
             m["secs"] = time.time() - t1
             # The training-time aux fit belongs on the row: `aux_informative_val` is what says the
             # aux task generalized rather than being memorized on the train fold.
+            m.update(scores)
             m.update({k: fit[k] for k in SUN_AUX_FIT_FIELDS if k in fit})
             ckpt.append(sun_record(d, m))
             for row in m.get("_bins") or []:

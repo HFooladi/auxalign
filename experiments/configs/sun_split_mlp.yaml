@@ -1,0 +1,58 @@
+# Stage 2 — Sun et al.'s setting at scale: the split point x the regime, five endpoints.
+#
+# Three questions, one grid:
+#   A  does joint training -> TTT hold at 125 trunks, where the dev probe had 75 and cLogP's
+#      advantage never cleared zero?
+#   B  does the split point pay, and does any test-blind rule find the best one? Sun et al.'s own
+#      stated rule -- "maximise the joint-training baseline on the original distribution", from
+#      their reply to AnonReviewer1 -- got 0/5 endpoints in the probe. `random` is in the split list
+#      because it is the fold that rule reads.
+#   E  does joint training change how TTT SCALES with shift? The dev probe saw flat recovery across
+#      three splits (random +2.70%, scaffold +2.86%, umap +2.40%) while docs/03 measured absolute
+#      dMAE growing ~9x with shift. `mw` and `logp` are the directed property splits where cLogP was
+#      strongest there, and the probe never ran them. Nothing new is needed to answer this: the five
+#      splits, the seven within-fold distance septiles in the _bins file, and test_mean_sim /
+#      target_shift on every row already exist.
+#
+# lambda is pinned to 0.3. Stage 1 (results/sun_weights.jsonl) found joint training with a USELESS
+# auxiliary damages the model in proportion to lambda -- null_random post-TTT MAE +1.95%* at 0.3,
+# +2.33%* at 1.0, +5.38%* at 10 -- while cLogP's recovery keeps rising. 0.1-0.3 is the band where
+# the floor is still intact. Every existing config in this repo uses 1.0, already past it.
+#
+# The architecture grid is the dev probe's: the capacity-conserved diagonal at total depth 4, plus
+# the branch_depth=0 control row. The control is not optional -- moving the split shortens the trunk
+# AND deepens the branches at once, and only (k,0) separates them. (2,0) is today's production shape
+# and the anchor every comparison is paired against.
+#
+# aux_tasks is overridden per endpoint at launch: each endpoint's realized rank-1 task from docs/10,
+# plus the floor and the true ceiling. clearance's selected task is rdkit2d_pca8, which supplies its
+# own two-layer head and therefore refuses a branch -- cLogP stands in, and clearance is a null there
+# anyway (-0.53% [-2.3,+0.5]).
+#
+# TTT pinned to the headline cell so every number lands on the same scale as docs/10.
+
+name: sun_split_mlp
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+regimes: [probe, joint]
+aux_weights: [0.3]
+aux_tasks: [clogp, null_random, oracle_label]
+
+architectures:
+  mlp: [[4, 0], [3, 1], [2, 2], [1, 3], [3, 0], [2, 0], [1, 0]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+record_curves: true
