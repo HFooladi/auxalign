@@ -1,0 +1,42 @@
+# Does letting instance-TTT carry its adaptation across the test stream, instead of resetting after
+# every molecule, change the outcome?
+#
+# `instance` (the headline arm) adapts one molecule, predicts it, and restores the trunk before the
+# next one -- provably order-independent (`test_instance_arm_is_order_independent`). `online` never
+# restores: each molecule's update carries into the next, one optimizer for the whole stream, matching
+# the original TTT release's `--online` mode (Sun et al. 2020, `test_calls/test_adapt.py`).
+#
+# `steps: [1, 10]` gives four cells per (aux, trunk) rather than two: `instance@K=10` (today's
+# headline setting), `online@K=1` (the requested comparison, one step per molecule before moving on),
+# plus `instance@K=1` and `online@K=10` so the step-count axis and the reset-vs-carry axis aren't
+# confounded with each other.
+#
+# Scope is deliberately smaller than the full ladder -- this is a first look, not a headline sweep.
+# `aqsoldb` is the endpoint every other Phase-3 doc uses as the running example; widen once the
+# comparison looks interesting.
+
+name: phase3_online_compare
+endpoints: [aqsoldb]
+curation: v1
+splits: [scaffold, umap, mw]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2]
+regime: probe
+featurizer: morgan
+
+aux_tasks: [clogp, atom_count, denoise_feat, null_random]
+
+arms: [instance, online]
+steps: [1, 10]
+ttt_lr: 0.001
+ttt_optimizer: sgd
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+n_boot: 2000

@@ -39,7 +39,7 @@ from .models.model import build_model
 from .models.trunks import DEFAULT_CAPACITY
 from .stats.clustered import fold_significance
 from .train import TrainConfig, finalize_aux_tasks, train_model
-from .ttt.adapt import TTTConfig, batch_ttt, instance_ttt
+from .ttt.adapt import TTTConfig, batch_ttt, instance_ttt, online_ttt
 
 TTT_KEY_FIELDS = [
     "endpoint",
@@ -299,8 +299,17 @@ def _measure_ttt(
     model, task, ep, rows, encoder, arm, steps, lr, spec, align_by_row, aux_fit, shift=None
 ) -> dict:
     """One (arm, K, lr) cell: adapt, score, and tie the outcome to the label-free gate."""
-    cfg = TTTConfig(steps=steps, lr=lr, optimizer=spec.ttt_optimizer, device=spec.device)
-    fn = instance_ttt if arm == "instance" else batch_ttt
+    # `online` matches the original TTT release's `--online` mode (Sun et al. 2020,
+    # `test_calls/test_adapt.py`), whose test-time SGD has no momentum term. `TTTConfig.momentum`
+    # defaults to 0.9 for `instance`/`batch` (this repo's own choice), and there is no
+    # `Phase3Spec` field to override it -- adding one would have to join `TTT_KEY_FIELDS` (per the
+    # `optimizer` field's history just above) and backfill every existing `phase3_ttt*.jsonl`, which
+    # this comparison does not need. So it is pinned to 0.0 here, for the `online` arm only.
+    momentum = 0.0 if arm == "online" else TTTConfig.momentum
+    cfg = TTTConfig(
+        steps=steps, lr=lr, optimizer=spec.ttt_optimizer, device=spec.device, momentum=momentum
+    )
+    fn = {"instance": instance_ttt, "batch": batch_ttt, "online": online_ttt}[arm]
     res = fn(model, task, ep, rows, encoder, cfg)
 
     delta = np.asarray(res["per_molecule_delta"], dtype=np.float64)

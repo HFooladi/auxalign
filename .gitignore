@@ -36,3 +36,13 @@ paper/*.fls
 paper/*.fdb_latexmk
 paper/*.synctex.gz
 paper/submission/
+
+# Dev notebooks: one atomic hypothesis each, explored in isolation before anything is
+# promoted into src/, notebooks/ or docs/. Deliberately UNTRACKED — these are scratch by
+# design and are meant to be deleted once the hypothesis is answered. A finding that
+# survives gets written up in docs/ and, if it earns a place in the series, re-created as
+# a paired notebook under notebooks/.
+#
+# Also keeps dev/ out of `make notebooks` / `make notebooks-check`: NOTEBOOKS globs
+# notebooks/*.py only, so a half-finished exploration can never become a CI gate.
+/dev/

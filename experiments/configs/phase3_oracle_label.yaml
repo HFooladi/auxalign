@@ -1,0 +1,52 @@
+# Is `oracle_residual` actually the ceiling? — the arm that tests it.
+#
+# The paper draws Figure 2's ceiling at `oracle_residual` and asserts in SS2 that it "bounds what any
+# auxiliary task could recover at the same arm and step budget". Nothing establishes that. Applying
+# Eq. 1 to the two oracles on the Phase-2 arm says the opposite is possible:
+#
+#     oracle_residual   cos +0.738   h -0.763   rho_sign -0.969   cos(w_main,w_aux) -0.832
+#     oracle_label      cos +0.926   h +0.954   rho_sign +0.964   cos(w_main,w_aux) +0.914
+#
+# `oracle_label` is the more aligned of the two by the project's own instrument and has never been
+# run at level (c). If its realized dMAE exceeds `oracle_residual`'s, every capture ratio in Table 1
+# is an overestimate and the SS2 wording has to go.
+#
+# Three tasks, ONE process, on purpose. D-MPNN training is CUDA-nondeterministic, so a trunk trained
+# here is not bitwise the trunk behind the rows in `phase3_ttt_v2.jsonl`; running the comparison
+# tasks together makes it paired *within* a trunk instead of across two runs. `clogp` is the third
+# so the denominator convention (`_endpoint_baseline` reads `base_mae` off the clogp cells) holds in
+# this file without reaching into the other one.
+#
+# Its own results file, NOT the headline one: `figures.gate_cells` drops `oracle_residual` by NAME
+# rather than by the `test_time_available` flag, so `oracle_label` rows merged into
+# `phase3_ttt_v2.jsonl` would silently inflate \gateAuc. Fix that filter before merging.
+#
+# Grid trimmed to the headline cell plus a K-trajectory: arms and (K=10, lr=1e-3) match
+# `phase3_ttt_v2` exactly, so the instance/K=10 rows are directly comparable to Figure 2. K=30 and
+# the lr sweep are omitted -- over-adaptation is not the question here.
+
+name: phase3_ttt_oracles
+endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome]
+curation: v1
+splits: [random, scaffold, umap, mw, logp]
+encoders: [mlp, dmpnn]
+seeds: [0, 1, 2, 3, 4]
+regime: probe
+featurizer: morgan
+
+aux_tasks: [clogp, oracle_residual, oracle_label]
+
+arms: [instance, batch]
+steps: [1, 3, 10]
+ttt_lr: 0.001
+ttt_optimizer: sgd
+
+hidden:
+  mlp: 512
+  dmpnn: 300
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+n_boot: 2000

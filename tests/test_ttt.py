@@ -14,7 +14,7 @@ import pytest
 import torch
 from conftest import build_fitted
 
-from auxalign.ttt.adapt import TTTConfig, batch_ttt, instance_ttt
+from auxalign.ttt.adapt import TTTConfig, batch_ttt, instance_ttt, online_ttt
 from auxalign.ttt.session import snapshot, ttt_session
 
 pytestmark = pytest.mark.unit
@@ -24,7 +24,7 @@ def _state_equal(a: dict, b: dict) -> bool:
     return set(a) == set(b) and all(torch.equal(a[k], b[k]) for k in a)
 
 
-@pytest.mark.parametrize("arm", [instance_ttt, batch_ttt])
+@pytest.mark.parametrize("arm", [instance_ttt, batch_ttt, online_ttt])
 def test_zero_steps_is_exactly_a_no_op(endpoint, arm):
     """K=0 must give delta_mae == 0.0 exactly and move no prediction at all."""
     task, model = build_fitted("clogp", endpoint, double=False)
@@ -34,7 +34,7 @@ def test_zero_steps_is_exactly_a_no_op(endpoint, arm):
     assert res["base_mae"] == res["ttt_mae"]
 
 
-@pytest.mark.parametrize("arm", [instance_ttt, batch_ttt])
+@pytest.mark.parametrize("arm", [instance_ttt, batch_ttt, online_ttt])
 def test_state_is_restored_bitwise(endpoint, arm):
     task, model = build_fitted("clogp", endpoint, double=False)
     before = snapshot(model)
@@ -99,6 +99,60 @@ def test_instance_arm_is_order_independent(endpoint):
     by_row_b = dict(zip(b["rows"], b["per_molecule_delta"], strict=True))
     for r in rows:
         assert by_row_a[r] == pytest.approx(by_row_b[r], abs=1e-6)
+
+
+def test_online_arm_is_order_dependent(endpoint):
+    """The complement of the instance-arm test above: online never resets, so a later molecule's
+    result depends on which molecules the stream already adapted on before it."""
+    task, model = build_fitted("clogp", endpoint, double=False)
+    cfg = TTTConfig(steps=1, lr=1e-1, device="cpu")
+    rows = np.array(endpoint.test[:6])
+
+    a = online_ttt(model, task, endpoint, rows, "mlp", cfg)
+    b = online_ttt(model, task, endpoint, rows[::-1].copy(), "mlp", cfg)
+
+    by_row_a = dict(zip(a["rows"], a["per_molecule_delta"], strict=True))
+    by_row_b = dict(zip(b["rows"], b["per_molecule_delta"], strict=True))
+    assert any(by_row_a[r] != pytest.approx(by_row_b[r], abs=1e-6) for r in rows), (
+        "online adaptation should be order-dependent, unlike the instance arm"
+    )
+
+
+def test_online_carries_adaptation_across_rows(endpoint):
+    """The point of `online`: a row's result reflects every row that came before it in the stream.
+
+    The complement of `test_zero_steps_is_exactly_a_no_op` in spirit -- without this, an `online_ttt`
+    that silently restored between rows (i.e. was just `instance_ttt` under another name) would pass
+    every other test in this file.
+    """
+    task, model = build_fitted("clogp", endpoint, double=False)
+    cfg = TTTConfig(steps=1, lr=1e-1, device="cpu")
+    rows = np.array(endpoint.test[:4])
+
+    onl = online_ttt(model, task, endpoint, rows, "mlp", cfg)
+    inst = instance_ttt(model, task, endpoint, rows, "mlp", cfg)
+
+    last = rows[-1]
+    onl_delta = dict(zip(onl["rows"], onl["per_molecule_delta"], strict=True))[last]
+    inst_delta = dict(zip(inst["rows"], inst["per_molecule_delta"], strict=True))[last]
+    assert onl_delta != pytest.approx(inst_delta, abs=1e-6), (
+        "the last row's outcome should differ from a fresh reset on that row alone"
+    )
+
+
+def test_online_matches_instance_on_first_row(endpoint):
+    """Both arms start from the same pristine trunk, so the very first row must agree exactly."""
+    task, model = build_fitted("clogp", endpoint, double=False)
+    cfg = TTTConfig(steps=1, lr=1e-1, momentum=0.0, device="cpu")
+    rows = np.array(endpoint.test[:3])
+
+    onl = online_ttt(model, task, endpoint, rows, "mlp", cfg)
+    inst = instance_ttt(model, task, endpoint, rows, "mlp", cfg)
+
+    first = rows[0]
+    onl_delta = dict(zip(onl["rows"], onl["per_molecule_delta"], strict=True))[first]
+    inst_delta = dict(zip(inst["rows"], inst["per_molecule_delta"], strict=True))[first]
+    assert onl_delta == pytest.approx(inst_delta, abs=1e-6)
 
 
 def test_tail_asymmetry_is_reported(endpoint):

@@ -5,7 +5,7 @@ Spearman ≈ −0.4 between the proxy and the outcome — good enough to be a me
 good enough to substitute for the measurement. Every alignment claim in this repo has to be cashed
 out here before it means anything.
 
-Two arms, because they answer different questions:
+Three arms, because they answer different questions:
 
 ``instance``
     Adapt on one molecule, predict it, restore. Governed by the per-sample cosine (level a).
@@ -13,6 +13,14 @@ Two arms, because they answer different questions:
     Adapt on the whole shifted set at once, then predict all of it from the adapted state.
     Governed by the aggregate cosine (level b). This is what MolTTT's BatchTTT did, and it is the
     arm where a coherent per-assay offset can be learned.
+``online``
+    Like ``instance``, but never resets: each molecule's adaptation step carries into the next.
+    Ported from ``https://github.com/yueatsprograms/ttt_cifar_release`` `test_calls/test_adapt.py`
+    (its ``--online`` mode) @ 2026-08-24. Divergences: molecular aux losses instead of rotation
+    self-supervision, no confidence-threshold gating (that paper's separate selective-adaptation
+    extension), and the whole stream is wrapped in one restore-on-exit session rather than never
+    restoring, so the passed-in model is bitwise unmutated after the call returns like the other
+    two arms.
 """
 
 from __future__ import annotations
@@ -41,9 +49,8 @@ class TTTConfig:
     device: str = "cpu"
 
 
-def _inner_loop(model, task, batch, params, cfg: TTTConfig) -> dict:
-    """Run `cfg.steps` optimizer steps on the aux loss. Returns per-step diagnostics."""
-    opt = make_optimizer(cfg.optimizer, cfg.lr, cfg.momentum, cfg.weight_decay)(params)
+def _run_steps(model, task, batch, params, opt, cfg: TTTConfig) -> dict:
+    """Run `cfg.steps` steps of an already-built optimizer on the aux loss."""
     losses, grad_norms = [], []
     for _ in range(cfg.steps):
         opt.zero_grad(set_to_none=True)
@@ -54,6 +61,12 @@ def _inner_loop(model, task, batch, params, cfg: TTTConfig) -> dict:
         losses.append(float(loss.detach()))
         grad_norms.append(float(gn))
     return {"aux_losses": losses, "grad_norms": grad_norms}
+
+
+def _inner_loop(model, task, batch, params, cfg: TTTConfig) -> dict:
+    """Run `cfg.steps` optimizer steps on the aux loss, with a fresh optimizer. Per-step diagnostics."""
+    opt = make_optimizer(cfg.optimizer, cfg.lr, cfg.momentum, cfg.weight_decay)(params)
+    return _run_steps(model, task, batch, params, opt, cfg)
 
 
 @torch.no_grad()
@@ -89,6 +102,45 @@ def instance_ttt(model, task, endpoint, rows, encoder: str, cfg: TTTConfig) -> d
 
     model.train() if was_training else model.eval()
     return _score(endpoint, rows, np.array(base), np.array(adapted), diag, arm="instance", cfg=cfg)
+
+
+def online_ttt(model, task, endpoint, rows, encoder: str, cfg: TTTConfig) -> dict:
+    """Per-molecule adaptation with no reset: each molecule's update carries into the next.
+
+    One optimizer is built for the whole stream rather than rebuilt per molecule, so its state
+    (momentum, if any) carries over too -- the same choice the original TTT release makes for its
+    `--online` mode (`optimizer_ssh` is built once, before the loop). Each molecule is adapted from
+    wherever the stream has carried the trunk to, then predicted from that now-adapted state, in the
+    same adapt-then-predict order as `instance_ttt`; the only difference is that nothing is undone
+    in between. The whole stream is still wrapped in one `ttt_session`, so the passed-in `model` is
+    bitwise unmutated once this function returns, just as it is for the other two arms.
+    """
+    rows = np.asarray(rows, dtype=int)
+    dtype = model_dtype(model)
+
+    was_training = model.training
+    model.eval()
+    base = []
+    for i in rows:
+        batch = make_batch(endpoint, [int(i)], encoder, cfg.device, dtype=dtype)
+        base.append(float(_predict(model, batch)[0]))
+
+    adapted, diag = [], []
+    aux_name = task.name if cfg.adapt_aux_head else None
+    with ttt_session(model, adapt_aux_head=aux_name) as params:
+        opt = make_optimizer(cfg.optimizer, cfg.lr, cfg.momentum, cfg.weight_decay)(params)
+        for i in rows:
+            batch = make_batch(endpoint, [int(i)], encoder, cfg.device, dtype=dtype)
+            model.train()
+            with dropout_disabled(model) if cfg.disable_dropout else _null():
+                with torch.enable_grad():
+                    d = _run_steps(model, task, batch, params, opt, cfg)
+            model.eval()
+            adapted.append(float(_predict(model, batch)[0]))
+            diag.append(d)
+
+    model.train() if was_training else model.eval()
+    return _score(endpoint, rows, np.array(base), np.array(adapted), diag, arm="online", cfg=cfg)
 
 
 def batch_ttt(model, task, endpoint, rows, encoder: str, cfg: TTTConfig) -> dict:
