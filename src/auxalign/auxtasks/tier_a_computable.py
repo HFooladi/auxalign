@@ -16,7 +16,7 @@ import torch.nn as nn
 from rdkit import Chem
 from rdkit.Chem import Crippen, Descriptors, rdMolDescriptors
 
-from .base import AuxOut, AuxTask, ScalarRegressionTask
+from .base import AuxOut, AuxTask, ScalarRegressionTask, reject_branch
 from .registry import register
 
 
@@ -145,7 +145,10 @@ class Rdkit2dPCATask(AuxTask):
         pca = PCA(n_components=self.n_components, random_state=0).fit(Z[endpoint.train])
         return pca.transform(Z)
 
-    def create_head(self, trunk_dim: int) -> nn.Module:
+    def create_head(
+        self, trunk_dim: int, *, branch_depth: int = 0, dropout: float = 0.0
+    ) -> nn.Module:
+        reject_branch(self.name, branch_depth)
         return nn.Sequential(
             nn.Linear(trunk_dim, trunk_dim), nn.ReLU(), nn.Linear(trunk_dim, self.target_dim())
         )

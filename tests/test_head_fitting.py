@@ -137,3 +137,74 @@ def test_headless_tasks_are_defined_at_batch_size_one():
             g = flat_grad(out.loss, model.trunk_params)
         assert torch.isfinite(g).all(), f"{name}: gradient is not finite at batch size 1"
         assert float(g.abs().sum()) > 0, f"{name}: zero gradient, so it cannot drive a TTT step"
+
+
+# ------------------------------------------------- the two-stage branch fit --
+# `fit_aux_heads` used to dispatch on `isinstance(head, nn.Linear)`, so the moment a head gained a
+# hidden layer it fell from closed-form ridge to a 15-epoch Adam fit. Moving the split point would
+# then have changed the fitting method at the same time as the architecture, and the reported
+# difference would have been neither — the `delaney4` retraction (docs/01 §4) repeated with a new
+# knob. These pin that the protocol is one protocol.
+
+
+def _fit_at(branch_depth: int, aux: str = "clogp"):
+    ep = synthetic(n=160, seed=0, split="mw")
+    task = registry.get(aux).fit(ep, "mlp")
+    model = build_model(
+        "mlp",
+        [task],
+        in_dim=ep.n_features,
+        hidden=16,
+        depth=2,
+        branch_depth=branch_depth,
+        seed=0,
+    )
+    res = train_model(
+        ep,
+        model,
+        [task],
+        encoder="mlp",
+        cfg=TrainConfig(device="cpu", seed=0, epochs=3, patience=3),
+    )
+    return res, model
+
+
+def test_a_branched_aux_head_still_ends_at_a_ridge_optimum():
+    """Not "sgd". The readout is solved, the branch blocks are shaped — every split point."""
+    for bd, expected in ((0, "least-squares"), (1, "sgd+least-squares"), (2, "sgd+least-squares")):
+        res, _ = _fit_at(bd)
+        fit = res.aux_fit["clogp"]
+        assert fit["fit"] == expected, f"branch_depth={bd} took the {fit['fit']!r} path"
+        assert fit["head_alpha"] in RIDGE_GRID, f"branch_depth={bd} recorded no selected ridge"
+
+
+def test_the_main_head_ridge_is_recorded():
+    """lambda_main was computed and thrown away; alignment is monotone in BOTH ridges."""
+    for bd in (0, 2):
+        res, _ = _fit_at(bd)
+        assert res.main_fit["head_alpha"] in RIDGE_GRID
+        assert "n_train_per_feature" in res.main_fit
+
+
+def test_a_task_with_its_own_head_refuses_a_branch():
+    """Loud, not silently stacked on top of the layer the task already chose."""
+    ep = synthetic(n=64, seed=0, split="mw")
+    task = registry.get("rdkit2d_pca8").fit(ep, "mlp")
+    assert task.create_head(16, branch_depth=0) is not None
+    with pytest.raises(NotImplementedError, match="branch_depth"):
+        task.create_head(16, branch_depth=1)
+
+
+def test_task_supplied_heads_keep_their_old_fitting_path():
+    """Dispatching on "is a Sequential" would have switched these from SGD to ridge."""
+    ep = synthetic(n=160, seed=0, split="mw")
+    task = registry.get("rdkit2d_pca8").fit(ep, "mlp")
+    model = build_model("mlp", [task], in_dim=ep.n_features, hidden=16, seed=0)
+    res = train_model(
+        ep,
+        model,
+        [task],
+        encoder="mlp",
+        cfg=TrainConfig(device="cpu", seed=0, epochs=2, patience=2),
+    )
+    assert res.aux_fit["rdkit2d_pca8"]["fit"] == "sgd"

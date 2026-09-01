@@ -65,6 +65,24 @@ class Floor:
     note: str = ""
 
 
+def reject_branch(task_name: str, branch_depth: int) -> None:
+    """Refuse a split-point branch on a task that already chose its own head architecture.
+
+    The capacity-conserved comparison the split-point grid rests on is `trunk depth k + branch depth
+    D-k = D`. A task whose `create_head` returns its own `Linear -> ReLU -> Linear` would get those
+    blocks *plus* the branch, so its real branch depth would exceed the recorded one and the
+    accounting would silently stop holding — the `delaney4` failure mode (a difference of fitting
+    setup reported as a difference of aux task) in a new costume. Loud beats silent.
+    """
+    if branch_depth:
+        raise NotImplementedError(
+            f"aux task {task_name!r} supplies its own multi-layer head, so branch_depth="
+            f"{branch_depth} is undefined for it: the branch blocks would stack on top of the "
+            "task's own hidden layer and the capacity-conserved split accounting would no longer "
+            "hold. Run the split-point grid on tasks whose head is the base linear readout."
+        )
+
+
 class AuxTask(ABC):
     """One rung of the ladder."""
 
@@ -161,8 +179,18 @@ class AuxTask(ABC):
         return torch.from_numpy(self.targets[batch.idx]).to(device=batch.device, dtype=batch.dtype)
 
     # ---------------------------------------------------------------- head --
-    def create_head(self, trunk_dim: int) -> nn.Module | None:
-        """The aux head, or None for a headless (Tier-D) objective."""
+    def create_head(
+        self, trunk_dim: int, *, branch_depth: int = 0, dropout: float = 0.0
+    ) -> nn.Module | None:
+        """The aux head, or None for a headless (Tier-D) objective.
+
+        ``branch_depth`` gives the task its own private blocks before the readout — Sun et al.'s
+        ``theta_s`` branch, whose counterpart on the main side is built by the same
+        :func:`~auxalign.models.trunks.build_branch`. At the default 0 the head is a bare
+        ``nn.Linear``, which is bitwise what this repo built before the argument existed.
+        """
+        from ..models.trunks import build_branch
+
         if not self.needs_head:
             return None
         d = self.target_dim()
@@ -170,7 +198,7 @@ class AuxTask(ABC):
             raise RuntimeError(
                 f"{self.name!r} declares needs_head but produced no targets; call fit() first"
             )
-        return nn.Linear(trunk_dim, d)
+        return build_branch(trunk_dim, d, branch_depth, dropout)
 
     # ---------------------------------------------------------------- loss --
     @abstractmethod

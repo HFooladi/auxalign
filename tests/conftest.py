@@ -28,6 +28,7 @@ def build_fitted(
     encoder: str = "mlp",
     hidden: int = 8,
     depth: int = 2,
+    branch_depth: int = 0,
     seed: int = 0,
     double: bool = True,
     **task_kw,
@@ -45,6 +46,7 @@ def build_fitted(
         hidden=hidden,
         depth=depth,
         dropout=0.0,
+        branch_depth=branch_depth,
         seed=seed,
     )
     if double:

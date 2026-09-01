@@ -17,7 +17,7 @@ import torch
 import torch.nn as nn
 
 from ..batching import rebatch_graphs
-from .base import AuxOut, AuxTask, Floor
+from .base import AuxOut, AuxTask, Floor, reject_branch
 from .registry import register
 
 
@@ -39,10 +39,13 @@ class MaskAtomTask(AuxTask):
     def build_targets(self, endpoint) -> None:
         return None  # generated per batch from the corruption
 
-    def create_head(self, trunk_dim: int) -> nn.Module:
+    def create_head(
+        self, trunk_dim: int, *, branch_depth: int = 0, dropout: float = 0.0
+    ) -> nn.Module:
         from ..models.graph import N_ELEMENT_SLOTS
+        from ..models.trunks import build_branch
 
-        return nn.Linear(trunk_dim, N_ELEMENT_SLOTS)
+        return build_branch(trunk_dim, N_ELEMENT_SLOTS, branch_depth, dropout)
 
     def loss(self, model, batch) -> AuxOut:
         from ..models.graph import mask_atom_features
@@ -125,8 +128,12 @@ class DenoiseFeatTask(AuxTask):
     def build_targets(self, endpoint) -> None:
         return None
 
-    def create_head(self, trunk_dim: int) -> nn.Module:
-        return nn.Linear(trunk_dim, self._out_dim)
+    def create_head(
+        self, trunk_dim: int, *, branch_depth: int = 0, dropout: float = 0.0
+    ) -> nn.Module:
+        from ..models.trunks import build_branch
+
+        return build_branch(trunk_dim, self._out_dim, branch_depth, dropout)
 
     def _graph_loss(self, model, batch) -> AuxOut:
         from ..models.graph import perturb_atom_features
@@ -186,7 +193,10 @@ class BitMlmTask(AuxTask):
     def build_targets(self, endpoint) -> None:
         return None
 
-    def create_head(self, trunk_dim: int) -> nn.Module:
+    def create_head(
+        self, trunk_dim: int, *, branch_depth: int = 0, dropout: float = 0.0
+    ) -> nn.Module:
+        reject_branch(self.name, branch_depth)
         return nn.Sequential(
             nn.Linear(trunk_dim, trunk_dim), nn.ReLU(), nn.Linear(trunk_dim, self._in_dim)
         )
@@ -228,7 +238,10 @@ class ContrastiveTask(AuxTask):
     def build_targets(self, endpoint) -> None:
         return None
 
-    def create_head(self, trunk_dim: int) -> nn.Module:
+    def create_head(
+        self, trunk_dim: int, *, branch_depth: int = 0, dropout: float = 0.0
+    ) -> nn.Module:
+        reject_branch(self.name, branch_depth)
         return nn.Sequential(nn.Linear(trunk_dim, trunk_dim), nn.ReLU(), nn.Linear(trunk_dim, 128))
 
     def _view(self, model, batch):

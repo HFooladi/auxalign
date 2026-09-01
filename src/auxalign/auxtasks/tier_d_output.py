@@ -36,7 +36,7 @@ class _HeadlessTask(AuxTask):
     def build_targets(self, endpoint) -> None:
         return None
 
-    def create_head(self, trunk_dim: int):
+    def create_head(self, trunk_dim: int, *, branch_depth: int = 0, dropout: float = 0.0):
         return None
 
     def trivial_floor(self, endpoint, which: str = "test") -> Floor:

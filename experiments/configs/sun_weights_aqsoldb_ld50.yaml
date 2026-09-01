@@ -1,0 +1,43 @@
+# Stage 1 — the aux weight, and whether joint training actually learns both tasks.
+#
+# Two endpoints chosen for CONTRAST, not coverage. In the dev probe (dev/03_split_point.py, 75
+# trunks) joint training helped aqsoldb most — TTT recovery +1.07% -> +5.83% — and made ld50_zhu
+# significantly WORSE on both base MAE (+2.34% [+0.79,+3.79]) and post-TTT MAE (+2.28%). If lambda
+# is the reason, these two should move in opposite directions across the weight axis.
+#
+# Architecture is pinned to (2,0), today's production shape, so lambda is the only thing varying.
+# The split point is Stage 2's question.
+#
+# `null_random` is the floor and is not optional: joint training with a RANDOM target is what
+# separates "the descriptor's gradient became useful" from "a second objective regularized the
+# trunk". In the dev probe the floor stayed at +0.02% under joint, which is what made the +2.48%
+# readable at all.
+#
+# TTT is pinned to the headline setting (instance, K=10, SGD 1e-3) so every number here lands on the
+# same scale as docs/10.
+
+name: sun_weights
+endpoints: [aqsoldb, ld50_zhu]
+curation: v1
+splits: [random, umap]        # ID control + the strongest shift
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+regimes: [probe, joint]
+aux_weights: [0.1, 0.3, 1.0, 3.0, 10.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[2, 0]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+record_curves: true

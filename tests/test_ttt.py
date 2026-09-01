@@ -233,3 +233,60 @@ def test_finalize_does_not_refit_ordinary_heads(endpoint):
     finalize_aux_tasks(model, [task], endpoint, cfg, "mlp")
     after = list(model.aux_heads["bit_mlm"].parameters())
     assert all(torch.equal(a, b) for a, b in zip(before, after, strict=True))
+
+
+# ------------------------------------------------------------- split point --
+# Moving layers out of the trunk into task-private branches changes *what TTT adapts*: the shared
+# bottom shrinks and the branches must stay frozen. Both invariants above have to survive that, and
+# the freeze one acquires a second half — Sun et al. adapt theta_e only, with theta_m AND theta_s
+# held fixed, so an aux branch that quietly joined the update would be a different algorithm.
+
+SPLITS = [(4, 0), (3, 1), (2, 2), (1, 3)]
+
+
+@pytest.mark.parametrize(("depth", "branch_depth"), SPLITS)
+def test_zero_steps_is_a_no_op_at_every_split_point(endpoint, depth, branch_depth):
+    task, model = build_fitted(
+        "clogp", endpoint, depth=depth, branch_depth=branch_depth, double=False
+    )
+    res = instance_ttt(
+        model, task, endpoint, endpoint.test[:8], "mlp", TTTConfig(steps=0, device="cpu")
+    )
+    assert res["delta_mae"] == 0.0
+    assert res["mean_abs_pred_shift"] == 0.0
+
+
+@pytest.mark.parametrize(("depth", "branch_depth"), SPLITS)
+def test_ttt_adapts_the_shared_bottom_only(endpoint, depth, branch_depth):
+    """theta_e adapts; theta_m and theta_s do not, at every position of the split."""
+    task, model = build_fitted(
+        "clogp", endpoint, depth=depth, branch_depth=branch_depth, double=False
+    )
+    branch = [*model.head_params(None), *model.head_params("clogp")]
+    assert branch, "no branch parameters to check"
+    with ttt_session(model, adapt_aux_head=None) as params:
+        ids = {id(p) for p in params}
+        assert all(id(p) in ids for p in model.trunk_params), "shared bottom is not adapting"
+        assert not any(id(p) in ids for p in branch), "a branch joined the update"
+        assert all(not p.requires_grad for p in branch)
+
+
+@pytest.mark.parametrize(("depth", "branch_depth"), SPLITS)
+def test_state_is_restored_bitwise_at_every_split_point(endpoint, depth, branch_depth):
+    task, model = build_fitted(
+        "clogp", endpoint, depth=depth, branch_depth=branch_depth, double=False
+    )
+    before = snapshot(model)
+    instance_ttt(
+        model, task, endpoint, endpoint.test[:6], "mlp", TTTConfig(steps=3, lr=1e-2, device="cpu")
+    )
+    assert _state_equal(before, snapshot(model))
+
+
+def test_a_branched_model_still_actually_adapts(endpoint):
+    """The complement: the freeze tests above would all pass on a model that could not move."""
+    task, model = build_fitted("clogp", endpoint, depth=2, branch_depth=2, double=False)
+    res = instance_ttt(
+        model, task, endpoint, endpoint.test[:8], "mlp", TTTConfig(steps=5, lr=1e-2, device="cpu")
+    )
+    assert res["mean_abs_pred_shift"] > 0.0

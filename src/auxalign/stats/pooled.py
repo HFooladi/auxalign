@@ -37,7 +37,24 @@ from .clustered import bh_qvalues, cluster_bootstrap_ci
 # `record.get`, so omitting it would not crash — a raw trunk and a v1 trunk on the same
 # (endpoint, split, encoder, seed) would silently merge into one bootstrap cluster and the pooled
 # interval would come out wrong.
-TRUNK_KEYS = ("endpoint", "curation", "split", "encoder", "seed")
+# The Sun-setting axes belong here for the same silent-failure reason `curation` does. Under
+# `regime="joint"` the trunk is trained through ONE aux task's head at ONE aux_weight, so two joint
+# rows differing only in `aux` are different trunks -- and `depth`/`branch_depth` change the trunk
+# outright. `_trunk_key` reads with `.get`, so omitting them would not crash; it would merge
+# distinct trunks into one bootstrap cluster and shrink every interval. Additive and backward
+# compatible: rows written before these axes existed carry `None` uniformly, so their clustering is
+# unchanged.
+TRUNK_KEYS = (
+    "endpoint",
+    "curation",
+    "split",
+    "encoder",
+    "seed",
+    "regime",
+    "depth",
+    "branch_depth",
+    "aux_weight",
+)
 
 
 def _finite(records, key):

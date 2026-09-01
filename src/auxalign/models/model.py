@@ -19,7 +19,7 @@ import torch
 import torch.nn as nn
 
 from .graph import GraphBatch
-from .trunks import GRAPH_ENCODERS, build_trunk
+from .trunks import DEFAULT_CAPACITY, GRAPH_ENCODERS, build_branch, build_trunk
 
 
 class AuxAlignModel(nn.Module):
@@ -116,6 +116,7 @@ def build_model(
     hidden: int | None = None,
     depth: int | None = None,
     dropout: float | None = None,
+    branch_depth: int = 0,
     seed: int | None = None,
 ) -> AuxAlignModel:
     """Build a model for one encoder and a collection of `AuxTask`s.
@@ -124,6 +125,15 @@ def build_model(
     source of truth for its head shape, its loss and its targets — MolTTT's dual-instantiation
     footgun (dataset, loss and adapter drifting to different hyperparameters) is closed by
     construction.
+
+    ``depth`` is the number of SHARED trunk blocks and ``branch_depth`` the number of task-private
+    blocks in front of each readout — Sun et al.'s ``kappa`` and ``K - kappa``. Total depth is their
+    sum, so ``(depth=4, branch_depth=0)`` and ``(depth=1, branch_depth=3)`` are the same layers
+    partitioned differently. There is deliberately no separate ``n_shared`` argument: ``depth``
+    already means exactly "how much is shared", and a second name for one quantity is a footgun.
+
+    ``branch_depth=0`` is the pre-branch architecture **bitwise** — same modules, same RNG draws,
+    so every checksum and every golden value from before this argument existed still reproduces.
     """
     if seed is not None:
         torch.manual_seed(seed)
@@ -134,10 +144,13 @@ def build_model(
     # function of how many auxiliary tasks the config happened to list, which propagated through
     # training into the trunk itself. The ordering is structural rather than a re-seed so that
     # adding another module here cannot quietly reintroduce it.
-    main_head = nn.Linear(int(trunk.hidden), 1)
+    branch_dropout = DEFAULT_CAPACITY[encoder]["dropout"] if dropout is None else float(dropout)
+    main_head = build_branch(int(trunk.hidden), 1, branch_depth, branch_dropout)
     heads: dict[str, nn.Module] = {}
     for task in aux_tasks:
-        head = task.create_head(int(trunk.hidden))
+        head = task.create_head(
+            int(trunk.hidden), branch_depth=branch_depth, dropout=branch_dropout
+        )
         if head is not None:
             heads[task.name] = head
     return AuxAlignModel(trunk, encoder, heads, main_head=main_head)

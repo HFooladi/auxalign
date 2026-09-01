@@ -1,0 +1,32 @@
+# Smoke arm for the Sun setting: the fast path that must run before any real sweep.
+#
+# `synthetic` is pinned to curation: raw — its generator emits both "OC" and "CO", so curating it
+# collapses 240 molecules to 235 and rewrites 125 SMILES, moving every fixture in the repo.
+#
+# Two architectures x both regimes x two weights is the minimum that exercises every branch the
+# driver has: the linear-head anchor and a branched cell, the shared-trunk grouping under probe and
+# the one-trunk-per-objective grouping under joint, and the aux_weight collapse to [0.0] off joint.
+
+name: sun_smoke
+endpoints: [synthetic]
+curation: raw
+splits: [mw]
+encoders: [mlp]
+seeds: [0]
+regimes: [probe, joint]
+aux_weights: [0.3, 1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[2, 0], [2, 2]]
+
+hidden: {mlp: 32}
+arms: [instance]
+steps: [3]
+ttt_lrs: [0.001]
+
+epochs: 4
+patience: 4
+device: cpu
+instance_cap: 24
+record_curves: true

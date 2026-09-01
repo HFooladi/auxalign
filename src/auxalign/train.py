@@ -67,6 +67,12 @@ class TrainResult:
     val: dict = field(default_factory=dict)
     test: dict = field(default_factory=dict)
     aux_fit: dict = field(default_factory=dict)
+    # The main head's selected ridge. Recorded because alignment is monotone in BOTH heads' ridge
+    # (Phase 0 §5 and notebook 03 §4a: with lambda_main = 1e-4 twelve orders of lambda_aux only
+    # reach |h| ~ 0.22, with lambda_main >= 1 it reaches 0.98-1.00), so a cell is only interpretable
+    # against its own (lambda_main, lambda_aux). `fit_main_head` always computed this; nothing ever
+    # kept it.
+    main_fit: dict = field(default_factory=dict)
 
 
 def _iter_batches(endpoint, rows, encoder, device, batch_size, rng, dtype, shuffle=True):
@@ -177,7 +183,54 @@ def ridge_fit_selected(Z_tr, t_tr, Z_val, t_val, grid=RIDGE_GRID) -> tuple[torch
     }
 
 
-def fit_main_head(model, endpoint, cfg: TrainConfig, encoder: str) -> None:
+def _branch_depth_of(head: nn.Module) -> int | None:
+    """How many task-private blocks sit in front of this head's readout, or None.
+
+    ``None`` means "not a branch this repo built" — a task that supplied its own multi-layer head
+    (ecfp, autoencode, bit_mlm, contrastive, rdkit2d_pca8). Those keep the fitting path they always
+    had; dispatching the two-stage fit on "is a Sequential" instead would have silently switched
+    them from SGD to ridge, which is precisely the kind of change that gets reported as a task
+    difference later (Phase 0 §4).
+    """
+    if isinstance(head, nn.Linear):
+        return 0
+    return getattr(head, "_auxalign_branch_depth", None)
+
+
+def _final_linear(head: nn.Module) -> nn.Linear:
+    """The readout — the head itself when it is a bare ``nn.Linear``, else the branch's last one."""
+    if isinstance(head, nn.Linear):
+        return head
+    for m in reversed(list(head.children())):
+        if isinstance(m, nn.Linear):
+            return m
+    raise TypeError(f"no linear readout in head of type {type(head).__name__}")
+
+
+@torch.no_grad()
+def _branch_features(model, head: nn.Module, Z: torch.Tensor) -> torch.Tensor:
+    """``Z`` pushed through the branch's hidden blocks, stopping before the readout.
+
+    The identity for a bare ``nn.Linear``, so at ``branch_depth = 0`` the ridge is still fit on the
+    trunk embedding exactly as before. Forces eval mode for the same reason `_trunk_embeddings`
+    does: the branch carries Dropout, and a ridge fit on stochastic features is not a fit.
+    """
+    if isinstance(head, nn.Linear):
+        return Z
+    layers = list(head.children())
+    cut = max(i for i, m in enumerate(layers) if isinstance(m, nn.Linear))
+    was_training = model.training
+    model.eval()
+    try:
+        for m in layers[:cut]:
+            Z = m(Z)
+    finally:
+        if was_training:
+            model.train()
+    return Z
+
+
+def fit_main_head(model, endpoint, cfg: TrainConfig, encoder: str) -> dict:
     """Put the main head at its exact least-squares optimum on the frozen trunk.
 
     Called after trunk training. It matters for the measurement, not for accuracy: ``h`` is the
@@ -196,10 +249,14 @@ def fit_main_head(model, endpoint, cfg: TrainConfig, encoder: str) -> None:
     def _t(rows):
         return torch.from_numpy(endpoint.y[rows].astype(np.float32)).to(Z.device, Z.dtype)[:, None]
 
-    w, info = ridge_fit_selected(Z, _t(endpoint.train), Zv, _t(endpoint.val))
+    head = model.main_head
+    Zb = _branch_features(model, head, Z)
+    Zvb = _branch_features(model, head, Zv)
+    w, info = ridge_fit_selected(Zb, _t(endpoint.train), Zvb, _t(endpoint.val))
+    readout = _final_linear(head)
     with torch.no_grad():
-        model.main_head.weight.copy_(w[:-1].T)
-        model.main_head.bias.copy_(w[-1])
+        readout.weight.copy_(w[:-1].T)
+        readout.bias.copy_(w[-1])
     return info
 
 
@@ -237,14 +294,27 @@ def fit_aux_heads(
         # with the ridge chosen on validation: exact, deterministic, and free of a learning rate
         # that would be another confound in a study about gradients.
         fit_info: dict = {}
-        if isinstance(head, nn.Linear) and task.mse_head:
+        bd = _branch_depth_of(head)
+        if bd is not None and task.mse_head:
+            # One protocol at every split point: shape the branch's hidden blocks by SGD on the
+            # frozen trunk, then put the readout at its exact ridge optimum on the branch's
+            # penultimate features. At bd == 0 the first stage is empty and this is bitwise the
+            # closed-form fit that ran before branches existed. Letting a branched head fall
+            # through to plain SGD instead would make "deeper branch" and "different fitting
+            # method" the same knob — the `delaney4` retraction in Phase 0 §4.
+            method = "least-squares"
+            if bd > 0:
+                _sgd_fit_head(model, task, endpoint, cfg, encoder)
+                method = "sgd+least-squares"
             t = torch.from_numpy(task.targets[endpoint.train]).to(Z.device, Z.dtype)
             tv = torch.from_numpy(task.targets[endpoint.val]).to(Z.device, Z.dtype)
-            w, fit_info = ridge_fit_selected(Z, t, Zv, tv, grid=alpha_grid)
+            Zb = _branch_features(model, head, Z)
+            Zvb = _branch_features(model, head, Zv)
+            w, fit_info = ridge_fit_selected(Zb, t, Zvb, tv, grid=alpha_grid)
+            readout = _final_linear(head)
             with torch.no_grad():
-                head.weight.copy_(w[:-1].T)
-                head.bias.copy_(w[-1])
-            method = "least-squares"
+                readout.weight.copy_(w[:-1].T)
+                readout.bias.copy_(w[-1])
         else:
             method = _sgd_fit_head(model, task, endpoint, cfg, encoder)
 
@@ -370,24 +440,45 @@ def train_model(
 
     for epoch in range(cfg.epochs):
         model.train()
-        losses = []
+        losses, main_losses, aux_losses = [], [], []
         for batch in _iter_batches(
             endpoint, endpoint.train, encoder, device, cfg.batch_size, rng, model_dtype(model)
         ):
             opt.zero_grad(set_to_none=True)
-            loss = ((model.forward_main(batch.inp) - batch.y) ** 2).mean()
+            main = ((model.forward_main(batch.inp) - batch.y) ** 2).mean()
+            loss = main
+            # NaN rather than 0.0 under probe: there was no aux term, which is a different
+            # statement from "the aux loss was zero".
+            aux_raw = 0.0 if joint else float("nan")
             if joint:
                 for task in tasks:
-                    loss = loss + cfg.aux_weight * task.loss(model, batch).loss
+                    l_aux = task.loss(model, batch).loss
+                    loss = loss + cfg.aux_weight * l_aux
+                    # Read from the SAME call that is being descended -- never a second one.
+                    # `test_joint_regime.test_joint_trains_against_exactly_one_aux_loss` counts a
+                    # set of names, so a duplicated call would pass it, and `denoise_feat` /
+                    # `contrastive` / `mask_atom` draw fresh noise per call, so a second value
+                    # would not be the value the optimizer saw.
+                    aux_raw += float(l_aux.detach())
             loss.backward()
             opt.step()
             losses.append(float(loss.detach()))
+            main_losses.append(float(main.detach()))
+            aux_losses.append(aux_raw)
 
         val = evaluate_split(model, endpoint, "val", encoder, device)
         history.append(
             {
                 "epoch": epoch,
+                # The combined objective, unchanged in meaning from before the split existed.
                 "train_loss": float(np.mean(losses)),
+                # The two components. `train_loss_aux` is the UNWEIGHTED sum, because `w * L_aux` at
+                # w=10 is ten times larger than at w=1 for reasons that are not learning -- the
+                # weighted column cannot be read across the aux_weight axis. The identity
+                # `train_loss == train_loss_main + aux_weight * train_loss_aux` therefore holds to
+                # float tolerance, and is what pins that the recorded aux value is the descended one.
+                "train_loss_main": float(np.mean(main_losses)),
+                "train_loss_aux": float(np.mean(aux_losses)),
                 **{f"val_{k}": v for k, v in val.items()},
             }
         )
@@ -407,8 +498,9 @@ def train_model(
     if best["state"] is not None:
         model.load_state_dict(best["state"])
 
+    main_fit: dict = {}
     if cfg.refit_main_head:
-        fit_main_head(model, endpoint, cfg, encoder)
+        main_fit = fit_main_head(model, endpoint, cfg, encoder)
 
     aux_fit: dict = {}
     if tasks:
@@ -430,6 +522,7 @@ def train_model(
         val=evaluate_split(model, endpoint, "val", encoder, device),
         test=evaluate_split(model, endpoint, "test", encoder, device),
         aux_fit=aux_fit,
+        main_fit=main_fit,
     )
 
 

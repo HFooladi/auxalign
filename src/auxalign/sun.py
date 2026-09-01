@@ -1,0 +1,572 @@
+"""Sun et al.'s TTT setting, made measurable: joint training, the split point, and the aux weight.
+
+Phase 3 runs half of Sun et al. (2020): a monolithic trunk with linear heads, `regime: probe` in all
+31 of its configs, and `aux_weight` never anything but 1.0. Their setting is the other half —
+
+* a **Y-architecture**, shared bottom `theta_e = (theta_1 .. theta_kappa)` with two branches of
+  identical architecture, split at the end of ResNet group 2;
+* **joint training**, `min L_main + L_aux` over all parameters, before any adaptation;
+* TTT then fine-tunes `theta_e` alone, both branches frozen.
+
+This module adds `depth` / `branch_depth`, `regime` as a list, and `aux_weight` as sweepable axes,
+plus per-epoch training curves so "are the main task and the aux task BOTH being learned?" is
+answerable from the records rather than by assertion.
+
+**Why a separate module rather than three fields on `Phase3Spec`.** `depth`/`branch_depth`/
+`aux_weight` cannot join `TTT_KEY_FIELDS`: that is ~1.19M rows across 23 files to backfill, and
+`auxalign backfill --value` writes ONE value for all rows while the correct legacy `depth` is
+per-encoder (mlp 2, dmpnn 3, gine 3) — there is no single value to write. Carrying two key schemas
+behind one default filename is worse: `Checkpoint` takes exactly one `key_fields` list, so a config
+that forgets a flag writes under the old 12-tuple while the new axes silently vary, which is the
+"0 cells pending, writes nothing, reads like a completed resume" trap the `optimizer` comment in
+`phase3.py` was written about. `joint.py` is the precedent for the split, and its docstring records
+that putting a training-time measurement on the TTT record produced zero rows.
+
+**`phase3.py` is imported, not copied.** `_measure_ttt`, `_dist_bin_rows` and `_clean` are pure
+functions of the model and the spec's `device`/`ttt_optimizer`/`n_boot`, so `SunSpec` duck-types in
+and phase3 keeps a zero-line diff. The copy-port rule in CLAUDE.md is about cross-repo copies;
+`runner.py` already imports `train._aux_loss_report` the same way.
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .auxtasks import registry
+from .data.loaders import load_endpoint
+from .harness import Checkpoint
+from .harness.paths import results_path
+from .measure.alignment import sample_alignment
+from .measure.design import build_context, target_stats
+from .measure.grads import eval_mode
+from .models.model import build_model
+from .models.trunks import DEFAULT_CAPACITY
+from .phase3 import (
+    BIN_MEASURE_FIELDS,
+    TTT_MEASURE_FIELDS,
+    _clean,
+    _measure_ttt,
+)
+from .train import TrainConfig, finalize_aux_tasks, train_model
+
+CURATION_DEFAULT = "v1"
+
+# The cell key. Keeps phase3's prefix so the eye maps across, with the architecture pair next to
+# `hidden` (all three are capacity) and `aux_weight` next to `regime` (it is only meaningful at one
+# of regime's values).
+SUN_KEY_FIELDS = [
+    "endpoint",
+    "curation",
+    "split",
+    "encoder",
+    "hidden",
+    "depth",
+    "branch_depth",
+    "aux",
+    "regime",
+    "aux_weight",
+    "seed",
+    "arm",
+    "steps",
+    "lr",
+    "optimizer",
+]
+
+SUN_BIN_KEY_FIELDS = SUN_KEY_FIELDS + ["dist_bin"]
+
+# A training curve is a property of the TRUNK, so `arm`/`steps`/`lr`/`optimizer` are deliberately
+# absent: one trunk serves every TTT cell measured on it, and including them would write 6-30
+# bitwise-identical copies of every curve. `aux` here means the training OBJECTIVE, not the head
+# set — under probe/random the trunk never sees an aux loss, so it is "" and `aux_weight` is 0.0.
+SUN_CURVE_KEY_FIELDS = [
+    "endpoint",
+    "curation",
+    "split",
+    "encoder",
+    "hidden",
+    "depth",
+    "branch_depth",
+    "aux",
+    "regime",
+    "aux_weight",
+    "seed",
+    "epoch",
+]
+
+SUN_PROVENANCE_FIELDS = ["featurizer", "epochs", "patience", "instance_cap", "device_kind"]
+SUN_DIM_FIELDS = SUN_KEY_FIELDS + ["tier", "n_trunk_params", "n_branch_params"]
+SUN_DIM_FIELDS += SUN_PROVENANCE_FIELDS
+
+# From `_aux_loss_report`, carried onto the cell row. The per-epoch curve records the TRAIN-fold
+# aux loss, which a 1.3M-parameter trunk drives to memorization for `null_random` just as readily as
+# for `clogp` (0.99 -> 0.09 on both, measured). The val-fold loss against the val-fold floor is the
+# measure that separates them, and without it on the row the curve cannot be read as learning.
+SUN_AUX_FIT_FIELDS = [
+    "aux_loss_train",
+    "aux_loss_val",
+    "aux_loss_test",
+    "aux_floor",
+    "aux_floor_val",
+    "aux_informative_val",
+    "head_alpha",
+    "fit",
+]
+
+CURVE_MEASURE_FIELDS = [
+    "train_loss",
+    "train_loss_main",
+    "train_loss_aux",
+    "val_mae",
+    "val_rmse",
+    "val_r2",
+    "is_best",
+    "aux_floor_val",
+]
+
+
+# --------------------------------------------------------------------------- records --
+def sun_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "") -> dict:
+    measures = measures or {}
+    rec = {k: _clean(dims.get(k)) for k in SUN_DIM_FIELDS}
+    for k in TTT_MEASURE_FIELDS:
+        rec[k] = _clean(measures.get(k, float("nan")))
+    for k in SUN_AUX_FIT_FIELDS:
+        rec[k] = _clean(measures.get(k, float("nan")))
+    rec["skip_reason"] = skip_reason
+    return rec
+
+
+def sun_bin_record(dims: dict, row: dict) -> dict:
+    """One (cell, distance bin) row — the within-fold shift stratification."""
+    rec = {k: _clean(dims.get(k)) for k in SUN_KEY_FIELDS}
+    rec["dist_bin"] = int(row["dist_bin"])
+    rec["tier"] = _clean(dims.get("tier"))
+    for k in BIN_MEASURE_FIELDS:
+        rec[k] = _clean(row.get(k, float("nan")))
+    return rec
+
+
+def curve_record(dims: dict, row: dict, *, best_epoch: int, aux_floor_val=float("nan")) -> dict:
+    """One (trunk, epoch) row.
+
+    `is_best` is load-bearing: early stopping fires on **main val MAE alone** with patience 12 and
+    restores the whole state dict, so a 40-epoch curve whose kept epoch is 12 means the aux head was
+    frozen at 12 however far it was still descending. Without this flag a reader cannot tell.
+    """
+    rec = {k: _clean(dims.get(k)) for k in SUN_CURVE_KEY_FIELDS if k != "epoch"}
+    rec["epoch"] = int(row["epoch"])
+    for k in CURVE_MEASURE_FIELDS:
+        rec[k] = _clean(row.get(k, float("nan")))
+    rec["is_best"] = bool(row["epoch"] == best_epoch)
+    rec["aux_floor_val"] = _clean(aux_floor_val)
+    return rec
+
+
+# ----------------------------------------------------------------------------- spec --
+@dataclass
+class SunSpec:
+    """A Sun-setting sweep."""
+
+    name: str = "sun_ttt"
+    endpoints: list[str] = field(default_factory=lambda: ["aqsoldb"])
+    splits: list[str] = field(default_factory=lambda: ["random", "scaffold", "umap"])
+    encoders: list[str] = field(default_factory=lambda: ["mlp"])
+    aux_tasks: list[str] = field(default_factory=lambda: ["clogp", "null_random", "oracle_label"])
+    seeds: list[int] = field(default_factory=lambda: [0, 1, 2])
+    regimes: list[str] = field(default_factory=lambda: ["probe", "joint"])
+    aux_weights: list[float] = field(default_factory=lambda: [1.0])
+
+    # Per-encoder list of [depth, branch_depth] pairs, NOT two cross-producted lists. A D-MPNN
+    # `depth` is a weight-tied message-passing iteration -- 205,800 trunk parameters at depth 1, 2
+    # and 3 alike -- so shortening it changes the receptive field, not the capacity, and its grid is
+    # a genuinely different object from the MLP's. A cross product would generate meaningless cells.
+    # None -> today's production architecture for that encoder, which is exactly the per-encoder
+    # value `auxalign backfill --value` cannot express.
+    architectures: dict | None = None
+
+    featurizer: str = "morgan"
+    curation: str = CURATION_DEFAULT
+    hidden: dict | None = None
+
+    steps: list[int] = field(default_factory=lambda: [10])
+    arms: list[str] = field(default_factory=lambda: ["instance"])
+    ttt_lr: float = 1e-3
+    ttt_lrs: list[float] | None = None
+    ttt_optimizer: str = "sgd"
+
+    instance_cap: int = 256
+    epochs: int = 60
+    patience: int = 12
+    device: str = "cpu"
+    n_boot: int = 2000
+    record_curves: bool = True
+    results_dir: str | None = None
+    smoke: bool = False
+
+    def __post_init__(self):
+        # `regimes: probe` (plural key, scalar value) passes `spec_from_yaml`'s name check and then
+        # iterates as ['p','r','o','b','e']. Five lines against a whole class of copy-paste bug.
+        for name in ("endpoints", "splits", "encoders", "aux_tasks", "regimes"):
+            v = getattr(self, name)
+            if isinstance(v, str):
+                raise TypeError(f"{name} must be a list, got the string {v!r} — wrap it in []")
+        bad = sorted(set(self.regimes) - {"random", "probe", "joint"})
+        if bad:
+            raise ValueError(f"unknown regimes {bad}; valid are random, probe, joint")
+
+    def resolved_lrs(self) -> list[float]:
+        return list(self.ttt_lrs) if self.ttt_lrs else [self.ttt_lr]
+
+    def hidden_for(self, encoder: str) -> int:
+        if self.hidden and encoder in self.hidden:
+            return int(self.hidden[encoder])
+        return int(DEFAULT_CAPACITY[encoder]["hidden"])
+
+    def architectures_for(self, encoder: str) -> list[tuple[int, int]]:
+        if self.architectures and encoder in self.architectures:
+            return [(int(d), int(b)) for d, b in self.architectures[encoder]]
+        return [(int(DEFAULT_CAPACITY[encoder]["depth"]), 0)]
+
+    def weights_for(self, regime: str) -> list[float]:
+        """Under probe/random the trunk never sees the aux loss, so the axis has ONE point.
+
+        Without this, `regimes: [probe, joint]` x `aux_weights: [0.1, 1, 10]` trains the probe trunk
+        three times and writes three rows differing only in a field that did not affect them — and
+        no reader can tell those apart from three real observations, so every pooled mean
+        triple-counts them. 0.0 rather than None because `L_main + 0.0*L_aux` is literally what
+        probe trains, so the axis stays continuous with probe at its origin; None is the shape a
+        softened `Checkpoint._key` would produce and must never appear in a key.
+        """
+        return [float(w) for w in self.aux_weights] if regime == "joint" else [0.0]
+
+    def checkpoint_path(self) -> str:
+        fname = f"{self.name}{'_smoke' if self.smoke else ''}.jsonl"
+        if self.results_dir:
+            os.makedirs(self.results_dir, exist_ok=True)
+            return os.path.join(self.results_dir, fname)
+        return results_path(fname)
+
+    def _sibling(self, suffix: str) -> str:
+        base = self.checkpoint_path()
+        return os.path.join(
+            os.path.dirname(base), os.path.basename(base).replace(".jsonl", f"_{suffix}.jsonl")
+        )
+
+    def bins_checkpoint_path(self) -> str:
+        return self._sibling("bins")
+
+    def curves_checkpoint_path(self) -> str:
+        return self._sibling("curves")
+
+
+def spec_from_dict(cfg: dict) -> SunSpec:
+    known = {f.name for f in SunSpec.__dataclass_fields__.values()}
+    unknown = set(cfg) - known
+    if unknown:
+        raise ValueError(f"unknown config keys {sorted(unknown)}; valid are {sorted(known)}")
+    return SunSpec(**cfg)
+
+
+def spec_from_yaml(path: str) -> SunSpec:
+    import yaml
+
+    with open(path) as f:
+        return spec_from_dict(yaml.safe_load(f) or {})
+
+
+def _provenance(spec) -> dict:
+    from .harness.provenance import device_kind
+
+    return {
+        "featurizer": spec.featurizer,
+        "epochs": spec.epochs,
+        "patience": spec.patience,
+        "instance_cap": spec.instance_cap,
+        "device_kind": device_kind(spec.device),
+    }
+
+
+def _provenance_guard(ckpt, spec, *, log=print) -> None:
+    from .harness.provenance import guard
+
+    guard(
+        ckpt.records,
+        _provenance(spec),
+        path=spec.checkpoint_path(),
+        fields=SUN_PROVENANCE_FIELDS,
+    )
+
+
+# ------------------------------------------------------------------------------ run --
+def run_sun(spec: SunSpec, *, log=print) -> list[dict]:
+    ckpt = Checkpoint(spec.checkpoint_path(), SUN_KEY_FIELDS)
+    bins = Checkpoint(spec.bins_checkpoint_path(), SUN_BIN_KEY_FIELDS)
+    curves = (
+        Checkpoint(spec.curves_checkpoint_path(), SUN_CURVE_KEY_FIELDS)
+        if spec.record_curves
+        else None
+    )
+    _provenance_guard(ckpt, spec, log=log)
+    log(f"sun: {spec.name} -> {spec.checkpoint_path()} ({len(ckpt.records)} rows present)")
+
+    for ep_name in spec.endpoints:
+        for split in spec.splits:
+            for seed in spec.seeds:
+                ep = None
+                for encoder in spec.encoders:
+                    hidden = spec.hidden_for(encoder)
+                    # The full compatible head set, SORTED and constant across every architecture,
+                    # regime and weight below. Head creation consumes RNG before the main head is
+                    # built, so a varying head set gives a different main-head init and therefore a
+                    # different trunk -- the bug `joint.py`'s module docstring is about. Sorted
+                    # rather than config-ordered so two configs naming the same tasks in a different
+                    # order train the same model.
+                    compat = {
+                        a: registry.compatible(a, encoder, spec.featurizer) for a in spec.aux_tasks
+                    }
+                    head_names = sorted(a for a, (ok, _) in compat.items() if ok)
+
+                    for depth, bd in spec.architectures_for(encoder):
+                        for regime in spec.regimes:
+                            for w in spec.weights_for(regime):
+                                base = dict(
+                                    endpoint=ep_name,
+                                    curation=spec.curation,
+                                    split=split,
+                                    encoder=encoder,
+                                    hidden=hidden,
+                                    depth=depth,
+                                    branch_depth=bd,
+                                    regime=regime,
+                                    aux_weight=w,
+                                    seed=seed,
+                                    optimizer=spec.ttt_optimizer,
+                                    **_provenance(spec),
+                                )
+                                # Incompatible cells, and joint cells for tasks that cannot be a
+                                # joint objective, are recorded once here rather than inside the
+                                # trunk loop -- a skip is a property of the task, not of the trunk.
+                                for aux, (ok, why) in sorted(compat.items()):
+                                    reason = why if not ok else _joint_skip(aux, regime)
+                                    if not reason:
+                                        continue
+                                    for arm in spec.arms:
+                                        for k in spec.steps:
+                                            for lr in spec.resolved_lrs():
+                                                d = {
+                                                    **base,
+                                                    "aux": aux,
+                                                    "arm": arm,
+                                                    "steps": k,
+                                                    "lr": lr,
+                                                    "tier": None,
+                                                }
+                                                if not ckpt.has(*_key(d)):
+                                                    ckpt.append(sun_record(d, skip_reason=reason))
+
+                                # Under joint the aux loss shapes the trunk, so one trunk per
+                                # objective; under probe/random one trunk serves them all, and that
+                                # sharing is what makes the ladder a comparison rather than a set of
+                                # unrelated runs. Mirrors runner.py's `groups`.
+                                runnable = [a for a in head_names if not _joint_skip(a, regime)]
+                                groups = (
+                                    [[a] for a in runnable] if regime == "joint" else [runnable]
+                                )
+                                for objective in groups:
+                                    if not objective:
+                                        continue
+                                    pending = [
+                                        (a, arm, k, lr)
+                                        for a in objective
+                                        for arm in spec.arms
+                                        for k in spec.steps
+                                        for lr in spec.resolved_lrs()
+                                        if not ckpt.has(
+                                            *_key(
+                                                {**base, "aux": a, "arm": arm, "steps": k, "lr": lr}
+                                            )
+                                        )
+                                    ]
+                                    if not pending:
+                                        continue
+                                    if ep is None:
+                                        ep = load_endpoint(
+                                            ep_name,
+                                            split=split,
+                                            seed=seed,
+                                            featurizer=spec.featurizer,
+                                            curation=spec.curation,
+                                        )
+                                        log(
+                                            f"  {ep_name}/{split}/seed{seed}: "
+                                            f"{len(ep.test)} test molecules"
+                                        )
+                                    _run_trunk(
+                                        spec,
+                                        ep,
+                                        base,
+                                        head_names,
+                                        objective,
+                                        pending,
+                                        ckpt,
+                                        bins,
+                                        curves,
+                                        log,
+                                    )
+    return ckpt.records
+
+
+def _key(d: dict) -> tuple:
+    return tuple(d[k] for k in SUN_KEY_FIELDS)
+
+
+def _joint_skip(aux: str, regime: str) -> str:
+    """`oracle_residual` is incoherent as a joint objective, and silence would hide that.
+
+    Its target is a zero placeholder until `prepare()` runs after training (`needs_trained_model`),
+    so a jointly-trained trunk would be shaped by an aux loss against zeros and the head then
+    ridge-refit to the real residual — neither the probe arm nor the joint arm. `oracle_label` is
+    the ceiling control that IS coherent here.
+    """
+    if regime == "joint" and getattr(registry.spec(aux), "needs_trained_model", False):
+        return "needs_trained_model: target is a placeholder during training, so it cannot be a joint objective"
+    return ""
+
+
+def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curves, log) -> None:
+    encoder, seed = base["encoder"], base["seed"]
+    regime, weight = base["regime"], base["aux_weight"]
+    tasks = [registry.get(a).fit(ep, encoder) for a in head_names]
+    # What `train_model` receives is the OBJECTIVE list, and under probe it must still be the full
+    # task list: `joint=False` means no aux loss reaches the trunk, but the list is also what
+    # `fit_aux_heads` iterates, so passing [] leaves every aux head at its random init. An
+    # uncalibrated head reports ~0 alignment for every task (docs/01 §2) -- measured here as
+    # clogp -0.0030 against null_random -0.0071, indistinguishable -- which would silently turn the
+    # probe arm into a null and inflate every joint-vs-probe comparison. `joint.py` passes [] on
+    # purpose because it only needs the MAE; this driver needs the heads.
+    obj = [t for t in tasks if t.name in set(objective)] if regime == "joint" else tasks
+
+    t0 = time.time()
+    model = build_model(
+        encoder,
+        tasks,
+        in_dim=ep.n_features,
+        hidden=base["hidden"],
+        depth=base["depth"],
+        branch_depth=base["branch_depth"],
+        seed=seed,
+    )
+    cfg = TrainConfig(
+        device=spec.device,
+        seed=seed,
+        aux_head_regime=regime,
+        aux_weight=weight,
+        epochs=spec.epochs,
+        patience=spec.patience,
+    )
+    res = train_model(ep, model, obj, encoder=encoder, cfg=cfg)
+    res.aux_fit.update(finalize_aux_tasks(model, tasks, ep, cfg, encoder))
+    train_secs = time.time() - t0
+    log(
+        f"    {encoder} d{base['depth']}b{base['branch_depth']} {regime} w{weight} "
+        f"[{','.join(objective)}]: test MAE {res.test['mae']:.4f} "
+        f"(ep {res.best_epoch}/{len(res.history)}, {train_secs:.0f}s)"
+    )
+
+    geom = {
+        "n_trunk_params": model.n_trunk_params,
+        "n_branch_params": sum(p.numel() for p in model.head_params(None)),
+    }
+
+    # Curves BEFORE the measurement loop, so a trunk whose every TTT cell errors still leaves its
+    # training record. Guarded on epoch 0 because a resume needing one more (arm, K) retrains this
+    # same trunk, and re-appending would duplicate the whole curve.
+    if curves is not None and res.history:
+        cdims = {**base, "aux": objective[0] if regime == "joint" else ""}
+        floor_val = float("nan")
+        if regime == "joint" and obj:
+            floor_val = obj[0].trivial_floor(ep, "val").value
+        if not curves.has(*(tuple(cdims[k] for k in SUN_CURVE_KEY_FIELDS[:-1]) + (0,))):
+            for row in res.history:
+                curves.append(
+                    curve_record(cdims, row, best_epoch=res.best_epoch, aux_floor_val=floor_val)
+                )
+
+    ctx = build_context(model, ep, encoder, spec.device)
+    summary = ep.summary()
+    fold_sim = {
+        "test_mean_sim": summary.get("test_mean_sim"),
+        "val_mean_sim": summary.get("val_mean_sim"),
+    }
+
+    rows = np.asarray(ep.test, dtype=int)
+    if len(rows) > spec.instance_cap:
+        rows = np.sort(np.random.default_rng(12345).choice(rows, spec.instance_cap, replace=False))
+
+    # A joint trunk speaks ONLY for its own objective: the other heads never entered the objective,
+    # so measuring them here would report alignment against an uncalibrated head, which docs/01 §2
+    # shows reads ~0 for every task regardless of the task.
+    speaks_for = set(objective)
+    for task in tasks:
+        if task.name not in speaks_for:
+            continue
+        todo = [(arm, k, lr) for a, arm, k, lr in pending if a == task.name]
+        if not todo:
+            continue
+        fit = res.aux_fit.get(task.name, {})
+        by_row = {}
+        with eval_mode(model):
+            for i in rows:
+                rec = sample_alignment(model, task, ep, int(i), encoder, spec.device)
+                rec["row"] = int(i)
+                by_row[int(i)] = rec
+
+        ts = target_stats(task, ep, ctx)
+        shift = {
+            "target_shift": ts.get("target_shift"),
+            "target_shift_abs": ts.get("target_shift_abs"),
+            **fold_sim,
+        }
+        cls = registry.spec(task.name)
+        for arm, k, lr in todo:
+            d = {
+                **base,
+                **geom,
+                "aux": task.name,
+                "arm": arm,
+                "steps": k,
+                "lr": lr,
+                "tier": cls.tier,
+            }
+            t1 = time.time()
+            try:
+                m = _measure_ttt(
+                    model,
+                    task,
+                    ep,
+                    rows,
+                    encoder,
+                    arm,
+                    k,
+                    lr,
+                    spec,
+                    by_row,
+                    fit,
+                    shift,
+                )
+            except Exception as exc:
+                log(f"      {task.name} {arm} K={k}: {type(exc).__name__}: {exc}")
+                ckpt.append(sun_record(d, skip_reason=f"error: {type(exc).__name__}: {exc}"))
+                continue
+            m["secs"] = time.time() - t1
+            # The training-time aux fit belongs on the row: `aux_informative_val` is what says the
+            # aux task generalized rather than being memorized on the train fold.
+            m.update({k: fit[k] for k in SUN_AUX_FIT_FIELDS if k in fit})
+            ckpt.append(sun_record(d, m))
+            for row in m.get("_bins") or []:
+                if bins is not None:
+                    bins.append(sun_bin_record(d, row))

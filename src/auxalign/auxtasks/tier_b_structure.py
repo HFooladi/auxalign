@@ -13,7 +13,7 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-from .base import AuxOut, AuxTask, Floor
+from .base import AuxOut, AuxTask, Floor, reject_branch
 from .registry import register
 
 
@@ -37,7 +37,10 @@ class _FingerprintTask(AuxTask):
             rows.append(np.zeros(self.n_bits, dtype=np.float32) if v is None else v)
         return np.stack(rows)
 
-    def create_head(self, trunk_dim: int) -> nn.Module:
+    def create_head(
+        self, trunk_dim: int, *, branch_depth: int = 0, dropout: float = 0.0
+    ) -> nn.Module:
+        reject_branch(self.name, branch_depth)
         return nn.Sequential(
             nn.Linear(trunk_dim, trunk_dim), nn.ReLU(), nn.Linear(trunk_dim, self.n_bits)
         )
@@ -91,7 +94,10 @@ class AutoencodeTask(AuxTask):
     def build_targets(self, endpoint) -> np.ndarray:
         return endpoint.X.astype(np.float64)
 
-    def create_head(self, trunk_dim: int) -> nn.Module:
+    def create_head(
+        self, trunk_dim: int, *, branch_depth: int = 0, dropout: float = 0.0
+    ) -> nn.Module:
+        reject_branch(self.name, branch_depth)
         return nn.Sequential(
             nn.Linear(trunk_dim, trunk_dim), nn.ReLU(), nn.Linear(trunk_dim, self.target_dim())
         )

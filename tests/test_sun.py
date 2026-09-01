@@ -1,0 +1,206 @@
+"""The Sun-setting driver: joint training, the split point, and the aux weight as real axes.
+
+Three of these guard failure modes that are silent rather than loud, which is why they exist at all:
+a joint trunk that trains against more than its own objective, a probe trunk trained once per
+`aux_weight` and written as if those were independent observations, and a key set that lets a legacy
+row in under a `None`.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from auxalign.auxtasks import registry
+from auxalign.data.loaders import synthetic
+from auxalign.harness import Checkpoint
+from auxalign.sun import (
+    SUN_BIN_KEY_FIELDS,
+    SUN_CURVE_KEY_FIELDS,
+    SUN_KEY_FIELDS,
+    SunSpec,
+    run_sun,
+    spec_from_dict,
+)
+
+pytestmark = pytest.mark.unit
+
+
+def _spec(tmp_path, **kw):
+    return SunSpec(
+        **{
+            "name": "t",
+            "endpoints": ["synthetic"],
+            "curation": "raw",
+            "splits": ["mw"],
+            "encoders": ["mlp"],
+            "seeds": [0],
+            "aux_tasks": ["clogp", "null_random"],
+            "architectures": {"mlp": [[2, 0]]},
+            "hidden": {"mlp": 16},
+            "arms": ["instance"],
+            "steps": [2],
+            "epochs": 2,
+            "patience": 2,
+            "device": "cpu",
+            "instance_cap": 16,
+            "results_dir": str(tmp_path),
+            **kw,
+        }
+    )
+
+
+# ------------------------------------------------------------------ the axes are keys --
+def test_the_new_axes_are_all_key_fields():
+    """Off the key, two architectures or two weights would dedup as one cell and the second would
+    silently never run — the `optimizer` trap phase3 documents."""
+    for f in ("depth", "branch_depth", "aux_weight", "regime"):
+        assert f in SUN_KEY_FIELDS, f
+    assert "curation" in SUN_KEY_FIELDS
+    for s in (SUN_BIN_KEY_FIELDS, SUN_CURVE_KEY_FIELDS):
+        assert "curation" in s and "depth" in s and "aux_weight" in s
+
+
+def test_a_curve_is_keyed_by_trunk_not_by_ttt_cell():
+    """One trunk serves every (arm, K, lr); keying curves on those writes N identical copies."""
+    for f in ("arm", "steps", "lr", "optimizer"):
+        assert f not in SUN_CURVE_KEY_FIELDS, f
+    assert "epoch" in SUN_CURVE_KEY_FIELDS
+
+
+def test_a_legacy_row_raises_rather_than_keying_as_none(tmp_path):
+    path = tmp_path / "legacy.jsonl"
+    path.write_text('{"endpoint": "aqsoldb", "curation": "v1"}\n')
+    with pytest.raises(KeyError):
+        Checkpoint(str(path), SUN_KEY_FIELDS)
+
+
+# ----------------------------------------------------------------- the weight collapse --
+def test_aux_weight_collapses_off_joint():
+    spec = SunSpec(aux_weights=[0.1, 1.0, 10.0])
+    assert spec.weights_for("joint") == [0.1, 1.0, 10.0]
+    assert spec.weights_for("probe") == [0.0], "probe would be trained three times"
+    assert spec.weights_for("random") == [0.0]
+
+
+def test_probe_is_written_once_per_cell_however_many_weights(tmp_path):
+    spec = _spec(tmp_path, regimes=["probe"], aux_weights=[0.1, 1.0, 10.0])
+    rows = run_sun(spec, log=lambda *a: None)
+    live = [r for r in rows if not r["skip_reason"]]
+    assert len(live) == 2, f"expected one row per aux task, got {len(live)}"
+    assert {r["aux_weight"] for r in live} == {0.0}
+
+
+# ----------------------------------------------------------- one objective per trunk --
+def test_a_joint_trunk_trains_against_exactly_its_own_objective(tmp_path):
+    """The bug this driver exists to avoid: `spec.regime = "joint"` in phase3 would sum every aux
+    loss into one trunk and then label each row with a single task name."""
+    ep = synthetic(n=120, seed=0, split="mw")
+    seen: list[set[str]] = []
+    originals = {}
+    for name in ("clogp", "null_random"):
+        cls = registry.spec(name)
+        originals[name] = cls.loss
+
+        def wrapped(self, model, batch, _n=name, _o=cls.loss):
+            seen[-1].add(_n) if seen else None
+            return _o(self, model, batch)
+
+        cls.loss = wrapped
+    try:
+        seen.append(set())
+        spec = _spec(tmp_path, regimes=["joint"], aux_tasks=["clogp"], aux_weights=[1.0])
+        run_sun(spec, log=lambda *a: None)
+        assert seen[-1] == {"clogp"}, f"joint touched {seen[-1]}"
+    finally:
+        for name, orig in originals.items():
+            registry.spec(name).loss = orig
+    assert ep is not None
+
+
+def test_joint_emits_rows_only_for_the_objective_task(tmp_path):
+    """A joint trunk carries every head but only one was trained; the others would be measured
+    against an uncalibrated head, which docs/01 shows reads ~0 for any task."""
+    spec = _spec(tmp_path, regimes=["joint"], aux_weights=[1.0])
+    rows = [r for r in run_sun(spec, log=lambda *a: None) if not r["skip_reason"]]
+    # One trunk per aux task, one row each — never 2 tasks x 2 trunks.
+    assert len(rows) == 2
+    assert sorted(r["aux"] for r in rows) == ["clogp", "null_random"]
+
+
+# ------------------------------------------------------------------------ skip rules --
+def test_oracle_residual_is_refused_as_a_joint_objective(tmp_path):
+    """Its target is a zero placeholder until prepare() runs, so a joint trunk would be shaped
+    against zeros and the head then refit to the real residual — neither arm."""
+    spec = _spec(tmp_path, regimes=["probe", "joint"], aux_tasks=["clogp", "oracle_residual"])
+    rows = run_sun(spec, log=lambda *a: None)
+    joint_oracle = [r for r in rows if r["regime"] == "joint" and r["aux"] == "oracle_residual"]
+    assert joint_oracle and all("needs_trained_model" in r["skip_reason"] for r in joint_oracle)
+    probe_oracle = [r for r in rows if r["regime"] == "probe" and r["aux"] == "oracle_residual"]
+    assert probe_oracle and not any(r["skip_reason"] for r in probe_oracle), (
+        "oracle_residual is fine under probe and must not be skipped there"
+    )
+
+
+# ------------------------------------------------------------------- config validation --
+def test_a_scalar_where_a_list_belongs_fails_loudly():
+    """`regimes: probe` passes the key-name check and then iterates as ['p','r','o','b','e']."""
+    with pytest.raises(TypeError, match="must be a list"):
+        spec_from_dict({"regimes": "probe"})
+    with pytest.raises(TypeError, match="must be a list"):
+        spec_from_dict({"endpoints": "aqsoldb"})
+
+
+def test_unknown_regime_is_rejected():
+    with pytest.raises(ValueError, match="unknown regimes"):
+        spec_from_dict({"regimes": ["probe", "jonit"]})
+
+
+def test_unknown_config_key_is_rejected():
+    with pytest.raises(ValueError, match="unknown config keys"):
+        spec_from_dict({"aux_weightz": [1.0]})
+
+
+def test_default_architecture_is_todays_production_shape():
+    """The per-encoder value `auxalign backfill --value` cannot express — the reason for this file."""
+    spec = SunSpec()
+    assert spec.architectures_for("mlp") == [(2, 0)]
+    assert spec.architectures_for("dmpnn") == [(3, 0)]
+    assert spec.architectures_for("gine") == [(3, 0)]
+
+
+# ------------------------------------------------------------------------- resume --
+def test_resume_appends_nothing_including_curves(tmp_path):
+    spec = _spec(tmp_path, regimes=["probe", "joint"], aux_weights=[1.0])
+    run_sun(spec, log=lambda *a: None)
+    sizes = {p.name: len(p.read_text().splitlines()) for p in tmp_path.glob("*.jsonl")}
+    assert sizes, "nothing was written"
+    run_sun(_spec(tmp_path, regimes=["probe", "joint"], aux_weights=[1.0]), log=lambda *a: None)
+    again = {p.name: len(p.read_text().splitlines()) for p in tmp_path.glob("*.jsonl")}
+    assert again == sizes, f"resume duplicated rows: {sizes} -> {again}"
+
+
+def test_probe_actually_fits_its_aux_heads(tmp_path):
+    """The bug this catches turns the probe arm into a null without failing anything.
+
+    `train_model`'s task list is both the joint objective AND what `fit_aux_heads` iterates, so
+    passing `[]` under probe (which is what `joint.py` correctly does, because it only needs the
+    MAE) leaves every aux head at random init. `docs/01` §2: an uncalibrated head reports ~0
+    alignment for every task, so `clogp` and `null_random` become indistinguishable and every
+    joint-vs-probe comparison is inflated.
+    """
+    spec = _spec(tmp_path, regimes=["probe"], aux_tasks=["clogp"])
+    rows = [r for r in run_sun(spec, log=lambda *a: None) if not r["skip_reason"]]
+    assert rows
+    for r in rows:
+        assert r["fit"] == "least-squares", f"probe aux head was not ridge-fit: {r['fit']!r}"
+        assert r["head_alpha"] is not None, "no selected ridge recorded for the probe aux head"
+
+
+def test_joint_records_the_val_side_aux_loss(tmp_path):
+    """The train-fold curve memorizes; `aux_informative_val` is what says the task generalized."""
+    spec = _spec(tmp_path, regimes=["joint"], aux_tasks=["clogp"], aux_weights=[1.0])
+    rows = [r for r in run_sun(spec, log=lambda *a: None) if not r["skip_reason"]]
+    assert rows
+    for r in rows:
+        assert r["aux_loss_val"] is not None and r["aux_floor_val"] is not None
+        assert r["aux_informative_val"] in (True, False)

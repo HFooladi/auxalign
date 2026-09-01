@@ -125,8 +125,48 @@ def test_trunk_keys_are_the_documented_ones():
     `curation` joined the tuple on 2026-08-15. It has to: two curations give a trunk different
     molecules, so they are different trunks — and `_trunk_key` reads with `record.get`, so leaving
     it out would not raise, it would quietly merge the two into one bootstrap cluster.
+
+    `regime`, `depth`, `branch_depth` and `aux_weight` joined it for `sun.py`. Under
+    `regime="joint"` the trunk is trained through one aux task's head at one weight, so joint rows
+    differing only in those fields are different trunks; `depth`/`branch_depth` change the trunk
+    outright. Same silent-merge failure mode as `curation`, same fix.
     """
-    assert TRUNK_KEYS == ("endpoint", "curation", "split", "encoder", "seed")
+    assert TRUNK_KEYS == (
+        "endpoint",
+        "curation",
+        "split",
+        "encoder",
+        "seed",
+        "regime",
+        "depth",
+        "branch_depth",
+        "aux_weight",
+    )
+
+
+def test_new_trunk_keys_do_not_repartition_legacy_records():
+    """The whole argument for widening the tuple: it must be inert on rows written before it.
+
+    Every pre-`sun` record lacks the four new fields, so `record.get` returns None for all of them
+    uniformly and the partition is unchanged. If this ever fails, every pooled interval in the
+    project silently moved.
+    """
+    from auxalign.stats.pooled import _trunk_key
+
+    legacy = [
+        {"endpoint": "aqsoldb", "curation": "v1", "split": "umap", "encoder": "mlp", "seed": s}
+        for s in (0, 1, 2)
+    ]
+    keys = [_trunk_key(r) for r in legacy]
+    assert len(set(keys)) == 3, "legacy rows collapsed into fewer clusters"
+    old_partition = [
+        "|".join(str(r.get(k)) for k in ("endpoint", "curation", "split", "encoder", "seed"))
+        for r in legacy
+    ]
+    # Same grouping, just a longer label: equal-vs-different is what a bootstrap cluster reads.
+    assert [a == b for a in old_partition for b in old_partition] == [
+        a == b for a in keys for b in keys
+    ]
 
 
 def test_divergence_criterion_is_symmetric_and_counted():

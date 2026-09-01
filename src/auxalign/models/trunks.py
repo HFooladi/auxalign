@@ -145,6 +145,42 @@ def _mean_pool(h_atom: torch.Tensor, batch: GraphBatch, hidden: int) -> torch.Te
     return graph_emb / counts.unsqueeze(1)
 
 
+def build_branch(hidden: int, out_dim: int, depth: int = 0, dropout: float = 0.0) -> nn.Module:
+    """A task-private branch: `depth` MLP blocks over the pooled representation, then a readout.
+
+    This is the `theta_m` / `theta_s` half of Sun et al.'s Y-architecture. Their shared feature
+    extractor is the first `kappa` layers and each branch is the rest, with the self-supervised
+    branch given "the same architecture as the main branch"; the split is the end of ResNet group 2,
+    and their appendix reports splitting instead "right before the linear layer" -- which is what
+    `depth=0` is, and what this repo did everywhere before this function existed -- as costing
+    0.5-1% accuracy.
+
+    The block is deliberately the SAME object as `MLPTrunk`'s (`Linear -> ReLU -> Dropout`), so
+    moving the split is a reparameterization at constant total depth rather than a new architecture:
+    `MLPTrunk(depth=k)` plus `build_branch(depth=D-k)` has the same layers as `MLPTrunk(depth=D)`
+    plus `build_branch(depth=0)`, just partitioned differently between shared and task-private.
+
+    ``depth=0`` returns a **bare** ``nn.Linear``, not ``Sequential(Linear)``, and that is load
+    bearing three times over: it draws from the RNG exactly as the old ``nn.Linear(hidden, 1)`` did
+    so every pre-branch checksum still reproduces; it keeps `measure.design.head_vectors` working
+    (it requires ``hasattr(head, "weight")``); and it keeps the closed-form ridge path live in
+    `train.fit_aux_heads`. The whole existing stack is recovered exactly at ``depth=0``.
+    """
+    if depth <= 0:
+        head: nn.Module = nn.Linear(hidden, out_dim)
+    else:
+        layers: list[nn.Module] = []
+        for _ in range(depth):
+            layers += [nn.Linear(hidden, hidden), nn.ReLU(), nn.Dropout(dropout)]
+        layers.append(nn.Linear(hidden, out_dim))
+        head = nn.Sequential(*layers)
+    # Marks a branch this repo built, which is what `train._branch_depth_of` dispatches the
+    # two-stage fit on. A task that supplies its own multi-layer head (ecfp, autoencode, bit_mlm,
+    # contrastive, rdkit2d_pca8) is deliberately NOT marked, so its fitting path is unchanged.
+    head._auxalign_branch_depth = int(max(depth, 0))
+    return head
+
+
 ENCODERS = ("mlp", "dmpnn", "gine")
 GRAPH_ENCODERS = ("dmpnn", "gine")
 

@@ -303,6 +303,27 @@ def _cmd_gate2(args) -> int:
     return 0 if result["passed"] else 1
 
 
+def _cmd_sun(args) -> int:
+    from .sun import run_sun, spec_from_yaml
+
+    spec = spec_from_yaml(args.config)
+    for name in ("device", "results_dir"):
+        if getattr(args, name) is not None:
+            setattr(spec, name, getattr(args, name))
+    for name in ("seeds", "splits", "encoders", "aux_tasks", "endpoints", "regimes"):
+        if getattr(args, name):
+            setattr(spec, name, getattr(args, name))
+    if args.record_curves is not None:
+        spec.record_curves = args.record_curves
+    if args.smoke:
+        spec.smoke = True
+    spec.__post_init__()  # re-validate after the overrides
+
+    records = run_sun(spec)
+    print(f"{len(records)} rows -> {spec.checkpoint_path()}")
+    return 0
+
+
 def _cmd_merge(args) -> int:
     """Fold parallel sweep shards back into one file, deduplicating on the record key.
 
@@ -316,14 +337,24 @@ def _cmd_merge(args) -> int:
     import json
 
     from .phase2 import PHASE2_KEY_FIELDS
-    from .phase3 import TTT_KEY_FIELDS
 
     # The conflict metric is per schema: two shards that recomputed a cell disagree in whatever that
     # schema's headline measurement is, and comparing `delta_mae` on a Phase-2 file would compare
     # None to None and report agreement on every row.
+    from .phase3 import BIN_KEY_FIELDS, TTT_KEY_FIELDS
+    from .sun import SUN_BIN_KEY_FIELDS, SUN_CURVE_KEY_FIELDS, SUN_KEY_FIELDS
+
+    # A `*_bins.jsonl` keys on `<cell key> + dist_bin`: merging one under the plain cell key folds
+    # all seven of a cell's bin rows onto one key and drops six as duplicates -- silently, because
+    # the conflict metric `delta_mae` is absent from bin rows so `.get()` returns None on both
+    # sides and nothing is reported. Hence the explicit bins schemas.
     key_fields, metric = {
         "phase2": (PHASE2_KEY_FIELDS, "mean_cosine"),
         "phase3": (TTT_KEY_FIELDS, "delta_mae"),
+        "phase3_bins": (BIN_KEY_FIELDS, "mean_delta"),
+        "sun": (SUN_KEY_FIELDS, "delta_mae"),
+        "sun_bins": (SUN_BIN_KEY_FIELDS, "mean_delta"),
+        "sun_curves": (SUN_CURVE_KEY_FIELDS, "train_loss"),
     }[args.schema]
     seen, out, conflicts, dupes = {}, [], [], 0
     for path in args.inputs:
@@ -620,9 +651,37 @@ def main(argv=None) -> int:
     s = sub.add_parser("merge", help="fold parallel sweep shards into one file, deduplicated")
     s.add_argument("out")
     s.add_argument("inputs", nargs="+")
-    s.add_argument("--schema", default="phase3", choices=["phase2", "phase3"])
+    s.add_argument(
+        "--schema",
+        default="phase3",
+        choices=["phase2", "phase3", "phase3_bins", "sun", "sun_bins", "sun_curves"],
+    )
     s.add_argument("--dry-run", dest="dry_run", action="store_true")
     s.set_defaults(fn=_cmd_merge)
+
+    s = sub.add_parser(
+        "sun",
+        help="Sun et al.'s TTT setting: probe+joint x split point x aux weight, with training curves",
+    )
+    s.add_argument("config")
+    s.add_argument("--smoke", action="store_true")
+    s.add_argument("--device", default=None)
+    s.add_argument("--results-dir", dest="results_dir", default=None)
+    s.add_argument("--seeds", type=int, nargs="+", default=None)
+    s.add_argument("--splits", nargs="+", default=None)
+    s.add_argument("--encoders", nargs="+", default=None)
+    # This sweep is big enough that GPU sharding is the normal way to run it.
+    s.add_argument("--endpoints", nargs="+", default=None)
+    s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
+    s.add_argument("--regimes", nargs="+", default=None, choices=["random", "probe", "joint"])
+    s.add_argument(
+        "--no-curves",
+        dest="record_curves",
+        action="store_false",
+        default=None,
+        help="skip the per-epoch curve file (it is ~40 rows per trunk)",
+    )
+    s.set_defaults(fn=_cmd_sun)
 
     s = sub.add_parser("joint", help="multi-task training baseline (its own record shape)")
     s.add_argument("config")
