@@ -1,0 +1,56 @@
+# Stage A, pass 2 — the wide TTT search, on the trunks pass 1 already gated.
+#
+# Resumes `sun_aqsoldb_health.yaml`'s checkpoint (same `name`), so only the new TTT cells are
+# pending; the trunks retrain bitwise-identically and nothing already measured is recomputed.
+# **Do not launch this until `scripts/training_health.py` has been read.**
+#
+# Four axes widen, and each is here because the existing corpus pins it to one value:
+#
+#   steps / ttt_lrs   Every `sun_*` config in the repo pins K=10, lr=1e-3. The over-adaptation
+#                     cliffs in docs/10 section 8 -- `tpsa` best-in-paper at lr 1e-3/K=10 and
+#                     actively harmful at lr 1e-2/K=10, `null_random` reaching +213% of baseline at
+#                     lr 1e-2/K=30 -- were all measured under `probe`. Nothing says the surface has
+#                     the same shape once the trunk was trained through the aux head.
+#   ttt_adapt         `TTTConfig.adapt_aux_head` shipped with `ttt/adapt.py` and no driver ever set
+#                     it, so every row of every phase3_*.jsonl and sun_*.jsonl on disk adapted
+#                     `trunk_params` and nothing else. Read the two values against `n_branch_params`
+#                     -- they are not comparable in SIZE across the architecture grid: at (2,0) the
+#                     aux head is one nn.Linear (513 params), at (1,3) it is three blocks (~787k).
+#
+# `arms` stays [instance]: docs/10 section 9 measures instance beating batch 2-3x on every endpoint,
+# and dev/02 found online's advantage confined to the K=1 regime. Both are Stage B arms, run only at
+# the settings that survive here, so this pass does not pay for them across 693 trunks.
+#
+# THE MAXIMUM OVER THIS GRID IS NOT A RESULT. It is the maximum of a noise distribution over ~18k
+# cells. `scripts/max_gain.py` runs `null_random` through the identical argmax so the floor's best
+# cell bounds the selection bias, and `sun_aqsoldb_confirm.yaml` re-measures the winners at seeds
+# the search never saw. The headline is the Stage-B number.
+
+name: sun_aqsoldb_max
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+regimes: [probe, joint]
+aux_weights: [0.1, 0.3, 1.0, 3.0, 10.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[4, 0], [3, 1], [2, 2], [1, 3], [3, 0], [2, 0], [1, 0]]
+
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [1, 3, 10, 30]
+ttt_lrs: [0.0001, 0.001, 0.01]
+ttt_adapt: [trunk, trunk+aux_head]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+record_curves: true

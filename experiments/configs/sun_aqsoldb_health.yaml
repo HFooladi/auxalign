@@ -1,0 +1,61 @@
+# Stage A, pass 1 — the training-health gate, before any wide TTT search.
+#
+# "First make sure we actually train a good model, then focus on the inference phase." Everything
+# downstream of a badly-trained trunk is a measurement of the bad training, and until now the
+# records could not tell the two apart: the per-epoch curve carried `train_loss_aux` but no
+# val-fold aux number at any epoch, and a 1.3M-parameter trunk drives the TRAIN aux loss from
+# 0.99 to 0.09 for `null_random` exactly as readily as for `clogp`. `val_loss_aux` against
+# `aux_floor_val` on the same curve row is what separates learning from memorization; both landed
+# with this config.
+#
+# SAME NAME as sun_aqsoldb_max.yaml on purpose. This file is that sweep with its TTT axes pinned to
+# the docs/10 headline cell, so it writes the full trunk grid cheaply (~1 h train + ~15 min TTT),
+# the gate is read, and then `sun_aqsoldb_max.yaml` RESUMES this checkpoint and fills the rest.
+# Trunks are seeded and the MLP path is deterministic, so the retrained trunks are bitwise
+# identical and the resume is coherent rather than a second, differently-trained population.
+#
+# The grid is the trunk axes only. `aux_weights` spans the band `results/sun_weights_report.txt`
+# bracketed: cLogP's TTT recovery rises monotonically to lambda=10 (+1.32% probe -> +6.20%) while
+# the post-TTT MAE optimum is INTERIOR (-1.36% at 3.0, -0.79% at 10.0), because joint training with
+# a large lambda damages the base model. The floor is what makes that readable and is not optional:
+# `null_random` under joint costs +1.95%* at 0.3 and +5.38%* at 10, so "the descriptor's gradient
+# became useful" and "a second objective regularized the trunk" are separable only with it here.
+#
+# Architectures are the capacity-conserved diagonal at total depth 4 plus the branch_depth=0
+# control row. The control is not optional: moving the split shortens the trunk AND deepens the
+# branches at once, and only (k,0) separates them. (2,0) is today's production shape and the anchor
+# every comparison is paired against.
+#
+# `random` is the in-distribution control AND the fold every test-blind split-selection rule reads,
+# so it is not optional either; `umap` is the strongest shift. `mw` and `logp` are Stage B's.
+
+name: sun_aqsoldb_max
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+regimes: [probe, joint]
+aux_weights: [0.1, 0.3, 1.0, 3.0, 10.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[4, 0], [3, 1], [2, 2], [1, 3], [3, 0], [2, 0], [1, 0]]
+
+hidden: {mlp: 512}
+
+# Pinned to the docs/10 headline cell so this pass is cheap and every number lands on the existing
+# scale. sun_aqsoldb_max.yaml widens all four of these.
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+record_curves: true
