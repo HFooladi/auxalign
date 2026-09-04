@@ -56,6 +56,18 @@ verifies every notebook still runs from its stripped state.
   2026-08-08 that had inverted: GPU 0 idle (1.7 GB), GPUs 1/2/3 at 100/100/90% and 78/83/52 GB, so
   the default pointed at the busiest card. Every GPU command sets `CUDA_VISIBLE_DEVICES`; override
   with `make GPU=0 ...`.
+- **A tmux window started with `tmux new-window "cmd"` loses `LD_LIBRARY_PATH`, and on this host
+  that breaks CUDA outright.** The variable pins the userspace NVIDIA libraries to
+  `/opt/nvidia-archive/610.43.02/...` — the version matching the *loaded kernel module* — while the
+  system default has moved on (`nvidia-smi` reports 610.57.04 against `KMD Version: 610.43.02`).
+  `new-window` runs the command without a login shell, so `~/.bashrc` never runs, and every process
+  dies instantly on `cudaGetDeviceCount() ... Error 803: system has unsupported display driver /
+  cuda driver combination`. That reads like a broken driver and is not — the identical command works
+  from any interactive shell, which is what makes it so misleading. Forward the variable explicitly
+  (`scripts/run_sun_aqsoldb_*.sh` do). Two further traps: a shard sent with `tmux send-keys` into an
+  `exec bash` window *does* source the profile and survives, so a sharded launch can come up
+  half-working; and a dead shard **looks alive from outside**, because its window falls back to
+  `exec bash`. Check the shard's row count, never `tmux ls`.
 - GNN runs are CUDA-nondeterministic (`index_select` / `index_add_`). Golden-diff exact values only
   on the MLP path; verify GNN changes by record-schema identity + resume idempotency (a re-run
   appends 0 lines).

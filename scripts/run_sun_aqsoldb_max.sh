@@ -38,6 +38,16 @@ GPUS=("${GPU0:-1}" "${GPU1:-2}" "${GPU2:-3}")
 RUN="${RUN:-uv run auxalign}"
 PYRUN="${PYRUN:-uv run python}"
 
+# `tmux new-window "cmd"` runs cmd WITHOUT a login shell, so ~/.bashrc never runs and
+# LD_LIBRARY_PATH is lost. On this host that variable pins the userspace NVIDIA libraries to
+# /opt/nvidia-archive/610.43.02/... -- the version matching the LOADED kernel module -- while the
+# system default has moved on to 610.57.04. Without it every shard dies instantly on
+# `cudaGetDeviceCount() ... Error 803: system has unsupported display driver / cuda driver
+# combination`, which reads like a broken driver and is not: the same command works from any
+# interactive shell. Forwarding it explicitly is the fix. A failed shard also LOOKS alive from
+# outside, because its tmux window drops to `exec bash`, so check --status, not `tmux ls`.
+ENV_PREFIX="LD_LIBRARY_PATH='${LD_LIBRARY_PATH:-}'"
+
 if [[ "${1:-}" == "--merge" ]]; then
   for schema in sun sun_bins sun_curves; do
     case "$schema" in
@@ -77,7 +87,7 @@ for i in "${!SPLITS[@]}"; do
            results/sun_aqsoldb_max_curves.jsonl; do
     [[ -f "$f" && ! -f "$dir/$(basename "$f")" ]] && cp "$f" "$dir/"
   done
-  cmd="CUDA_VISIBLE_DEVICES=$gpu $RUN sun $CFG --splits $split --results-dir $dir \
+  cmd="$ENV_PREFIX CUDA_VISIBLE_DEVICES=$gpu $RUN sun $CFG --splits $split --results-dir $dir \
        2>&1 | tee -a $dir/run.log; echo \"[exit \$?] \$(date -u +%FT%TZ)\" >> $dir/run.log; exec bash"
   if [[ $i -eq 0 ]]; then tmux send-keys -t "$SESSION:0" "$cmd" C-m
   else tmux new-window -t "$SESSION" -n "$split" "$cmd"; fi
