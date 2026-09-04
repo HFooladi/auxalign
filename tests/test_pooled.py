@@ -339,3 +339,72 @@ def test_task_spread_and_ceiling_rows_agree_on_the_oracle_height():
         fig_task_spread(recs, Path(tmp), selection_json=sel)
         assert (Path(tmp) / "fig_task_spread.pdf").exists()
         assert (Path(tmp) / "fig_task_spread.png").exists()
+
+
+def test_two_joint_rows_differing_only_in_aux_are_different_trunks():
+    """The half of the sun widening that got documented and then not implemented.
+
+    `TRUNK_KEYS`' own comment says it: under `regime="joint"` the trunk is trained through ONE aux
+    task's head, so `run_sun` builds one trunk per objective and two joint rows differing only in
+    `aux` are different models. `aux` was nevertheless left out of the tuple, which merged them
+    into one bootstrap cluster — halving the effective cluster count and, with it, widening every
+    joint interval for a reason that is not in the data.
+    """
+    from auxalign.stats.pooled import _trunk_key
+
+    base = {
+        "endpoint": "aqsoldb",
+        "curation": "v1",
+        "split": "umap",
+        "encoder": "mlp",
+        "seed": 0,
+        "depth": 2,
+        "branch_depth": 0,
+        "aux_weight": 0.3,
+    }
+    joint = [{**base, "regime": "joint", "aux": a} for a in ("clogp", "null_random")]
+    assert _trunk_key(joint[0]) != _trunk_key(joint[1])
+
+
+def test_probe_rows_share_a_trunk_across_aux_tasks():
+    """The other half, and the reason `aux` cannot simply join the tuple unconditionally.
+
+    Under probe ONE trunk serves every aux task — that sharing is what makes the ladder a
+    comparison rather than a set of unrelated runs. Splitting those into separate clusters would
+    claim independence the design deliberately does not have.
+    """
+    from auxalign.stats.pooled import _trunk_key
+
+    base = {
+        "endpoint": "aqsoldb",
+        "curation": "v1",
+        "split": "umap",
+        "encoder": "mlp",
+        "seed": 0,
+        "regime": "probe",
+        "depth": 2,
+        "branch_depth": 0,
+        "aux_weight": 0.0,
+    }
+    probe = [{**base, "aux": a} for a in ("clogp", "null_random", "tpsa")]
+    assert len({_trunk_key(r) for r in probe}) == 1
+
+
+def test_the_aux_split_is_inert_on_every_legacy_row():
+    """Every phase1/2/3 headline is `regime="probe"` or has no regime at all, so nothing moves."""
+    from auxalign.stats.pooled import _trunk_key
+
+    legacy = [
+        {
+            "endpoint": "aqsoldb",
+            "curation": "v1",
+            "split": "umap",
+            "encoder": "mlp",
+            "seed": 0,
+            "aux": a,
+        }
+        for a in ("clogp", "null_random")
+    ]
+    assert len({_trunk_key(r) for r in legacy}) == 1, "a legacy row was repartitioned"
+    probe = [{**r, "regime": "probe"} for r in legacy]
+    assert len({_trunk_key(r) for r in probe}) == 1

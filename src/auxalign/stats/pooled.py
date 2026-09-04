@@ -62,7 +62,22 @@ def _finite(records, key):
 
 
 def _trunk_key(record) -> str:
-    return "|".join(str(record.get(k)) for k in TRUNK_KEYS)
+    """The cluster label. `aux` joins it under `joint` and only there.
+
+    `TRUNK_KEYS`' comment above states the rule and the tuple could not express it: under
+    `regime="joint"` the trunk is trained through ONE aux task's head, so `run_sun` and `joint.py`
+    build one trunk per objective and two joint rows differing only in `aux` are different models.
+    Under `probe` the opposite holds -- one trunk serves every aux task, and that sharing is what
+    makes the ladder a comparison rather than a set of unrelated runs, so splitting those would
+    claim an independence the design does not have.
+
+    Inert on every legacy row: `regime` is absent or `"probe"` in every phase1/2/3 record, so no
+    pooled interval outside the sun/joint arms moves.
+    """
+    key = "|".join(str(record.get(k)) for k in TRUNK_KEYS)
+    if record.get("regime") == "joint":
+        key += "|" + str(record.get("aux"))
+    return key
 
 
 def resolution(records, *, lo_key: str = "ci_lo", hi_key: str = "ci_hi") -> dict:
