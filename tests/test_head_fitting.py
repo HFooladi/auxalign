@@ -208,3 +208,46 @@ def test_task_supplied_heads_keep_their_old_fitting_path():
         cfg=TrainConfig(device="cpu", seed=0, epochs=2, patience=2),
     )
     assert res.aux_fit["rdkit2d_pca8"]["fit"] == "sgd"
+
+
+# ------------------------------------------------ the SGD stage, made visible --
+# Under `probe` there is no aux training curve at all: the aux head is never in the trunk
+# optimizer, it is fit afterwards. At `branch_depth > 0` that fit has its own SGD stage, and the
+# question "was the aux head actually fitted?" was unanswerable from the record because
+# `_sgd_fit_head` threw its loss trajectory away and returned the bare string "sgd".
+
+
+def test_the_head_sgd_stage_records_its_trajectory():
+    for bd in (1, 2):
+        res, _ = _fit_at(bd)
+        fit = res.aux_fit["clogp"]
+        for key in ("head_sgd_loss_first", "head_sgd_loss_last", "head_sgd_epochs"):
+            assert key in fit, f"branch_depth={bd} recorded no {key}"
+        assert fit["head_sgd_epochs"] >= 1
+        assert fit["head_sgd_loss_last"] < fit["head_sgd_loss_first"], (
+            f"branch_depth={bd} head SGD did not descend: {fit}"
+        )
+
+
+def test_no_sgd_trajectory_where_no_sgd_stage_ran():
+    """At branch_depth 0 the readout is solved in closed form; a recorded "loss" would be a lie."""
+    res, _ = _fit_at(0)
+    assert res.aux_fit["clogp"]["fit"] == "least-squares"
+    assert "head_sgd_loss_first" not in res.aux_fit["clogp"]
+
+
+def test_a_task_supplied_head_records_its_trajectory_too():
+    """The `else` branch — SGD is the whole fit there, so the trajectory is the only evidence."""
+    ep = synthetic(n=160, seed=0, split="mw")
+    task = registry.get("rdkit2d_pca8").fit(ep, "mlp")
+    model = build_model("mlp", [task], in_dim=ep.n_features, hidden=16, seed=0)
+    res = train_model(
+        ep,
+        model,
+        [task],
+        encoder="mlp",
+        cfg=TrainConfig(device="cpu", seed=0, epochs=2, patience=2),
+    )
+    fit = res.aux_fit["rdkit2d_pca8"]
+    assert fit["fit"] == "sgd"
+    assert fit["head_sgd_loss_last"] < fit["head_sgd_loss_first"], fit

@@ -296,9 +296,29 @@ def _provenance_guard(ckpt, spec, *, log=print) -> None:
 
 
 def _measure_ttt(
-    model, task, ep, rows, encoder, arm, steps, lr, spec, align_by_row, aux_fit, shift=None
+    model,
+    task,
+    ep,
+    rows,
+    encoder,
+    arm,
+    steps,
+    lr,
+    spec,
+    align_by_row,
+    aux_fit,
+    shift=None,
+    *,
+    adapt_aux_head: bool = False,
 ) -> dict:
-    """One (arm, K, lr) cell: adapt, score, and tie the outcome to the label-free gate."""
+    """One (arm, K, lr) cell: adapt, score, and tie the outcome to the label-free gate.
+
+    `adapt_aux_head` opens the named aux branch to the update alongside the trunk. It defaults to
+    False, which is what every `phase3_*.jsonl` row on disk was measured under and what
+    `Phase3Spec` still pins; `sun.py` sweeps it as `ttt_adapt`. The main head never adapts either
+    way -- letting it move would fit the aux objective by shifting the output directly, which is
+    not test-time training.
+    """
     # `online` matches the original TTT release's `--online` mode (Sun et al. 2020,
     # `test_calls/test_adapt.py`), whose test-time SGD has no momentum term. `TTTConfig.momentum`
     # defaults to 0.9 for `instance`/`batch` (this repo's own choice), and there is no
@@ -307,7 +327,12 @@ def _measure_ttt(
     # this comparison does not need. So it is pinned to 0.0 here, for the `online` arm only.
     momentum = 0.0 if arm == "online" else TTTConfig.momentum
     cfg = TTTConfig(
-        steps=steps, lr=lr, optimizer=spec.ttt_optimizer, device=spec.device, momentum=momentum
+        steps=steps,
+        lr=lr,
+        optimizer=spec.ttt_optimizer,
+        device=spec.device,
+        momentum=momentum,
+        adapt_aux_head=adapt_aux_head,
     )
     fn = {"instance": instance_ttt, "batch": batch_ttt, "online": online_ttt}[arm]
     res = fn(model, task, ep, rows, encoder, cfg)

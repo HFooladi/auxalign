@@ -294,6 +294,7 @@ def fit_aux_heads(
         # with the ridge chosen on validation: exact, deterministic, and free of a learning rate
         # that would be another confound in a study about gradients.
         fit_info: dict = {}
+        sgd_info: dict = {}
         bd = _branch_depth_of(head)
         if bd is not None and task.mse_head:
             # One protocol at every split point: shape the branch's hidden blocks by SGD on the
@@ -304,7 +305,7 @@ def fit_aux_heads(
             # method" the same knob — the `delaney4` retraction in Phase 0 §4.
             method = "least-squares"
             if bd > 0:
-                _sgd_fit_head(model, task, endpoint, cfg, encoder)
+                sgd_info = _sgd_fit_head(model, task, endpoint, cfg, encoder)
                 method = "sgd+least-squares"
             t = torch.from_numpy(task.targets[endpoint.train]).to(Z.device, Z.dtype)
             tv = torch.from_numpy(task.targets[endpoint.val]).to(Z.device, Z.dtype)
@@ -316,18 +317,30 @@ def fit_aux_heads(
                 readout.weight.copy_(w[:-1].T)
                 readout.bias.copy_(w[-1])
         else:
-            method = _sgd_fit_head(model, task, endpoint, cfg, encoder)
+            sgd_info = _sgd_fit_head(model, task, endpoint, cfg, encoder)
+            method = "sgd"
 
         info[task.name] = {
             "fit": method,
+            **sgd_info,
             **fit_info,
             **_aux_loss_report(model, task, endpoint, cfg, encoder),
         }
     return info
 
 
-def _sgd_fit_head(model, task, endpoint, cfg: TrainConfig, encoder: str) -> str:
-    """Short Adam fit of one aux head with the trunk frozen."""
+def _sgd_fit_head(model, task, endpoint, cfg: TrainConfig, encoder: str) -> dict:
+    """Short Adam fit of one aux head with the trunk frozen.
+
+    Returns its own loss trajectory. Under `probe` there is no aux training curve anywhere -- the
+    aux head never enters the trunk optimizer -- so at `branch_depth > 0`, where this stage shapes
+    the branch's hidden blocks, these three numbers are the ONLY evidence in the record that the
+    aux head was fitted at all. It used to return the bare string "sgd" and throw them away.
+
+    First and last are per-epoch means over the train fold, so they are directly comparable; the
+    caller pairs them with `aux_loss_val` and `aux_floor_val` from `_aux_loss_report`, which is
+    what says whether the fit generalized rather than merely descended.
+    """
     head = model.aux_heads[task.name]
     epochs = max(cfg.probe_epochs, 15)
     opt = torch.optim.Adam(head.parameters(), lr=1e-2)
@@ -336,8 +349,10 @@ def _sgd_fit_head(model, task, endpoint, cfg: TrainConfig, encoder: str) -> str:
     for p in model.trunk_params:
         p.requires_grad_(False)
     model.eval()  # frozen trunk: dropout off, so the head fits the deterministic representation
+    per_epoch: list[float] = []
     try:
         for _ in range(epochs):
+            seen = []
             for batch in _iter_batches(
                 endpoint,
                 endpoint.train,
@@ -348,12 +363,19 @@ def _sgd_fit_head(model, task, endpoint, cfg: TrainConfig, encoder: str) -> str:
                 model_dtype(model),
             ):
                 opt.zero_grad(set_to_none=True)
-                task.loss(model, batch).loss.backward()
+                loss = task.loss(model, batch).loss
+                loss.backward()
                 opt.step()
+                seen.append(float(loss.detach()))
+            per_epoch.append(float(np.mean(seen)) if seen else float("nan"))
     finally:
         for p, flag in zip(model.trunk_params, trunk_flags, strict=True):
             p.requires_grad_(flag)
-    return "sgd"
+    return {
+        "head_sgd_loss_first": per_epoch[0] if per_epoch else float("nan"),
+        "head_sgd_loss_last": per_epoch[-1] if per_epoch else float("nan"),
+        "head_sgd_epochs": len(per_epoch),
+    }
 
 
 @torch.no_grad()
@@ -406,6 +428,59 @@ def _aux_loss_report(model, task, endpoint, cfg: TrainConfig, encoder: str) -> d
     out["aux_floor_val"] = floor_val.value
     out["aux_informative_val"] = _informative("aux_loss_val", floor_val.value)
     return out
+
+
+@torch.no_grad()
+def _val_losses(model, endpoint, tasks, cfg: TrainConfig, encoder: str, *, joint: bool) -> dict:
+    """The validation half of the per-epoch curve: main MSE and the unweighted aux sum.
+
+    `val_mae` has been on every history row from the start, but it is in RAW units while the main
+    training loss is in STANDARDIZED ones, so the two curves could never be read against each
+    other -- and there was no val-fold aux number at all, at any epoch. That second gap is why a
+    descending `train_loss_aux` has never been evidence the aux task was *learned*: a wide trunk
+    drives it down for `null_random` as readily as for `clogp` (0.99 -> 0.09 on both, measured), and
+    only the val fold, read against `aux_floor_val`, separates learning from memorization.
+
+    `val_loss_aux` is the UNWEIGHTED sum over the objective tasks, matching `train_loss_aux`, so
+    the two remain comparable across the `aux_weight` axis. NaN under probe/random for the same
+    reason `train_loss_aux` is: there was no aux term, which is not the statement that it was zero.
+
+    **The RNG is saved and restored around the pass.** Under `eval()` no dropout mask is drawn, but
+    `denoise_feat`, `contrastive` and `mask_atom` draw fresh noise inside `task.loss` itself, so
+    without this a per-epoch measurement would advance the generator and move every trained trunk
+    the day it landed -- measurement mutating the thing it measures, which this repo forbids.
+    """
+    was_training = model.training
+    device = next(model.parameters()).device
+    cpu_state = torch.get_rng_state()
+    cuda_state = torch.cuda.get_rng_state(device) if device.type == "cuda" else None
+    model.eval()
+    rows = np.asarray(endpoint.val, dtype=int)
+    main_tot, aux_tot, n = 0.0, 0.0, 0
+    try:
+        for start in range(0, len(rows), 256):
+            batch = make_batch(
+                endpoint, rows[start : start + 256], encoder, cfg.device, dtype=model_dtype(model)
+            )
+            w = len(batch)
+            main_tot += float(((model.forward_main(batch.inp) - batch.y) ** 2).mean()) * w
+            if joint:
+                with torch.enable_grad():  # some tasks build a graph internally; we only read it
+                    aux_tot += sum(float(t.loss(model, batch).loss.detach()) for t in tasks) * w
+            n += w
+    finally:
+        if was_training:
+            model.train()
+        torch.set_rng_state(cpu_state)
+        if cuda_state is not None:
+            torch.cuda.set_rng_state(cuda_state, device)
+
+    if not n:
+        return {"val_loss_main": float("nan"), "val_loss_aux": float("nan")}
+    return {
+        "val_loss_main": main_tot / n,
+        "val_loss_aux": (aux_tot / n) if joint else float("nan"),
+    }
 
 
 def train_model(
@@ -479,6 +554,9 @@ def train_model(
                 # float tolerance, and is what pins that the recorded aux value is the descended one.
                 "train_loss_main": float(np.mean(main_losses)),
                 "train_loss_aux": float(np.mean(aux_losses)),
+                # The val-fold twin of the two lines above, in the SAME units. `val_mae` and
+                # friends below are in raw units and answer a different question.
+                **_val_losses(model, endpoint, tasks, cfg, encoder, joint=joint),
                 **{f"val_{k}": v for k, v in val.items()},
             }
         )

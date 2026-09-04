@@ -204,3 +204,61 @@ def test_joint_records_the_val_side_aux_loss(tmp_path):
     for r in rows:
         assert r["aux_loss_val"] is not None and r["aux_floor_val"] is not None
         assert r["aux_informative_val"] in (True, False)
+
+
+# --------------------------------------------------------- what TTT adapts, as an axis --
+# `TTTConfig.adapt_aux_head` shipped with the module and no driver ever set it, so every row on
+# disk adapted the trunk and nothing else. Off the key it would dedup as one cell and the second
+# value would silently never run — exactly the `optimizer` trap above.
+
+
+def test_ttt_adapt_is_a_key_field_but_not_a_curve_field():
+    assert "ttt_adapt" in SUN_KEY_FIELDS
+    assert "ttt_adapt" in SUN_BIN_KEY_FIELDS
+    assert "ttt_adapt" not in SUN_CURVE_KEY_FIELDS, "a curve is a property of the trunk"
+
+
+def test_ttt_adapt_defaults_to_trunk_only():
+    """The legacy value. Every existing row was written under it, which is what makes the
+    backfill of `results/sun_*.jsonl` truthful rather than a guess."""
+    assert SunSpec().ttt_adapt == ["trunk"]
+
+
+def test_unknown_ttt_adapt_is_rejected():
+    with pytest.raises(ValueError, match="ttt_adapt"):
+        SunSpec(ttt_adapt=["trunk", "everything"])
+
+
+def test_a_scalar_ttt_adapt_fails_loudly():
+    """`ttt_adapt: trunk` would otherwise iterate as ['t','r','u','n','k']."""
+    with pytest.raises(TypeError, match="ttt_adapt"):
+        SunSpec(ttt_adapt="trunk")
+
+
+def test_both_ttt_adapt_values_write_their_own_row(tmp_path):
+    spec = _spec(tmp_path, regimes=["probe"], ttt_adapt=["trunk", "trunk+aux_head"])
+    rows = run_sun(spec, log=lambda *a: None)
+    live = [r for r in rows if not r["skip_reason"]]
+    assert len(live) == 4, f"2 aux x 2 adapt sets, got {len(live)}"
+    assert {r["ttt_adapt"] for r in live} == {"trunk", "trunk+aux_head"}
+    # Same trunk, so the curve file must NOT double.
+    curves = [r for r in Checkpoint(spec.curves_checkpoint_path(), SUN_CURVE_KEY_FIELDS).records]
+    assert len({(r["epoch"], r["regime"]) for r in curves}) == len(curves)
+
+
+def test_the_two_adapt_sets_actually_measure_different_things(tmp_path):
+    """The complement: an axis that is written but never reaches `TTTConfig` would pass the rest."""
+    spec = _spec(
+        tmp_path,
+        regimes=["probe"],
+        aux_tasks=["clogp"],
+        architectures={"mlp": [[2, 2]]},
+        steps=[5],
+        ttt_lrs=[0.01],
+        ttt_adapt=["trunk", "trunk+aux_head"],
+    )
+    live = [r for r in run_sun(spec, log=lambda *a: None) if not r["skip_reason"]]
+    by = {r["ttt_adapt"]: r for r in live}
+    assert by["trunk"]["ttt_mae"] != by["trunk+aux_head"]["ttt_mae"], (
+        "the axis is recorded but never reaches the inner loop"
+    )

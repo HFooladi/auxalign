@@ -17,7 +17,7 @@ and is what several phases are explicitly designed to produce.
 ## Environment & commands
 
 ```bash
-uv sync                                   # .venv (Python 3.12.13), editable install of src/auxalign
+uv sync                                   # .venv (Python 3.12), editable install of src/auxalign
 make hooks                                # ONCE per clone — see the note below; not optional
 uv run pytest tests/ -q                   # unit + integration (slow/gpu excluded by addopts)
 uv run pytest tests/ -q -m ""             # everything, including the phase gates
@@ -38,6 +38,19 @@ verifies every notebook still runs from its stripped state.
 **Host gotchas** (verified 2026-08-02):
 - A bare `pip` here targets **Python 3.9.16**. Always `uv run` / `uv sync`, or
   `uv pip install --python .venv/bin/python`.
+- **`.python-version` must stay at `3.12`, not a patch pin.** It read `3.12.13` until 2026-09-04,
+  when the distro patched `/usr/bin/python3.12` to 3.12.14 underneath the venv and every `uv run`
+  in the repo died with `No interpreter found for Python 3.12.13`. There is no recovering the exact
+  pin: uv's index has no 3.12.13 at all — it goes 3.12.12, then 3.12.14 — so the pin was
+  unsatisfiable on *any* host, not just this one. The venv itself was never broken; `.venv/bin/python`
+  is a symlink to the system interpreter and had silently become 3.12.14 already.
+  The second half of the fix is `.venv/pyvenv.cfg`, which still recorded
+  `version_info = 3.12.13`. That field is what uv compares against, so leaving it stale makes uv
+  call the environment "incompatible" and **recreate it** — reinstalling torch+cu130 and, if a
+  sweep is running out of that venv, pulling site-packages out from under it. Correct the field to
+  the interpreter's real version (a patch bump shares the ABI and the `lib/python3.12` path, so
+  every installed package stays valid) and confirm with `uv sync --dry-run` reporting
+  "Would make no changes" **before** the first unguarded `uv run`.
 - **GPU occupancy moves; read `nvidia-smi` before every run rather than trusting this file.** On
   2026-08-02 GPU 0 was saturated and 1/2/3 idle, which is why the Makefile defaults to `GPU=2`. On
   2026-08-08 that had inverted: GPU 0 idle (1.7 GB), GPUs 1/2/3 at 100/100/90% and 78/83/52 GB, so
@@ -199,6 +212,22 @@ Two things about level (c) in `ttt/`:
 The main head never adapts. Letting it move would fit the aux objective by shifting the output
 directly, which is not test-time training.
 
+**What TTT adapts is `ttt_adapt`, a swept axis, not a constant.** `TTTConfig.adapt_aux_head` shipped
+with `ttt/adapt.py` and no driver ever set it, so every row written before 2026-09-04 adapted
+`model.trunk_params` and nothing else — which is what makes
+`auxalign backfill --field ttt_adapt --value trunk` truthful rather than a guess (92,208 rows
+migrated). `SunSpec.ttt_adapt` takes `trunk` and `trunk+aux_head`; `phase3` pins the default. The
+two values are **not comparable in size** across the architecture grid — at `(2,0)` the aux head is
+one `nn.Linear` (513 params), at `(1,3)` it is three blocks (~787k) — so read them against
+`n_branch_params`, which is on every row.
+
+**Dropout is already off during TTT and must stay off.** `TTTConfig.disable_dropout` defaults to
+`True` and all three arms wrap the inner loop in `dropout_disabled`; the model runs in `train()`
+mode but there is no BatchNorm anywhere (the graph encoders use `LayerNorm` precisely so a
+single-molecule gradient cannot depend on batch contents), so that is numerically eval. The MLP is
+the only encoder whose default dropout is nonzero (0.25), and
+`test_ttt_is_dropout_free_by_default` pins that two identical runs agree **bitwise**.
+
 ## Conventions
 
 - **Copy-port, never cross-repo imports.** Every ported file opens with
@@ -234,6 +263,17 @@ directly, which is not test-time training.
   `aux_informative = (aux_loss < 0.9·aux_floor)`. Alignment measured on a task sitting at its
   trivial-predictor floor is uninterpretable and is excluded from headline tables. BindTTT's denoising
   aux started *at* its floor, which is why its null was ambiguous.
+- **A descending *train* aux loss is not evidence the aux task was learned.** A 1.3M-parameter
+  trunk drives `train_loss_aux` from 0.99 to 0.09 for `null_random` exactly as readily as for
+  `clogp`. The per-epoch curve therefore carries `val_loss_main` and `val_loss_aux` alongside the
+  two train columns, in the **same** units (`val_mae` is in raw units and cannot be read against
+  `train_loss_main`), and `aux_floor_val` sits on the same row so the memorization check is a
+  single comparison. Measured on aqsoldb: `clogp` under joint falls 0.46 → 0.18 on the val fold
+  against a floor of 0.95, while `null_random` falls on train and **does not fall on val at all**.
+  `scripts/training_health.py` is that gate; run it before reading any TTT number off new trunks.
+  Under `probe` there is no aux training curve *by construction* — the aux head never enters the
+  trunk optimizer — so the evidence there is `head_sgd_loss_first`/`_last` (the branch's own fit
+  stage, present only at `branch_depth > 0`) plus `aux_informative_val`.
 - **`trained_with_aux` is an explicit axis, never implicit.** Headline results are at `False` — the
   transplant-relevant condition, since MolTTT/BindTTT adapt an already-trained model.
 - ≥3 seeds to screen, 5 for anything headline.
@@ -284,14 +324,23 @@ checkpoint refill; do not mix.
 
 Structure curation is one level further upstream: it changes *which molecules exist*, so it
 invalidates every split, scaler, scaffold and result at once. It is a recorded axis — `curation`,
-`"raw" | "v1"`, default `v1` — living in **five** key-field sets (`KEY_FIELDS`,
-`PHASE2_KEY_FIELDS`, `TTT_KEY_FIELDS`, `JOINT_KEY_FIELDS`, and `stats.pooled.TRUNK_KEYS`). Adding a
+`"raw" | "v1"`, default `v1` — living in **six** key-field sets (`KEY_FIELDS`,
+`PHASE2_KEY_FIELDS`, `TTT_KEY_FIELDS`, `JOINT_KEY_FIELDS`, `SUN_KEY_FIELDS`, and
+`stats.pooled.TRUNK_KEYS`; `SUN_BIN_KEY_FIELDS` and `SUN_CURVE_KEY_FIELDS` derive). Adding a
 field to `KEY_FIELDS` makes `Checkpoint._key` raise `KeyError` on every legacy row, which is correct
 and must not be softened to `.get()`: that would key a legacy row `(..., None, ...)` and a new one
 `(..., "raw", ...)`, so a re-run would duplicate every historical row instead of resuming.
 `auxalign backfill <path>` migrates a file instead. `TRUNK_KEYS` is the easy one to miss — it reads
 with `record.get`, so leaving `curation` out fails silently by merging two arms into one bootstrap
 cluster. Curation counts, costs and the leakage it fixed are in `docs/08_curation.md`.
+
+`TRUNK_KEYS` has a second trap of the same shape, and it is **not** expressible in the flat tuple:
+under `regime="joint"` the trunk is trained through ONE aux task's head, so `run_sun` and `joint.py`
+build one trunk per objective and two joint rows differing only in `aux` are different models —
+while under `probe` one trunk serves every aux task, and splitting those would claim an
+independence the design deliberately does not have. `_trunk_key` therefore appends `aux` **only**
+when `regime == "joint"`. Inert on every phase1/2/3 record (all `probe` or no regime at all), so no
+headline outside the sun/joint arms moves.
 
 `synthetic` is pinned to `curation="raw"` and must stay that way: its generator composes
 `head + chain + tail`, so it emits both `"OC"` and `"CO"` — one molecule, two rows — and curating it

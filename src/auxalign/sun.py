@@ -74,6 +74,12 @@ SUN_KEY_FIELDS = [
     "steps",
     "lr",
     "optimizer",
+    # WHAT the inner loop adapts. `TTTConfig.adapt_aux_head` shipped with `ttt/adapt.py` and no
+    # driver ever set it, so every row written before this field existed adapted `trunk_params`
+    # alone -- which is what makes `auxalign backfill --field ttt_adapt --value trunk` truthful
+    # rather than a guess. Off the key, "trunk" and "trunk+aux_head" dedup as one cell and the
+    # second value silently never runs: the `optimizer` trap in `phase3.py`, one axis later.
+    "ttt_adapt",
 ]
 
 SUN_BIN_KEY_FIELDS = SUN_KEY_FIELDS + ["dist_bin"]
@@ -97,6 +103,10 @@ SUN_CURVE_KEY_FIELDS = [
     "epoch",
 ]
 
+# The `ttt_adapt` values, and the single place the name is turned into a flag. A dict rather than a
+# bare `== "trunk+aux_head"` so an unrecognised value cannot quietly mean "trunk".
+TTT_ADAPT_SETS = {"trunk": False, "trunk+aux_head": True}
+
 SUN_PROVENANCE_FIELDS = ["featurizer", "epochs", "patience", "instance_cap", "device_kind"]
 SUN_DIM_FIELDS = SUN_KEY_FIELDS + ["tier", "n_trunk_params", "n_branch_params"]
 SUN_DIM_FIELDS += SUN_PROVENANCE_FIELDS
@@ -119,12 +129,27 @@ SUN_AUX_FIT_FIELDS = [
     "aux_informative_val",
     "head_alpha",
     "fit",
+    # The head's own SGD stage. Under `probe` the aux head never enters the trunk optimizer, so
+    # `train_loss_aux` on the curve is NaN by construction and these are the only evidence in the
+    # record that the aux head was fitted at all -- which matters at `branch_depth > 0`, where the
+    # fit is `sgd+least-squares` and the SGD half shapes the branch's hidden blocks. NaN where no
+    # SGD stage ran (`fit == "least-squares"`), which is the truthful value there.
+    "head_sgd_loss_first",
+    "head_sgd_loss_last",
+    "head_sgd_epochs",
 ]
 
 CURVE_MEASURE_FIELDS = [
     "train_loss",
     "train_loss_main",
     "train_loss_aux",
+    # The val-fold twins, in the SAME units as the two train columns above. `val_mae` and friends
+    # are in raw units and cannot be read against them. `val_loss_aux` against the constant
+    # `aux_floor_val` on the same row is the check that separates a learned aux task from a
+    # memorized one -- a wide trunk drives the TRAIN aux loss down for `null_random` (0.99 -> 0.09)
+    # exactly as readily as for `clogp`, so the train curve alone proves nothing.
+    "val_loss_main",
+    "val_loss_aux",
     "val_mae",
     "val_rmse",
     "val_r2",
@@ -199,6 +224,13 @@ class SunSpec:
 
     steps: list[int] = field(default_factory=lambda: [10])
     arms: list[str] = field(default_factory=lambda: ["instance"])
+    # Which parameters the inner loop updates. `trunk` is Sun et al.'s recipe and this repo's only
+    # measured condition; `trunk+aux_head` additionally opens theta_s, the branch the aux loss is
+    # read through. The main head is frozen under both -- moving it would fit the aux objective by
+    # shifting the output directly. Note the two are not comparable in SIZE across the architecture
+    # grid: at branch_depth 0 the aux head is one nn.Linear, at (1,3) it is three blocks. Read them
+    # against `n_branch_params`, which is already on every row.
+    ttt_adapt: list[str] = field(default_factory=lambda: ["trunk"])
     ttt_lr: float = 1e-3
     ttt_lrs: list[float] | None = None
     ttt_optimizer: str = "sgd"
@@ -215,13 +247,16 @@ class SunSpec:
     def __post_init__(self):
         # `regimes: probe` (plural key, scalar value) passes `spec_from_yaml`'s name check and then
         # iterates as ['p','r','o','b','e']. Five lines against a whole class of copy-paste bug.
-        for name in ("endpoints", "splits", "encoders", "aux_tasks", "regimes"):
+        for name in ("endpoints", "splits", "encoders", "aux_tasks", "regimes", "ttt_adapt"):
             v = getattr(self, name)
             if isinstance(v, str):
                 raise TypeError(f"{name} must be a list, got the string {v!r} — wrap it in []")
         bad = sorted(set(self.regimes) - {"random", "probe", "joint"})
         if bad:
             raise ValueError(f"unknown regimes {bad}; valid are random, probe, joint")
+        bad = sorted(set(self.ttt_adapt) - set(TTT_ADAPT_SETS))
+        if bad:
+            raise ValueError(f"unknown ttt_adapt {bad}; valid are {sorted(TTT_ADAPT_SETS)}")
 
     def resolved_lrs(self) -> list[float]:
         return list(self.ttt_lrs) if self.ttt_lrs else [self.ttt_lr]
@@ -359,19 +394,18 @@ def run_sun(spec: SunSpec, *, log=print) -> list[dict]:
                                     reason = why if not ok else _joint_skip(aux, regime)
                                     if not reason:
                                         continue
-                                    for arm in spec.arms:
-                                        for k in spec.steps:
-                                            for lr in spec.resolved_lrs():
-                                                d = {
-                                                    **base,
-                                                    "aux": aux,
-                                                    "arm": arm,
-                                                    "steps": k,
-                                                    "lr": lr,
-                                                    "tier": None,
-                                                }
-                                                if not ckpt.has(*_key(d)):
-                                                    ckpt.append(sun_record(d, skip_reason=reason))
+                                    for arm, k, lr, adapt in _ttt_cells(spec):
+                                        d = {
+                                            **base,
+                                            "aux": aux,
+                                            "arm": arm,
+                                            "steps": k,
+                                            "lr": lr,
+                                            "ttt_adapt": adapt,
+                                            "tier": None,
+                                        }
+                                        if not ckpt.has(*_key(d)):
+                                            ckpt.append(sun_record(d, skip_reason=reason))
 
                                 # Under joint the aux loss shapes the trunk, so one trunk per
                                 # objective; under probe/random one trunk serves them all, and that
@@ -385,14 +419,19 @@ def run_sun(spec: SunSpec, *, log=print) -> list[dict]:
                                     if not objective:
                                         continue
                                     pending = [
-                                        (a, arm, k, lr)
+                                        (a, arm, k, lr, adapt)
                                         for a in objective
-                                        for arm in spec.arms
-                                        for k in spec.steps
-                                        for lr in spec.resolved_lrs()
+                                        for arm, k, lr, adapt in _ttt_cells(spec)
                                         if not ckpt.has(
                                             *_key(
-                                                {**base, "aux": a, "arm": arm, "steps": k, "lr": lr}
+                                                {
+                                                    **base,
+                                                    "aux": a,
+                                                    "arm": arm,
+                                                    "steps": k,
+                                                    "lr": lr,
+                                                    "ttt_adapt": adapt,
+                                                }
                                             )
                                         )
                                     ]
@@ -427,6 +466,22 @@ def run_sun(spec: SunSpec, *, log=print) -> list[dict]:
 
 def _key(d: dict) -> tuple:
     return tuple(d[k] for k in SUN_KEY_FIELDS)
+
+
+def _ttt_cells(spec) -> list[tuple]:
+    """Every (arm, K, lr, ttt_adapt) measured on one trunk, in ONE place.
+
+    The skip loop and the `pending` list have to agree exactly on this product; when they were two
+    separate comprehensions, adding an axis to one and not the other would have written a skip row
+    under a key the runner then treated as pending.
+    """
+    return [
+        (arm, k, lr, adapt)
+        for arm in spec.arms
+        for k in spec.steps
+        for lr in spec.resolved_lrs()
+        for adapt in spec.ttt_adapt
+    ]
 
 
 def _joint_skip(aux: str, regime: str) -> str:
@@ -525,7 +580,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
     for task in tasks:
         if task.name not in speaks_for:
             continue
-        todo = [(arm, k, lr) for a, arm, k, lr in pending if a == task.name]
+        todo = [(arm, k, lr, adapt) for a, arm, k, lr, adapt in pending if a == task.name]
         if not todo:
             continue
         fit = res.aux_fit.get(task.name, {})
@@ -543,7 +598,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
             **fold_sim,
         }
         cls = registry.spec(task.name)
-        for arm, k, lr in todo:
+        for arm, k, lr, adapt in todo:
             d = {
                 **base,
                 **geom,
@@ -551,6 +606,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
                 "arm": arm,
                 "steps": k,
                 "lr": lr,
+                "ttt_adapt": adapt,
                 "tier": cls.tier,
             }
             t1 = time.time()
@@ -568,9 +624,10 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
                     by_row,
                     fit,
                     shift,
+                    adapt_aux_head=TTT_ADAPT_SETS[adapt],
                 )
             except Exception as exc:
-                log(f"      {task.name} {arm} K={k}: {type(exc).__name__}: {exc}")
+                log(f"      {task.name} {arm} K={k} {adapt}: {type(exc).__name__}: {exc}")
                 ckpt.append(sun_record(d, skip_reason=f"error: {type(exc).__name__}: {exc}"))
                 continue
             m["secs"] = time.time() - t1

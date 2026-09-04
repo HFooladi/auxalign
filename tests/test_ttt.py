@@ -14,6 +14,8 @@ import pytest
 import torch
 from conftest import build_fitted
 
+from auxalign.auxtasks import registry
+from auxalign.models.model import build_model
 from auxalign.ttt.adapt import TTTConfig, batch_ttt, instance_ttt, online_ttt
 from auxalign.ttt.session import snapshot, ttt_session
 
@@ -290,3 +292,111 @@ def test_a_branched_model_still_actually_adapts(endpoint):
         model, task, endpoint, endpoint.test[:8], "mlp", TTTConfig(steps=5, lr=1e-2, device="cpu")
     )
     assert res["mean_abs_pred_shift"] > 0.0
+
+
+# ------------------------------------------------- what the inner loop adapts --
+# `TTTConfig.adapt_aux_head` has existed since the module was written and no config ever set it, so
+# every row on disk adapted `trunk_params` and nothing else. Making it a swept axis means the
+# freeze invariant above acquires a deliberate exception, and an exception nobody tests is a hole.
+
+
+def _two_head_model(endpoint, *, depth=2, branch_depth=0, dropout=0.0, hidden=8):
+    """A model wired to BOTH `clogp` and `null_random`, so "the other head stays frozen" is checkable."""
+    tasks = [registry.get(n).fit(endpoint, "mlp") for n in ("clogp", "null_random")]
+    model = build_model(
+        "mlp",
+        tasks,
+        in_dim=endpoint.n_features,
+        hidden=hidden,
+        depth=depth,
+        dropout=dropout,
+        branch_depth=branch_depth,
+        seed=0,
+    )
+    model.eval()
+    return tasks, model
+
+
+@pytest.mark.parametrize(("depth", "branch_depth"), SPLITS)
+def test_ttt_adapts_trunk_and_named_aux_branch_when_requested(endpoint, depth, branch_depth):
+    """`adapt_aux_head` opens exactly one branch: not the main head, not a sibling aux head."""
+    _, model = _two_head_model(endpoint, depth=depth, branch_depth=branch_depth)
+    with ttt_session(model, adapt_aux_head="clogp") as params:
+        ids = {id(p) for p in params}
+        assert all(id(p) in ids for p in model.trunk_params), "shared bottom is not adapting"
+        assert all(id(p) in ids for p in model.head_params("clogp")), "named aux head is frozen"
+        assert not any(id(p) in ids for p in model.head_params(None)), "the MAIN head joined"
+        assert not any(id(p) in ids for p in model.head_params("null_random")), "a sibling joined"
+
+
+@pytest.mark.parametrize(("depth", "branch_depth"), SPLITS)
+def test_zero_steps_is_a_no_op_when_the_aux_head_adapts_too(endpoint, depth, branch_depth):
+    task, model = build_fitted(
+        "clogp", endpoint, depth=depth, branch_depth=branch_depth, double=False
+    )
+    res = instance_ttt(
+        model,
+        task,
+        endpoint,
+        endpoint.test[:8],
+        "mlp",
+        TTTConfig(steps=0, adapt_aux_head=True, device="cpu"),
+    )
+    assert res["delta_mae"] == 0.0
+    assert res["mean_abs_pred_shift"] == 0.0
+
+
+@pytest.mark.parametrize("arm", [instance_ttt, batch_ttt, online_ttt])
+def test_state_is_restored_bitwise_when_the_aux_head_adapts(endpoint, arm):
+    task, model = build_fitted("clogp", endpoint, branch_depth=2, double=False)
+    before = snapshot(model)
+    arm(
+        model,
+        task,
+        endpoint,
+        endpoint.test[:8],
+        "mlp",
+        TTTConfig(steps=3, lr=1e-2, adapt_aux_head=True, device="cpu"),
+    )
+    assert _state_equal(before, snapshot(model)), "TTT left the model mutated"
+
+
+def test_adapting_the_aux_head_is_not_a_no_op(endpoint):
+    """The complement: the freeze tests would all pass on an axis that changed nothing."""
+    task, model = build_fitted("clogp", endpoint, branch_depth=2, double=False)
+    rows = endpoint.test[:8]
+    kw = dict(steps=5, lr=1e-2, device="cpu")
+    trunk_only = instance_ttt(model, task, endpoint, rows, "mlp", TTTConfig(**kw))
+    both = instance_ttt(model, task, endpoint, rows, "mlp", TTTConfig(adapt_aux_head=True, **kw))
+    assert both["ttt_mae"] != trunk_only["ttt_mae"], "the aux-head axis changed nothing"
+
+
+# --------------------------------------------------------- dropout during TTT --
+# Dropout noise makes the aux gradient stochastic in a way unrelated to the objective: the update
+# direction would differ run to run for reasons that have nothing to do with the molecule. The
+# inner loop runs in `train()` mode, so the only thing standing between it and that noise is
+# `dropout_disabled`. The MLP is the one encoder whose default dropout is nonzero (0.25).
+
+
+def test_ttt_is_dropout_free_by_default(endpoint):
+    """Two identical runs must agree BITWISE — not approximately."""
+    tasks, model = _two_head_model(endpoint, dropout=0.25)
+    assert any(
+        isinstance(m, torch.nn.modules.dropout._DropoutNd) and m.p > 0 for m in model.modules()
+    ), "fixture has no active dropout, so this test cannot fail"
+    rows = endpoint.test[:8]
+    cfg = TTTConfig(steps=5, lr=1e-2, device="cpu")  # disable_dropout defaults to True
+    a = instance_ttt(model, tasks[0], endpoint, rows, "mlp", cfg)
+    b = instance_ttt(model, tasks[0], endpoint, rows, "mlp", cfg)
+    assert a["ttt_mae"] == b["ttt_mae"]
+    assert a["delta_mae"] == b["delta_mae"]
+
+
+def test_dropout_during_ttt_would_make_it_stochastic(endpoint):
+    """The complement, and the reason the default is what it is."""
+    tasks, model = _two_head_model(endpoint, dropout=0.25)
+    rows = endpoint.test[:8]
+    cfg = TTTConfig(steps=5, lr=1e-2, disable_dropout=False, device="cpu")
+    a = instance_ttt(model, tasks[0], endpoint, rows, "mlp", cfg)
+    b = instance_ttt(model, tasks[0], endpoint, rows, "mlp", cfg)
+    assert a["ttt_mae"] != b["ttt_mae"], "dropout was inactive, so the guard proves nothing"

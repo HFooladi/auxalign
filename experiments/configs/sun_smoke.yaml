@@ -6,6 +6,11 @@
 # Two architectures x both regimes x two weights is the minimum that exercises every branch the
 # driver has: the linear-head anchor and a branched cell, the shared-trunk grouping under probe and
 # the one-trunk-per-objective grouping under joint, and the aux_weight collapse to [0.0] off joint.
+#
+# `ttt_adapt` is here for the same reason `arms` is: the axis has to be shown to reach the inner
+# loop before a real sweep spends a day on it. The two values must produce DIFFERENT delta_mae --
+# a value that is written to the record but never reaches `TTTConfig` looks identical to one that
+# works, which is exactly how the `online` arm was smoke-tested before its sweep.
 
 name: sun_smoke
 endpoints: [synthetic]
@@ -24,6 +29,7 @@ hidden: {mlp: 32}
 arms: [instance]
 steps: [3]
 ttt_lrs: [0.001]
+ttt_adapt: [trunk, trunk+aux_head]
 
 epochs: 4
 patience: 4
