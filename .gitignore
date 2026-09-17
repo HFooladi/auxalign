@@ -36,6 +36,10 @@ paper/*.fls
 paper/*.fdb_latexmk
 paper/*.synctex.gz
 paper/submission/
+# Manuscript in preparation and its artifact script: kept local only for now, by choice. Anchored
+# (leading slash), so no other directory of the same name anywhere in the tree is caught by accident.
+/paper_journal/
+/scripts/paper_journal/
 
 # Dev notebooks: one atomic hypothesis each, explored in isolation before anything is
 # promoted into src/, notebooks/ or docs/. Deliberately UNTRACKED — these are scratch by

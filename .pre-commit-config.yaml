@@ -12,15 +12,17 @@ repos:
       - id: check-toml
       - id: check-merge-conflict
       - id: check-case-conflict
-      # Vendored venue templates are upstream files: rewriting their whitespace means they no longer
-      # match what the publisher distributes, so you cannot diff against a template update to see
-      # what actually changed. Generated LaTeX is excluded for a different reason — it is rewritten
-      # wholesale by scripts/paper/build_artifacts.py, and a hook editing it would make
-      # `make check-numbers` compare against something no script produced.
+      # Vendored venue templates (NeurIPS .sty, Springer Nature sn-jnl.cls and .bst) are upstream
+      # files: rewriting their whitespace means they stop matching what the publisher ships, so you
+      # cannot diff against a template update to see what actually changed. sn-jnl.cls also ships
+      # with CR line endings, which these hooks would otherwise rewrite wholesale. Generated LaTeX
+      # is excluded for a different reason -- it is rewritten wholesale by the build_artifacts.py
+      # scripts, and a hook editing it would make `make check-numbers` compare against something
+      # no script produced.
       - id: trailing-whitespace
-        exclude: '^paper/(neurips_.*\.sty|.*\.bst|.*/generated/.*)$'
+        exclude: '^paper(_journal)?/(neurips_.*\.sty|sn-jnl\.cls|.*\.bst|.*/generated/.*)$'
       - id: end-of-file-fixer
-        exclude: '^paper/(neurips_.*\.sty|.*\.bst|.*/generated/.*)$'
+        exclude: '^paper(_journal)?/(neurips_.*\.sty|sn-jnl\.cls|.*\.bst|.*/generated/.*)$'
       # Stripped notebooks are a few tens of KB. If this ever fires on an .ipynb, nbstripout did not
       # run and outputs are about to be committed.
       - id: check-added-large-files
