@@ -49,10 +49,18 @@ _SCALARS = {
 }
 
 
+# Featurizers that embed a descriptor OUTSIDE the rdkit2d block, per task name. `morgan_clogp`
+# appends cLogP to the Morgan bits as the "just give the model the descriptor" baseline, so the
+# `clogp` task would be predicting one of its own inputs there.
+_EXTRA_FORBIDDEN = {"clogp": ("morgan_clogp",)}
+
+
 def _make_scalar_task(task_name: str, fn, leaked_column: str | None):
     class _Task(ScalarRegressionTask):
         name = task_name
-        forbidden_featurizers = ("rdkit2d",) if leaked_column else ()
+        forbidden_featurizers = (("rdkit2d",) if leaked_column else ()) + _EXTRA_FORBIDDEN.get(
+            task_name, ()
+        )
 
         def values(self, endpoint) -> np.ndarray:
             return _per_molecule(endpoint.smiles, fn)

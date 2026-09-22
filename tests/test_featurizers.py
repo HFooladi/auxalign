@@ -1,0 +1,81 @@
+"""The input featurizers, and the guard that stops a task predicting one of its own inputs.
+
+`morgan_clogp` exists for one comparison: cLogP is computable for any test molecule, so a model can
+simply take it as an input, and a test-time-training claim built on cLogP has to beat that baseline.
+Which is exactly why the `clogp` task must be refused on it — otherwise the "auxiliary task" would
+be reading its own target off the input vector, and the measurement would be a tautology.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+from rdkit import Chem
+from rdkit.Chem import Crippen
+
+from auxalign.auxtasks import registry
+from auxalign.data.featurize import (
+    FEATURIZERS,
+    FP_BITS,
+    featurize,
+    smiles_to_fp,
+    smiles_to_morgan_clogp,
+)
+
+pytestmark = pytest.mark.unit
+
+SMILES = ["CCO", "c1ccccc1", "CC(=O)Oc1ccccc1C(=O)O", "CCCCCCCCCCCC"]
+
+
+def test_morgan_clogp_is_morgan_plus_exactly_one_column():
+    for smi in SMILES:
+        v = smiles_to_morgan_clogp(smi)
+        fp = smiles_to_fp(smi)
+        assert v.shape == (FP_BITS + 1,)
+        assert (v[:-1] == fp).all(), "the fingerprint block must be untouched"
+        assert v[-1] == pytest.approx(Crippen.MolLogP(Chem.MolFromSmiles(smi)), rel=1e-6)
+        assert v.dtype == np.float32
+
+
+def test_unparseable_smiles_returns_none_like_every_other_featurizer():
+    """`featurize` drops on None; returning a vector for junk would silently corrupt the matrix."""
+    assert smiles_to_morgan_clogp("not_a_molecule") is None
+
+
+def test_clogp_is_refused_on_the_featurizer_that_contains_it():
+    """The whole point: the target is literally an input column there."""
+    ok, why = registry.compatible("clogp", "mlp", "morgan_clogp")
+    assert not ok
+    assert "morgan_clogp" in why
+    # ...and the pre-existing guard still holds, since MolLogP is an rdkit2d column too.
+    assert not registry.compatible("clogp", "mlp", "rdkit2d")[0]
+    # ...while plain morgan is fine, which is what the headline runs on.
+    assert registry.compatible("clogp", "mlp", "morgan")[0]
+
+
+def test_other_scalar_tasks_are_unaffected():
+    """Only cLogP leaks into this featurizer. A blanket ban would silently shrink the ladder."""
+    for task in ("tpsa", "mw", "hbd", "atom_count"):
+        assert registry.compatible(task, "mlp", "morgan_clogp")[0], task
+
+
+def test_cache_does_not_collide_with_plain_morgan():
+    """Both are 'morgan-ish' and keyed by name+content; a collision would serve 2048 bits as 2049.
+
+    `_content_key` folds the featurizer name into the signature, so this is a regression test on
+    that, not on the cache mechanism.
+    """
+    X_m, _, _ = featurize("cachetest", SMILES, "morgan")
+    X_c, _, _ = featurize("cachetest", SMILES, "morgan_clogp")
+    assert X_m.shape[1] == FP_BITS
+    assert X_c.shape[1] == FP_BITS + 1
+    # Re-reading must return the same widths, i.e. each hit its own cache entry.
+    assert featurize("cachetest", SMILES, "morgan")[0].shape[1] == FP_BITS
+    assert featurize("cachetest", SMILES, "morgan_clogp")[0].shape[1] == FP_BITS + 1
+
+
+def test_every_registered_featurizer_handles_junk_and_is_finite():
+    for name, fn in FEATURIZERS.items():
+        assert fn("not_a_molecule") is None, name
+        v = fn("CCO")
+        assert v is not None and np.isfinite(v).all(), name

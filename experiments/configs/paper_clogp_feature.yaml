@@ -1,0 +1,51 @@
+# The baseline that answers "why not just give the model cLogP as an input?".
+#
+# cLogP is computable for any test molecule, so a practitioner can simply append it to the input
+# vector -- no auxiliary head, no adaptation. That is the comparison a TTT claim built on cLogP has
+# to beat, and it is the first question a cheminformatics reviewer asks.
+#
+# Same architecture (2,0), same splits, same seeds as paper_main.yaml's probe arm, so `base_mae`
+# here is directly comparable to `base_mae` there: the only difference is one extra input column.
+#
+# `featurizer: morgan_clogp` is Morgan bits with cLogP appended. load_endpoint standardizes every
+# column on the train fold whenever the featurizer is not plain `morgan`, so the extra column lands
+# on the same scale as the bits.
+#
+# `clogp` IS LISTED in aux_tasks on purpose, and will be refused: it is `forbidden_featurizers` on
+# this featurizer, so the run records a skip row naming the leak instead of silently omitting it.
+# That refusal is the point -- with cLogP as an input, cLogP is not available as an auxiliary task,
+# so the feature baseline and the TTT recipe are alternatives rather than a stack.
+#
+# TTT is pinned to one meaningless cell (null_random, K=10): nothing here is adapted, only the
+# unadapted test MAE is read. 75 trained models, a few minutes.
+#
+# SEPARATE RESULTS FILE, not a merge into paper_main.jsonl: `featurizer` is a provenance field, and
+# harness.provenance.guard refuses to mix two featurizers in one file.
+
+name: paper_clogp_feature
+endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan_clogp
+
+regimes: [probe]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[2, 0]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+record_curves: true

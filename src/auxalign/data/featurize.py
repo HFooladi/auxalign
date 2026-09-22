@@ -16,7 +16,7 @@ import os
 
 import numpy as np
 from rdkit import Chem, RDLogger
-from rdkit.Chem import AllChem
+from rdkit.Chem import AllChem, Crippen
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
 RDLogger.DisableLog("rdApp.*")  # RDKit's C++ logger is noisy on parse failures
@@ -83,7 +83,35 @@ def smiles_to_rdkit2d(smiles: str) -> np.ndarray | None:
     return arr
 
 
-FEATURIZERS = {"morgan": smiles_to_fp, "rdkit2d": smiles_to_rdkit2d}
+def smiles_to_morgan_clogp(smiles: str) -> np.ndarray | None:
+    """Morgan bits with cLogP appended as one extra column, or None if unparseable.
+
+    The baseline for "why not just give the model the descriptor?". cLogP is computable for any
+    test molecule, so a model can simply take it as an input -- and that is the comparison a
+    test-time-training claim built on cLogP has to beat.
+
+    Deliberately NOT usable with the `clogp` auxiliary task: the target would literally be an input
+    column. `clogp.forbidden_featurizers` names this featurizer, so `registry.compatible` refuses
+    the pair loudly rather than measuring a tautology. That exclusivity is the point -- the feature
+    baseline and the TTT recipe are alternatives, not a stack.
+
+    The extra column is raw cLogP; `load_endpoint` standardizes every column on the train fold
+    whenever the featurizer is not plain `morgan`, which is what keeps it on the same scale as the
+    bits.
+    """
+    mol = Chem.MolFromSmiles(smiles)
+    if mol is None:
+        return None
+    gen = AllChem.GetMorganGenerator(radius=FP_RADIUS, fpSize=FP_BITS)
+    fp = np.asarray(gen.GetFingerprintAsNumPy(mol), dtype=np.float32)
+    return np.concatenate([fp, np.asarray([Crippen.MolLogP(mol)], dtype=np.float32)])
+
+
+FEATURIZERS = {
+    "morgan": smiles_to_fp,
+    "rdkit2d": smiles_to_rdkit2d,
+    "morgan_clogp": smiles_to_morgan_clogp,
+}
 
 
 def murcko_scaffold(smiles: str) -> str:
