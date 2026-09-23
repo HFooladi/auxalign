@@ -313,6 +313,98 @@ def clearance_microsome(**kw) -> Endpoint:
     return endpoint_from_arrays("clearance_microsome", df["Drug"], y, **kw)
 
 
+# --------------------------------------------------------------------------- #
+# Biogen ADME (Fang et al. 2023) — four endpoints on ONE molecule set
+# --------------------------------------------------------------------------- #
+# The five endpoints above come from five different datasets, so `|corr(clogp, y)|` is confounded
+# with dataset size, chemical space, assay provenance and curation. Worse, across those five it is
+# collinear with how *learnable* the endpoint is (Spearman +0.90 against the margin over a
+# train-mean predictor), so "gain tracks cLogP relatedness" and "gain tracks how well the model
+# fits at all" are not separable. These four are measured on the same ~3.5k compounds by one
+# company under one protocol, which holds every one of those fixed while the endpoint varies — and
+# their |r| and learnability come apart (Spearman -0.26). `docs/14` is the pre-registration.
+#
+# Source: https://raw.githubusercontent.com/molecularinformatics/Computational-ADME/main/ADME_public_set_3521.csv
+# Retrieved 2026-09-23, licence CC-BY-4.0 (Polaris `biogen/adme-fang-v1`), vendored to
+# bitdrift/data/Biogen/ADME_public_set_3521.csv,
+# sha256 2cfabc2667740c224487876c33b23124159ef43294e0f9e4d926cb6276c95a3b.
+#
+# The two plasma-protein-binding columns in the same file are deliberately NOT registered: 194 and
+# 168 measurements give a ~17-molecule test fold, far below the resolution floor that already ruled
+# out `clearance_hepatocyte` and `vdss_lombardo` at n≈1100.
+_ADME_FANG_COLUMNS = {
+    "hlm_fang": "LOG HLM_CLint (mL/min/kg)",
+    "rlm_fang": "LOG RLM_CLint (mL/min/kg)",
+    "solubility_fang": "LOG SOLUBILITY PH 6.8 (ug/mL)",
+    "mdr1_er_fang": "LOG MDR1-MDCK ER (B-A/A-B)",
+}
+
+
+def _read_adme_fang() -> pd.DataFrame:
+    return pd.read_csv(_resolve("bitdrift/data/Biogen/ADME_public_set_3521.csv"))
+
+
+def _adme_fang(name: str, **kw) -> Endpoint:
+    """One column of the Biogen ADME set, with unmeasured compounds dropped first.
+
+    **The drop happens here, before `endpoint_from_arrays`, and that is deliberate.** Not every
+    compound was run in every assay, so each column carries 2173-3087 of the 3521 rows. That is
+    missing data, not a curation judgement, and every other endpoint in this registry arrives with
+    a complete label column — dropping first is what puts all of them on identical terms.
+
+    It is also required for correctness: `curate_arrays` filters non-finite labels under `v1`
+    (`REASON_NONFINITE_LABEL`) but `curation="raw"` is a pure identity with no finiteness check, so
+    a NaN would reach `y[tr].mean()`, make `y_mean`/`y_std` NaN, and train on NaN **without raising**
+    — which is exactly how `CLOGP_DOMINANCE_RAW` would have been silently poisoned.
+    """
+    df = _read_adme_fang()
+    y = pd.to_numeric(df[_ADME_FANG_COLUMNS[name]], errors="coerce").to_numpy(dtype=np.float64)
+    measured = np.isfinite(y)
+    return endpoint_from_arrays(name, df["SMILES"].to_numpy()[measured], y[measured], **kw)
+
+
+def hlm_fang(**kw) -> Endpoint:
+    """Human liver microsomal intrinsic clearance, log10 mL/min/kg. 3087 of 3521 measured.
+
+    Already log-transformed in the source file, so curation's one-log-unit duplicate threshold
+    lands in the right units without a transform here (unlike `clearance_microsome`).
+    """
+    return _adme_fang("hlm_fang", **kw)
+
+
+def rlm_fang(**kw) -> Endpoint:
+    """Rat liver microsomal intrinsic clearance, log10 mL/min/kg. 3054 of 3521 measured.
+
+    The same assay as `hlm_fang` in a different species, which makes the pair a within-set check
+    that the measured gain is a property of the endpoint rather than of one assay's noise.
+    """
+    return _adme_fang("rlm_fang", **kw)
+
+
+def solubility_fang(**kw) -> Endpoint:
+    """Kinetic solubility at pH 6.8, log10 µg/mL. 2173 of 3521 measured.
+
+    Solubility again, but an industrial kinetic assay rather than AqSolDB's compiled thermodynamic
+    values — and it lands **lower** on the dominance axis than AqSolDB while being the *least*
+    learnable of these four, which is one of the two places the axis and learnability come apart.
+    """
+    return _adme_fang("solubility_fang", **kw)
+
+
+def mdr1_er_fang(**kw) -> Endpoint:
+    """MDR1-MDCK efflux ratio (B-A/A-B), log10. 2642 of 3521 measured.
+
+    **The endpoint that can falsify the trend.** |corr(clogp, y)| = 0.04 — the weakest cLogP
+    relationship anywhere in this registry — while being the *most* learnable endpoint of the four
+    (31.1% over a train-mean predictor on a ridge/ECFP4 pre-check, against 18.9-24.6% for the
+    others). Every previously measured null sat on a poorly fit endpoint, so "TTT does nothing when
+    cLogP is unrelated" and "TTT does nothing when the model is weak" predicted the same thing.
+    Here they do not: a clear gain refutes the correlation claim, and a null cannot be blamed on
+    model quality.
+    """
+    return _adme_fang("mdr1_er_fang", **kw)
+
+
 def synthetic(n: int = 240, seed: int = 0, **kw) -> Endpoint:
     """A tiny offline endpoint for smoke tests and CI — no files, no network.
 
@@ -362,6 +454,10 @@ ENDPOINTS = {
     "ld50_zhu": ld50_zhu,
     "caco2_wang": caco2_wang,
     "clearance_microsome": clearance_microsome,
+    "hlm_fang": hlm_fang,
+    "rlm_fang": rlm_fang,
+    "solubility_fang": solubility_fang,
+    "mdr1_er_fang": mdr1_er_fang,
     "synthetic": synthetic,
 }
 

@@ -76,20 +76,31 @@ ID_SPLIT = "random"
 # span a factor of 7.8.
 CLOGP_DOMINANCE = {
     "aqsoldb": 0.720,  # 0.720162
+    "hlm_fang": 0.476,  # 0.475819
+    "rlm_fang": 0.424,  # 0.423789
     "lipophilicity": 0.416,  # 0.415787
+    "solubility_fang": 0.346,  # 0.345629
     "caco2_wang": 0.333,  # 0.332534
     "ld50_zhu": 0.221,  # 0.220640
     "clearance_microsome": 0.092,  # 0.091792
+    "mdr1_er_fang": 0.036,  # 0.036226
 }
 
 # The same axis measured with no structure curation at all — every result produced before
 # 2026-08-15 sits on these. Kept so the raw-vs-v1 comparison has a reference, not for new work.
+# Note the order is not the same as the v1 dict's: curation moves `caco2_wang` (0.354 -> 0.333)
+# past `solubility_fang` (0.345 -> 0.346), which barely moves. Each dict is written in its own
+# measured descending order, which is what `test_dominance_axis` checks.
 CLOGP_DOMINANCE_RAW = {
     "aqsoldb": 0.609,
+    "hlm_fang": 0.476,
+    "rlm_fang": 0.424,
     "lipophilicity": 0.415,
     "caco2_wang": 0.354,
+    "solubility_fang": 0.345,
     "ld50_zhu": 0.221,
     "clearance_microsome": 0.090,
+    "mdr1_er_fang": 0.036,
 }
 
 
@@ -161,18 +172,28 @@ TIER_LABEL = {
 # works for four of the five and silently truncates "Microsomal clearance" to "Microsomal".
 PRETTY_SHORT = {
     "aqsoldb": "AqSolDB",
+    "hlm_fang": "HLM",
+    "rlm_fang": "RLM",
     "lipophilicity": "Lipophilicity",
+    "solubility_fang": "Kinetic sol.",
     "caco2_wang": "Caco-2",
     "ld50_zhu": "LD50",
     "clearance_microsome": "Clearance",
+    "mdr1_er_fang": "MDR1 efflux",
 }
 
+# Both maps stay in dominance order, and the four Biogen endpoints are marked as one dataset in
+# their second line -- they share a molecule set, which is the whole point of including them.
 PRETTY = {
     "aqsoldb": "AqSolDB\n(logS)",
+    "hlm_fang": "HLM\n(Biogen)",
+    "rlm_fang": "RLM\n(Biogen)",
     "lipophilicity": "Lipophilicity\n(logD)",
+    "solubility_fang": "Kinetic sol.\n(Biogen)",
     "caco2_wang": "Caco-2\n(log Papp)",
     "ld50_zhu": "LD50\n(toxicity)",
     "clearance_microsome": "Microsomal\nclearance",
+    "mdr1_er_fang": "MDR1 efflux\n(Biogen)",
 }
 
 
