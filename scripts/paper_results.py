@@ -331,10 +331,144 @@ def section_robustness(rows):
         )
 
 
+ADME = ("hlm_fang", "rlm_fang", "solubility_fang", "mdr1_er_fang")
+# docs/14 section 5, pinned before the run: gain = 23.835*|r| - 3.477, fitted to the five endpoints
+# of docs/13. Scored, not re-fitted.
+ADME_PREDICTED = {
+    "hlm_fang": 7.87,
+    "rlm_fang": 6.63,
+    "solubility_fang": 4.77,
+    "mdr1_er_fang": -2.62,
+}
+
+
+def _trivial_mae(endpoint: str, split: str, seed: int) -> float:
+    """MAE of predicting the TRAIN mean on the test fold, in the endpoint's raw units.
+
+    `y` is stored standardised by the train fold, so `y_raw - y_mean == y_std * y`, and the
+    train-mean predictor's error is exactly `y_std * mean|y_test|`. Cached because the endpoints
+    are expensive to build and this is called once per fold.
+    """
+    from auxalign.data.loaders import load_endpoint
+
+    key = (endpoint, split, seed)
+    if key not in _TRIVIAL_CACHE:
+        ep = load_endpoint(endpoint, split=split, seed=seed)
+        _TRIVIAL_CACHE[key] = float(ep.y_std * np.abs(ep.y[ep.test]).mean())
+    return _TRIVIAL_CACHE[key]
+
+
+_TRIVIAL_CACHE: dict = {}
+
+
+def learnability(rows, endpoint: str) -> float:
+    """How well the endpoint is fit at all: percent better than a train-mean predictor.
+
+    The confound `docs/14` exists to break. Measured on the unadapted anchor model so it is a
+    property of the endpoint rather than of the adaptation.
+    """
+    cells = sel(rows, endpoint=endpoint, aux=AUX, **ANCHOR)
+    by_fold: dict = collections.defaultdict(list)
+    for r in cells:
+        by_fold[_fold(r)].append(r["base_mae"])
+    if not by_fold:
+        return float("nan")
+    return float(
+        np.mean(
+            [
+                100 * (1 - np.mean(v) / _trivial_mae(endpoint, sp, sd))
+                for (sp, sd), v in by_fold.items()
+            ]
+        )
+    )
+
+
+def _partial_spearman(x, y, z) -> float:
+    """Spearman of x and y with z partialled out, on ranks (Spearman = Pearson on ranks)."""
+    from scipy.stats import rankdata
+
+    rx, ry, rz = (rankdata(v) for v in (x, y, z))
+    rxy, rxz, ryz = (np.corrcoef(a, b)[0, 1] for a, b in ((rx, ry), (rx, rz), (ry, rz)))
+    denom = np.sqrt((1 - rxz**2) * (1 - ryz**2))
+    return float((rxy - rxz * ryz) / denom) if denom > 0 else float("nan")
+
+
+def section_adme(adme_rows, main_rows):
+    """The pre-registered test of docs/14: does the gain still track |r| once the endpoints stop
+    being collinear with learnability?"""
+    from scipy.stats import spearmanr
+
+    print("\n=== 8. Biogen ADME: the axis against learnability (docs/14) ===")
+    ok = [r for r in adme_rows if not r.get("skip_reason") and not divergent(r)]
+    if not ok:
+        print("  no ADME rows")
+        return
+    print(
+        f"  {'endpoint':18s} {'|r|':>6s} {'learn':>7s} {'MAE':>8s} {'+TTT':>8s} {'gain':>8s} "
+        f"{'95% CI':>18s} {'floor':>8s} {'predicted':>10s} {'error':>7s}"
+    )
+    table = []
+    for ep in [e for e in ORDER if e in ADME]:
+        cells = sel(ok, endpoint=ep, aux=AUX, **FROZEN)
+        floor = sel(ok, endpoint=ep, aux=FLOOR, **FROZEN)
+        if not cells:
+            continue
+        g, lo, hi = ci([gself(r) for r in cells], cells)
+        f = float(np.mean([gself(r) for r in floor])) if floor else float("nan")
+        lrn = learnability(ok, ep)
+        pred = ADME_PREDICTED[ep]
+        table.append((ep, CLOGP_DOMINANCE[ep], lrn, g))
+        print(
+            f"  {ep:18s} {CLOGP_DOMINANCE[ep]:6.3f} {lrn:6.1f}% "
+            f"{np.mean([r['base_mae'] for r in cells]):8.4f} "
+            f"{np.mean([r['ttt_mae'] for r in cells]):8.4f} {g:>+7.2f}% "
+            f"[{lo:>+6.2f},{hi:>+6.2f}] {f:>+7.2f}% {pred:>+9.2f}% {g - pred:>+6.2f}"
+        )
+
+    # The three statistics docs/14 section 8 commits to reporting, whichever framing is chosen.
+    main_ok = [r for r in main_rows if not r.get("skip_reason") and not divergent(r)]
+    rows_all = []
+    for ep in ORDER:
+        src = ok if ep in ADME else main_ok
+        cells = sel(src, endpoint=ep, aux=AUX, **FROZEN)
+        if cells:
+            rows_all.append(
+                (
+                    ep,
+                    CLOGP_DOMINANCE[ep],
+                    learnability(src, ep),
+                    float(np.mean([gself(r) for r in cells])),
+                )
+            )
+    print()
+    if len(table) >= 3:
+        r4 = spearmanr([t[1] for t in table], [t[3] for t in table])[0]
+        print(f"  Spearman(|r|, gain), these {len(table)} endpoints only : {r4:+.2f}")
+    if len(rows_all) >= 3:
+        x = [t[1] for t in rows_all]
+        z = [t[2] for t in rows_all]
+        y = [t[3] for t in rows_all]
+        print(
+            f"  Spearman(|r|, gain), all {len(rows_all)} endpoints        : {spearmanr(x, y)[0]:+.2f}"
+        )
+        print(
+            f"  Spearman(learnability, gain), all {len(rows_all)}         : {spearmanr(z, y)[0]:+.2f}"
+        )
+        print(
+            f"  Spearman(|r|, learnability), all {len(rows_all)}          : {spearmanr(x, z)[0]:+.2f}"
+        )
+        print(
+            f"  PARTIAL Spearman(|r|, gain | learnability)     : {_partial_spearman(x, y, z):+.2f}"
+        )
+    print("  The partial is the statistic this run exists to make computable: across the five")
+    print("  endpoints of docs/13 alone, |r| and learnability are collinear at +0.90.")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--main", default="results/paper_main.jsonl")
     ap.add_argument("--feature", default="results/paper_clogp_feature.jsonl")
+    ap.add_argument("--adme", default="results/paper_adme.jsonl")
     args = ap.parse_args()
 
     if not Path(args.main).exists():
@@ -353,6 +487,10 @@ def main() -> int:
     section_sensitivity(ok)
     section_blind_rule(ok)
     section_robustness(ok)
+    if Path(args.adme).exists():
+        section_adme(load(args.adme), rows)
+    else:
+        print(f"\nnote: {args.adme} absent; the docs/14 ADME section is skipped")
     return 0
 
 
