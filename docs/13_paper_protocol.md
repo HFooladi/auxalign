@@ -143,15 +143,23 @@ endpoint removed**. At n=5 that is descriptive, not a test.
 
 ## 7.3 Against the baselines
 
-Improvement over the standard single-task model, paired by split and seed:
+Improvement over the standard single-task model, **paired by split and seed** — the mean of the 15
+per-fold improvements, since the folds differ in difficulty by more than the effect being measured:
 
-| endpoint | cLogP as an input feature | joint training + TTT |
-|---|---|---|
-| aqsoldb | +2.13% | **+11.75%** |
-| lipophilicity | +2.76% | **+9.78%** |
-| caco2_wang | +0.15% | +2.48% |
-| ld50_zhu | −3.49% | −0.83% |
-| clearance_microsome | −0.29% | −0.32% |
+| endpoint | cLogP as an input feature | joint training + TTT | (joint+TTT, pooled) |
+|---|---|---|---|
+| aqsoldb | +2.13% | **+12.41%** | +11.75% |
+| lipophilicity | +2.76% | **+9.60%** | +9.78% |
+| caco2_wang | +0.15% | +2.61% | +2.48% |
+| ld50_zhu | −3.49% | −0.79% | −0.83% |
+| clearance_microsome | −0.29% | −0.19% | −0.32% |
+
+**Corrected 2026-09-23.** The `joint training + TTT` column previously held the *pooled* figures —
+now the last column — while the feature column beside it was already paired, so the table compared
+its two arms with two different estimators. `section_baselines` in `scripts/paper_results.py` now
+computes both on the same intersection of folds and prints them side by side, so every number here
+is re-derivable from the script rather than from a one-off calculation. The correction is at most
+0.66 points and changes no sign, no ranking and nothing in §7.4.
 
 Where cLogP helps at all, adapting on it beats feeding it in by roughly 4×. That is the answer to
 "why not just add the descriptor?" — and the two are mutually exclusive by construction, since with

@@ -188,28 +188,48 @@ def section_dose(headline):
 
 
 # ----------------------------------------------------------------- 4. baselines --
+def _fold(r):
+    """The trained model a row belongs to: one split, one seed."""
+    return (r["split"], r["seed"])
+
+
 def section_baselines(rows, feature_rows):
     print("\n=== 4. Baselines: is TTT doing something a simpler model does not? ===")
     print(
         f"  {'endpoint':22s} {'standard':>9s} {'+cLogP feat':>12s} {'joint noTTT':>12s} "
-        f"{'joint+TTT':>10s} | {'vs standard':>11s}"
+        f"{'joint+TTT':>10s} | {'feat vs std':>12s} {'TTT vs std':>12s} {'(pooled)':>12s}"
     )
     for ep in ORDER:
-        anc = sel(rows, endpoint=ep, aux=AUX, **ANCHOR)
-        std = np.mean([r["base_mae"] for r in anc]) if anc else np.nan
-        feat = [r for r in feature_rows if r["endpoint"] == ep and not r.get("skip_reason")]
-        featm = np.mean([r["base_mae"] for r in feat]) if feat else np.nan
+        # Per fold, so the two arms are compared on the SAME trained split+seed. Keying by fold
+        # also collapses the anchor's duplicate rows (one per lambda, all the same trunk).
+        anc = {_fold(r): r["base_mae"] for r in sel(rows, endpoint=ep, aux=AUX, **ANCHOR)}
+        ft = {
+            _fold(r): r["base_mae"]
+            for r in feature_rows
+            if r["endpoint"] == ep and not r.get("skip_reason")
+        }
         cells = sel(rows, endpoint=ep, aux=AUX, **FROZEN)
         if not cells:
             continue
-        jn = np.mean([r["base_mae"] for r in cells])
-        jt = np.mean([r["ttt_mae"] for r in cells])
+        jn = {_fold(r): r["base_mae"] for r in cells}
+        jt = {_fold(r): r["ttt_mae"] for r in cells}
+        keys = sorted(set(anc) & set(ft) & set(jt))
+        std = np.mean([anc[k] for k in keys])
+        # Paired: the mean of per-fold improvements. `pooled` is the ratio of the pooled means,
+        # which weights folds by their MAE and is what an earlier version of this table printed;
+        # both are shown so the ~0.7-point difference reads as an estimator choice, not drift.
+        feat_paired = 100 * np.mean([(anc[k] - ft[k]) / anc[k] for k in keys])
+        ttt_paired = 100 * np.mean([(anc[k] - jt[k]) / anc[k] for k in keys])
+        ttt_pooled = 100 * (std - np.mean([jt[k] for k in keys])) / std
         print(
-            f"  {ep:22s} {std:>9.4f} {featm:>12.4f} {jn:>12.4f} {jt:>10.4f} | "
-            f"{-100 * (jt - std) / std:>+10.2f}%"
+            f"  {ep:22s} {std:>9.4f} {np.mean([ft[k] for k in keys]):>12.4f} "
+            f"{np.mean([jn[k] for k in keys]):>12.4f} {np.mean([jt[k] for k in keys]):>10.4f} | "
+            f"{feat_paired:>+11.2f}% {ttt_paired:>+11.2f}% {ttt_pooled:>+11.2f}%"
         )
     print("  MAE, lower is better. `+cLogP feat` is the same model with cLogP as an input column;")
     print("  cLogP cannot also be the aux task there (it would predict its own input).")
+    print("  The two `vs standard` columns are means of per-fold improvements, paired by")
+    print("  (split, seed); `pooled` is the same comparison on the pooled means, for reference.")
 
 
 # --------------------------------------------------------------- 5. sensitivity --
