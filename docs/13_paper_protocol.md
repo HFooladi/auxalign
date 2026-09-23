@@ -93,3 +93,86 @@ validation**, and the aux validation loss must beat its trivial-predictor floor.
 expected to fail the floor check in 100% of settings and cLogP to pass it in 100% — that contrast is
 the evidence that a descending training curve proves nothing. Any endpoint whose models fail the
 gate is reported as failing it, not quietly dropped.
+
+---
+
+# 7. What the run returned (completed 2026-09-22)
+
+`results/paper_main.jsonl`: **21,000 cells over 4,725 trained models, 0 skips, 0 errors**, 75 folds
+of exactly 280 cells each. 219 cells diverged under the pre-declared rule and are excluded; 214 of
+those are `null_random` at lr=1e-2 (200 at K=30), i.e. the aggressive corner blows up the noise
+target, not cLogP. The cLogP-as-feature baseline is `results/paper_clogp_feature.jsonl`.
+
+**The run reproduces `docs/12` exactly** where they overlap — 140 settings on AqSolDB at seeds 0–2,
+Pearson 1.000, mean absolute difference 0.00 points. The MLP path is deterministic, so this is
+bitwise agreement, not a correlation.
+
+## 7.1 The models are trained, and the nulls are not training failures
+
+| endpoint | beats trivial predictor by | cLogP beats val floor | random target beats val floor | median val aux / floor (cLogP) |
+|---|---|---|---|---|
+| aqsoldb | 36.4% | 100% | 3% | 0.26 |
+| lipophilicity | 28.9% | 100% | 1% | 0.28 |
+| caco2_wang | 35.0% | 100% | 9% | 0.32 |
+| ld50_zhu | 22.7% | 100% | 11% | 0.29 |
+| clearance_microsome | 14.5% | 100% | 5% | 0.50 |
+
+Every endpoint's model beats a train-mean predictor by 14–36%, **including the two that show no TTT
+gain** — so ld50 and clearance are real nulls, not badly trained models. cLogP clears its validation
+floor in 100% of models on every endpoint while the random target essentially never does, and both
+descend on train: the contrast §6 predicted.
+
+Two honest caveats. `clearance_microsome` is the weakest model (14.5% over trivial, median kept
+epoch 3, 20% of its models stop at epoch 0) and also the least cLogP-related, so its null is
+over-determined. And on ld50 and clearance the main **validation** loss fails to fall past epoch 0
+in 24% and 24% of models respectively — early stopping keeps epoch 0 — against ≤2% on the other
+three.
+
+## 7.2 Headline, at the frozen recipe
+
+| endpoint | \|r\| | MAE no TTT | MAE + TTT | gain | 95% CI | floor |
+|---|---|---|---|---|---|---|
+| aqsoldb | 0.72 | 1.1125 | 0.9716 | **+13.47%** | [+10.70, +16.00] | −4.62% |
+| lipophilicity | 0.42 | 0.6749 | 0.6069 | **+9.79%** | [+8.21, +11.42] | −1.78% |
+| caco2_wang | 0.33 | 0.4014 | 0.3954 | **+1.59%** | [+0.00, +3.24] | −2.03% |
+| ld50_zhu | 0.22 | 0.5442 | 0.5449 | −0.22% | [−0.84, +0.36] | −3.08% |
+| clearance_microsome | 0.09 | 0.4311 | 0.4300 | +0.46% | [−1.51, +2.36] | −1.45% |
+
+Gain tracks the correlation: **Spearman +0.90** over five endpoints, **+0.80 with the development
+endpoint removed**. At n=5 that is descriptive, not a test.
+
+## 7.3 Against the baselines
+
+Improvement over the standard single-task model, paired by split and seed:
+
+| endpoint | cLogP as an input feature | joint training + TTT |
+|---|---|---|
+| aqsoldb | +2.13% | **+11.75%** |
+| lipophilicity | +2.76% | **+9.78%** |
+| caco2_wang | +0.15% | +2.48% |
+| ld50_zhu | −3.49% | −0.83% |
+| clearance_microsome | −0.29% | −0.32% |
+
+Where cLogP helps at all, adapting on it beats feeding it in by roughly 4×. That is the answer to
+"why not just add the descriptor?" — and the two are mutually exclusive by construction, since with
+cLogP as an input it can no longer be the auxiliary task.
+
+## 7.4 Scoring §4's predictions
+
+| # | prediction | outcome |
+|---|---|---|
+| 1 | CI excludes zero on aqsoldb and lipophilicity, not on clearance | ✅ confirmed |
+| 2 | the floor stays within ±1% | ❌ **falsified** — the floor is −1.45% to −4.62%: adapting on a random target actively *hurts* |
+| 3 | the trend is not clean at Caco-2 | ⚠️ Caco-2 gained **+1.59%**, marginally (CI lower bound at zero), and the trend came out monotone in the correlation |
+| 4 | λ=10 damages LD50 relative to λ=1 | ⚠️ directionally right but tiny: −0.6% vs −0.2%, inside the noise |
+| 5 | architecture spread within ~2 points | ⚠️ 0.9–5.7 points; within 2 on four endpoints **once the crippled one-block trunk (1,0) is excluded**, which is most of the spread |
+| 6 | a validation-only rule picks the best architecture on ≤2/5 | ✅ **1/5**, mean cost 1.13 points — and the frozen (2,2) cost less (0.59) than the rule it replaced |
+
+**Prediction 2 is the important miss.** The floor was expected to sit at zero; instead TTT on an
+information-free target costs 1.5–4.6% of MAE. This does not inflate the cLogP result — the contrast
+is larger than predicted, not smaller — but it changes the claim: the procedure is *not* neutral on
+a useless auxiliary task, so "TTT can only help" is false and must not be written.
+
+Prediction 5's caveat matters for the paper's framing: where you split is second order **among
+reasonable splits**, but a one-block shared trunk costs 3–6 points, so the claim is "insensitive
+within a sane range", not "insensitive".
