@@ -161,3 +161,111 @@ chosen**:
 
 Both the five and the four are reported with their own tables in either case, and the text states
 that the five were fixed before the four.
+
+---
+
+# 9. What the run returned (completed 2026-09-24)
+
+`results/paper_adme.jsonl`: **16,800 cells over 3,780 trained models, 0 skips, 0 errors**, 60 folds
+of exactly 280 cells each. 140 cells diverged under the pre-declared rule and are excluded; **137 of
+them are `null_random` and 139 are at lr=1e-2**, the same aggressive corner that produced 214 of
+`docs/13`'s 219 — the noise target blows up, not cLogP.
+
+## 9.1 The models are trained, and the null is not a training failure
+
+| endpoint | beats a train-mean predictor by | cLogP beats val floor | random target beats val floor | median val aux / floor (cLogP) |
+|---|---|---|---|---|
+| `hlm_fang` | 19.6% | 100% | 3% | 0.29 |
+| `rlm_fang` | 23.6% | 100% | 2% | 0.32 |
+| `solubility_fang` | 23.4% | 100% | 3% | 0.33 |
+| `mdr1_er_fang` | **26.9%** | 100% | 2% | 0.33 |
+
+The contrast §7 asked for is clean: cLogP clears its validation floor in **100%** of models on every
+endpoint and the random target in 2–3%, while both descend on train. On the same gate this run is
+**healthier than `docs/13`'s**: 27 of 35 non-`null_random` settings carry at least one flag, against
+35 of 35 for `paper_main`.
+
+The decisive line is the last row. `mdr1_er_fang` is the **best-fit endpoint of the four**, so its
+null cannot be attributed to a weak model — which is exactly what `clearance_microsome`'s null could
+be attributed to, and the reason this run exists.
+
+## 9.2 Headline, at the frozen recipe
+
+| endpoint | \|r\| | learnability | MAE no TTT | MAE + TTT | gain | 95% CI | floor |
+|---|---|---|---|---|---|---|---|
+| `rlm_fang` | 0.424 | 23.6% | 0.4795 | 0.4504 | **+6.11%** | [+4.93, +7.31] | −3.90% |
+| `hlm_fang` | 0.476 | 19.6% | 0.4130 | 0.3909 | **+5.39%** | [+4.72, +6.07] | −0.66% |
+| `solubility_fang` | 0.346 | 23.4% | 0.3931 | 0.3834 | **+2.56%** | [+1.27, +3.86] | −0.53% |
+| `mdr1_er_fang` | 0.036 | 26.9% | 0.4251 | 0.4237 | +0.31% | [+0.01, +0.60] | −0.98% |
+
+The tail asymmetry, which `docs/13` reports and which is the difference between a benefit and a
+coin flip:
+
+| endpoint | helped (cLogP) | harm/benefit (cLogP) | helped (floor) | harm/benefit (floor) |
+|---|---|---|---|---|
+| `hlm_fang` | 59.4% | 0.68 | 48.7% | 1.06 |
+| `rlm_fang` | 58.7% | 0.72 | 46.5% | 1.17 |
+| `solubility_fang` | 53.7% | 0.70 | 49.2% | 1.03 |
+| `mdr1_er_fang` | **49.4%** | **0.91** | 49.3% | 1.12 |
+
+Three endpoints show a genuinely asymmetric benefit — more molecules helped than harmed, and the
+benefit tail ~1.4× the harm tail. `mdr1_er_fang` does not: at 49.4% helped and a ratio of 0.91 it is
+**shape-indistinguishable from its own noise control**, whatever its mean says.
+
+## 9.3 The confound test — the reason this run exists
+
+| | five endpoints (`docs/13`) | four ADME endpoints | all nine |
+|---|---|---|---|
+| Spearman(\|r\|, gain) | +0.90 | **+0.80** | **+0.88** |
+| Spearman(learnability, gain) | +0.80 | **−0.40** | +0.48 |
+| Spearman(\|r\|, learnability) | +0.90 | −0.80 | **+0.30** |
+| **partial** Spearman(\|r\|, gain \| learnability) | not computable | — | **+0.88** |
+
+**Adding the four endpoints collapsed the collinearity from +0.90 to +0.30, and once it collapses
+the |r| relationship is undiminished — +0.88 raw, +0.88 partial — while learnability's own
+correlation with gain falls from +0.80 to +0.48.** On the four endpoints where the two predictors
+are anti-correlated, gain follows |r| at +0.80 and learnability at −0.40.
+
+That is the outcome this run was designed to be able to contradict, and it did not contradict it.
+The alternative explanation is the one that weakened.
+
+## 9.4 Scoring §5's predictions
+
+| # | prediction | outcome |
+|---|---|---|
+| 1 | `mdr1_er_fang` shows no gain: CI overlaps zero, not separated from its floor | ❌ **falsified as written** — the CI is [+0.01, +0.60] and excludes zero, and +0.31% is separated from the −0.98% floor |
+| 2 | ordering `hlm` ≥ `rlm` ≥ `solubility` > `mdr1` | ⚠️ one adjacent swap: `rlm` (+6.11) above `hlm` (+5.39), two endpoints 0.05 apart in \|r\| with overlapping CIs |
+| 3 | `hlm_fang` and `rlm_fang` gain with CIs excluding zero | ✅ confirmed |
+| 4 | the four-endpoint Spearman is positive | ✅ **+0.80** |
+| 5 | `solubility_fang` gains despite being the least learnable; the `solubility` vs `mdr1` contrast is the cleanest in the design | ⚠️ the contrast held (+2.56% at \|r\|=0.346 against +0.31% at \|r\|=0.036, `mdr1` the more learnable), but **the premise was wrong**: under the primary measure `hlm_fang` is the least learnable (19.6%), not `solubility_fang` (23.4%) |
+| 6 | the floor is negative, 1–5% | ⚠️ negative on all four (−0.53 to −3.90%) but below 1% on two |
+
+**Prediction 1 is the one to be careful about.** Its registered form is falsified: the interval
+excludes zero. Its *substantive* form — "a clear positive gain there refutes the correlation claim"
+— is not met, and §9.2's tail table is why: 49.4% of molecules helped, harm/benefit 0.91,
+indistinguishable in shape from the noise control. A +0.31% mean with a coin-flip direction is what
+a null looks like under this repo's own rules (`CLAUDE.md`, common pitfall 1 and the tail rule). The
+correlation claim therefore survives, **but the threshold registered in §5 was too coarse for an
+effect this small and is recorded as failed rather than reinterpreted.**
+
+Prediction 5 carries a second lesson: the pre-run RidgeCV/ECFP4 proxy and the record-derived margin
+agree that `mdr1_er_fang` is the most learnable endpoint — the claim the design rests on — but
+disagree on the middle of the ranking, which moves Spearman(learnability, gain) over the four from
+−0.20 (proxy) to −0.40 (primary). §6 pre-registered the post-run measure as primary, which is what
+makes this a recorded discrepancy rather than a choice made after seeing both.
+
+## 9.5 What changed in the claim, and what did not
+
+**Unchanged:** the benefit tracks how cLogP-related the endpoint is. It now survives a test the five
+endpoints of `docs/13` could not pose.
+
+**Changed — the magnitude does not transport.** Gains run roughly 30% below the values predicted
+from the five-endpoint fit on three of four endpoints (−2.48, −2.21 and −0.52 points; `mdr1` is
++2.93 the other way). `rlm_fang` at \|r\| = 0.424 gains **+6.11%** where `lipophilicity` at
+\|r\| = 0.416 gained **+9.78%**. So |r| orders the endpoints but does not calibrate the effect
+size across datasets, and the paper must not use the fitted line to predict a gain for a new
+endpoint — only its rank.
+
+**Still open.** The high end of the axis remains a single dataset: AqSolDB at 0.72 is the only point
+above 0.5, because the two Biogen endpoints that would have covered 0.61–0.68 were excluded at
+n ≈ 170–190. Whatever the trend does above 0.5 rests on the development endpoint alone.
