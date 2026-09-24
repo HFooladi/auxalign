@@ -259,12 +259,26 @@ makes this a recorded discrepancy rather than a choice made after seeing both.
 **Unchanged:** the benefit tracks how cLogP-related the endpoint is. It now survives a test the five
 endpoints of `docs/13` could not pose.
 
-**Changed — the magnitude does not transport.** Gains run roughly 30% below the values predicted
-from the five-endpoint fit on three of four endpoints (−2.48, −2.21 and −0.52 points; `mdr1` is
-+2.93 the other way). `rlm_fang` at \|r\| = 0.424 gains **+6.11%** where `lipophilicity` at
-\|r\| = 0.416 gained **+9.78%**. So |r| orders the endpoints but does not calibrate the effect
-size across datasets, and the paper must not use the fitted line to predict a gain for a new
-endpoint — only its rank.
+**Changed — the fitted line cannot calibrate a new endpoint, though not for the reason it first
+appeared.** Three of four gains land below the five-endpoint prediction (−2.48, −2.21, −0.52;
+`mdr1` is +2.93 the other way), and `rlm_fang` at \|r\| = 0.424 gains **+6.11%** where
+`lipophilicity` at \|r\| = 0.416 gained **+9.78%**. An earlier draft of this section read that as a
+dataset-level failure to transport. **It is not**, and the residuals say so:
+
+| | residual from the five-endpoint fit |
+|---|---|
+| the five | −0.21, +3.35, −2.87, −2.01, +1.74 — RMS **2.98** |
+| the four | −2.48, −0.52, −2.21, +2.93 — RMS **2.23** |
+| mean offset, four minus five | **−0.57 points** |
+
+The four sit **closer** to the line than the endpoints it was fitted on, and the `rlm`-vs-
+`lipophilicity` gap is lipophilicity being the largest positive outlier of the five (+3.35), not the
+Biogen set sitting low. So the magnitude transports as well as anything does here.
+
+What stands is the weaker and already-registered point from §5: a line fitted to five endpoints
+carries a ±10–12 point prediction interval, so it can **rank** endpoints but cannot **calibrate** a
+gain for a new one. The paper must use |r| for ordering only — for the fit's imprecision, not for a
+dataset effect that the data do not support.
 
 **Still open.** The high end of the axis remains a single dataset: AqSolDB at 0.72 is the only point
 above 0.5, because the two Biogen endpoints that would have covered 0.61–0.68 were excluded at
