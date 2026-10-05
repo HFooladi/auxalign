@@ -269,3 +269,68 @@ orthogonality, so the 8.9×-larger MLP trunk should be biased toward a *lower* c
 That is an argument about sign, not size. **The §7 conclusion does not depend on any of this** — it
 rests on MAE and the tail asymmetry — and the mechanism story here needs a pre-registered run that
 records `random_projection_cosine` before the paper leans on it.
+
+---
+
+# 9. Randomness: no dropout, but the graph encoder is not reproducible
+
+Asked whether dropout or other randomness drives the §7 result. Two separate answers.
+
+## 9.1 Dropout is not a factor, and the encoders differ in it
+
+`models/trunks.py`, `DEFAULT_CAPACITY`: **`dmpnn` and `gine` default to `dropout: 0.0`**; only the
+MLP has a nonzero default (**0.25**). And `TTTConfig.disable_dropout` defaults `True` with all three
+arms wrapping the inner loop in `dropout_disabled`, so dropout is off during adaptation regardless.
+There is therefore **no dropout anywhere in the D-MPNN path** — not in training, not in TTT.
+
+Worth stating in the paper as an **uncontrolled difference** rather than a non-issue: the MLP trains
+with dropout 0.25 and the graph encoder with none. That is a regularisation difference on top of the
+architectural one, and it is a candidate contributor to §8.1 (the GNN fitting better) and to §8.2
+(the GNN having already absorbed cLogP) that this design does not separate.
+
+## 9.2 The graph encoder does not reproduce, and the noise is the size of the effect
+
+The selection and transport runs **share 12 cells** — identical endpoint, split, seed, architecture,
+λ, aux task, arm, K, lr — measured in two independent runs. A natural experiment, unplanned:
+
+| | D-MPNN | MLP (control) |
+|---|---|---|
+| duplicated cells available | 12 | **2,520** |
+| **bitwise identical** | **0** | **2,520 / 2,520** |
+| `base_mae`, mean \|diff\| | **2.46%** | 0.000000% |
+| `base_mae`, max \|diff\| | **9.62%** | 0.000000% |
+| gain, mean \|diff\| | **0.76 pts** | 0.000000 pts |
+| gain, max \|diff\| | **2.26 pts** | 0.000000 pts |
+
+The MLP control is exact to the last bit over 2,520 cells. The graph encoder reproduces **nothing**,
+and individual cells move enough to flip sign: `umap`/seed 1/cLogP reads **+0.90%** in one run and
+**−0.48%** in the other, at identical settings.
+
+This is `CLAUDE.md`'s documented `index_select`/`index_add_` nondeterminism, but larger than
+float-nonassociativity alone suggests, because it compounds: a different accumulation order gives
+different gradients, different weights, and over ~46 kept epochs two trajectories diverge. Not a
+bug — chaos amplification through a long training run.
+
+**What it does not change.** The §7 intervals resample *trunks*, and each trunk is one draw
+including its own nondeterminism, so the between-trunk variance already contains this. The CIs are
+honest as reported and need no widening.
+
+**What it does change.**
+
+- **No single D-MPNN cell may be quoted.** Only pooled means over trunks mean anything.
+- **The recipe selection is less precise than §3's tables imply.** Per-cell means there rest on 6
+  folds against ~0.8 points of pure run-to-run noise. This independently vindicates §4's refusal of
+  the λ maximum: the entire λ range was 1.3 points, i.e. noise. The branch and K axes span ~3
+  points, so they survive — but as "robust", not "precise".
+- **It explains the selection/transport gap.** On the *matched* 6 cells, AqSolDB reads +2.95% in the
+  selection run and +2.53% in the transport run: 0.43 points of difference from nothing but
+  re-running.
+- **It reinforces §7.1.** The D-MPNN effects under study (+1.0% to +2.1%) are the same size as the
+  measurement's own run-to-run noise, which is exactly what the tail diagnostic says independently —
+  51–55% of molecules helped, harm/benefit 0.94–1.05.
+
+**If the paper quotes any D-MPNN number quantitatively it needs more seeds**, or deterministic
+scatter kernels, or both. For the claim §7.3 actually makes — that the dose-response does not
+transport — the present evidence is adequate, because a null measured with a noisy instrument is
+still a null and noise of this size would, if anything, manufacture apparent effects rather than
+hide them.
