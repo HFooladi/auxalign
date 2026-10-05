@@ -189,3 +189,83 @@ its λ axis was within noise — §4 declined its own maximum for that reason. A
 available and should be stated: *some* positive mean effect exists on D-MPNN, 2 of 3 intervals
 exclude zero, and a larger run might separate a small real benefit from these tails. What is not
 available is the dose-response.
+
+---
+
+# 8. POST-HOC: is the D-MPNN null just a headroom effect? (exploratory, not pre-registered)
+
+Asked after §7 was in hand: maybe the graph encoder simply learns better, so there is no error left
+for TTT to recover. **Everything in this section is post-hoc** — generated after seeing the result it
+explains — and none of it is registered. It is recorded because it changes what the paper should
+say, and flagged because post-hoc mechanism stories are how the sibling projects fooled themselves.
+
+## 8.1 The premise is true: D-MPNN is the better model
+
+Shifted splits, each encoder at its own recipe:
+
+| endpoint | MLP no TTT | MLP + TTT | D-MPNN no TTT | D-MPNN + TTT | GNN base vs MLP **post**-TTT |
+|---|---|---|---|---|---|
+| `aqsoldb` | 1.2416 | 1.0991 | 1.1027 | 1.0834 | −0.3% |
+| `lipophilicity` | 0.7333 | 0.6579 | **0.5512** | 0.5448 | **+16.2%** |
+| `mdr1_er_fang` | 0.4297 | 0.4290 | 0.4024 | 0.3954 | +6.2% |
+
+On `lipophilicity` the **un-adapted** D-MPNN beats the **adapted** MLP by 16%. So "less error to
+recover" is literally true, and the paper must not imply the GNN is a worse model.
+
+## 8.2 And it has already absorbed cLogP
+
+Test-fold cLogP loss as a fraction of its trivial floor — how much auxiliary residual is left to
+generate a gradient:
+
+| endpoint | MLP | D-MPNN |
+|---|---|---|
+| `aqsoldb` | 0.350 | **0.274** |
+| `lipophilicity` | 0.390 | **0.181** |
+| `mdr1_er_fang` | 0.329 | **0.182** |
+
+The graph encoder predicts cLogP roughly twice as well on the shifted fold. A trunk that already
+encodes lipophilicity has little to learn from a lipophilicity gradient.
+
+## 8.3 But headroom is **not** the controlling quantity
+
+Across the nine MLP endpoints at the frozen recipe:
+
+| | Spearman with gain |
+|---|---|
+| \|corr(cLogP, y)\| | **+0.90** |
+| per-sample gradient cosine | **+0.85** |
+| aux residual left (`aux_loss_test` / `aux_floor`) | **−0.35** |
+
+Residual-left barely predicts the MLP's own cross-endpoint pattern. **Gradient alignment nearly
+matches the paper's axis** — and across these endpoints |r| and the cosine are collinear at +0.88, so
+nine points cannot separate them.
+
+**The decisive observation is that TTT works *harder* on the GNN and achieves less.** At matched
+K = 10, aux-loss reduction during adaptation:
+
+| endpoint | MLP | D-MPNN | MLP gain | D-MPNN gain |
+|---|---|---|---|---|
+| `aqsoldb` | 33.7% | **41.3%** | +6.83% | +2.10% |
+| `lipophilicity` | 46.3% | **70.5%** | +4.18% | +1.04% |
+| `mdr1_er_fang` | 54.5% | **73.0%** | +0.02% | +1.73% |
+
+So this is **not** an optimisation failure — the inner loop descends the auxiliary objective further
+on the GNN and transfers less of it. That is the same direction `docs/11` §3 already measured within
+cLogP on the MLP (ρ(aux-loss reduction, MAE reduction) = −0.189, p = 0.007): minimising the
+auxiliary loss harder goes with improving *less*.
+
+## 8.4 The caveat that limits all of this
+
+CLAUDE.md, common pitfall 3: *"Comparing cosines across trunk widths without correcting … always
+report `n_trunk_params` and the `random_projection_cosine(dim=256)` alongside the raw number."* The
+MLP trunk has **1,837,056** parameters and the D-MPNN **205,800** — 8.9× apart — and
+`random_projection_cosine` **is not a recorded field**, so the cross-encoder cosine comparison in
+§8.3 cannot be corrected from what is on disk.
+
+What rescues the direction, qualitatively: higher dimension pushes random gradients toward
+orthogonality, so the 8.9×-larger MLP trunk should be biased toward a *lower* cosine. It measures a
+*higher* one. The confound therefore attenuates the observed gap rather than creating it.
+
+That is an argument about sign, not size. **The §7 conclusion does not depend on any of this** — it
+rests on MAE and the tail asymmetry — and the mechanism story here needs a pre-registered run that
+records `random_projection_cosine` before the paper leans on it.
