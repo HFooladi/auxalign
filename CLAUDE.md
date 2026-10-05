@@ -204,9 +204,18 @@ Read in this order:
 
 | Level | What | Governs |
 |---|---|---|
-| (a) per-sample `cos_full`, `g`, `h`, `s_main`, `s_aux` | `measure/alignment.py` | instance-TTT |
-| (b) aggregate `cos(Σ∇L_main, Σ∇L_aux)` | `measure/aggregate.py` | batch-TTT — **not** the mean of (a) |
+| (a) per-sample `cos_full`, `g`, `h`, `s_main`, `s_aux` | `measure/alignment.py::sample_alignment` | instance-TTT |
+| (b) aggregate `cos(Σ∇L_main, Σ∇L_aux)` | `measure/alignment.py::batch_alignment` | batch-TTT — **not** the mean of (a) |
 | (c) realized ΔMAE after K real TTT steps | `ttt/` | ground truth; (a) and (b) are only proxies |
+
+This table said `measure/aggregate.py` for level (b) until 2026-10-05. **There is no such file and
+never was** — level (b) is `batch_alignment` in the same module, whose docstring has always said so.
+A reader who checked the pointer concluded the level was unimplemented; one who did not went looking
+for a file that does not exist. Cite the function, not a guessed filename.
+
+**The two paper runs record (a) and (c), not (b)**, because their arm is `instance` throughout — the
+quantity (b) governs is batch-TTT, which is an appendix arm. That is a scope statement, not a gap,
+and the paper should say it rather than leave the "always report all three" rule looking violated.
 
 MolTTT measured Spearman(alignment, ΔMAE) ≈ −0.4. Alignment is a *proxy*, and reporting it without
 (c) is how the earlier projects convinced themselves too early.
