@@ -184,3 +184,41 @@ a useless auxiliary task, so "TTT can only help" is false and must not be writte
 Prediction 5's caveat matters for the paper's framing: where you split is second order **among
 reasonable splits**, but a one-block shared trunk costs 3–6 points, so the claim is "insensitive
 within a sane range", not "insensitive".
+
+---
+
+# 8. Convention correction, 2026-10-05: the headline excludes the in-distribution split
+
+**What was wrong.** §7.2 averaged all three splits, including `random`. That contradicts this
+repo's own convention: `figures.SHIFTED = ("scaffold", "umap", "mw", "logp")` and
+`figures.headline_cells` has filtered the in-distribution fold out of every headline since
+**2026-08-10** — before `docs/10`, before this file, before `docs/14`. The paper is about
+chemical-space shift, so `random` is the control, not a third of the effect.
+`scripts/paper_results.py` simply applied no split filter, and §7.2 inherited that.
+
+**Adopted on the date, not on the outcome.** This matters because the correction *improves* the
+headline, which is exactly when a convention change deserves suspicion. The defence is that the
+convention predates every pre-registration in this project and is implemented in code that nothing
+in this file touched; and that **both versions are now computed and reported everywhere** —
+`\gain<Stem>`/`\ci<Stem>` are the shifted headline and `\gainall<Stem>`/`\ciall<Stem>` the
+all-splits figures, from one computation in `paper_journal/slides/build_data.py`.
+
+| endpoint | \|r\| | §7.2, all three splits | shifted only (headline) | floor |
+|---|---|---|---|---|
+| aqsoldb | 0.72 | +13.47% [+10.70, +16.00] | **+12.13% [+8.25, +15.51]** | −5.31% |
+| lipophilicity | 0.42 | +9.79% [+8.21, +11.42] | **+9.94% [+7.64, +12.41]** | −0.92% |
+| caco2_wang | 0.33 | +1.59% [+0.00, +3.24] | **+1.00% [−0.87, +2.99]** | −2.76% |
+| ld50_zhu | 0.22 | −0.22% [−0.84, +0.36] | **+0.11% [−0.42, +0.65]** | −2.18% |
+| clearance_microsome | 0.09 | +0.46% [−1.51, +2.36] | **−0.15% [−3.21, +2.60]** | −1.54% |
+
+**It cuts both ways, which is the point.** What it costs: **Caco-2 loses its significance**
+(+0.00 → −0.87 lower bound), and it is the mid-axis point that made the trend monotone, so
+prediction 3's "⚠️ Caco-2 gained marginally" becomes "Caco-2 is not distinguishable from zero".
+`ld50_zhu` and `clearance_microsome` flip sign, both with intervals spanning zero either way, so
+nothing there changes in substance. What it gains: Spearman(|r|, gain) over these five rises
+**+0.90 → +1.00**, and each endpoint now rests on 10 folds rather than 15.
+
+**§4's predictions are not rescored here.** They were scored in §7.4 against the numbers as
+computed at the time, and that record stands as written. Where the convention changes an outcome,
+the change is stated in the section that reports it rather than by editing the scoring table —
+`docs/14` §10 does the same for its own prediction 1.

@@ -283,3 +283,58 @@ dataset effect that the data do not support.
 **Still open.** The high end of the axis remains a single dataset: AqSolDB at 0.72 is the only point
 above 0.5, because the two Biogen endpoints that would have covered 0.61–0.68 were excluded at
 n ≈ 170–190. Whatever the trend does above 0.5 rests on the development endpoint alone.
+
+---
+
+# 10. Convention correction, 2026-10-05, and what it does to prediction 1
+
+`docs/13` §8 records the correction: the headline excludes the in-distribution `random` split,
+per `figures.SHIFTED`, the convention in this repo since **2026-08-10** — before this file existed.
+§9 above averaged all three splits. Both are now computed from one implementation and both are
+reported; §9's tables stand as the record of what was scored when.
+
+| endpoint | \|r\| | learnability | §9.2, all three splits | shifted only (headline) | floor |
+|---|---|---|---|---|---|
+| `hlm_fang` | 0.476 | 19.6% | +5.39% [+4.72, +6.07] | **+5.69% [+4.83, +6.52]** | −0.55% |
+| `rlm_fang` | 0.424 | 23.6% | +6.11% [+4.93, +7.31] | **+5.49% [+4.12, +6.89]** | −4.56% |
+| `solubility_fang` | 0.346 | 23.4% | +2.56% [+1.27, +3.86] | **+2.64% [+0.95, +4.33]** | −0.37% |
+| `mdr1_er_fang` | 0.036 | 26.9% | +0.31% [+0.01, +0.60] | **+0.15% [−0.19, +0.46]** | −1.10% |
+
+**The confound test strengthens on every line:**
+
+| | five | four | all nine |
+|---|---|---|---|
+| Spearman(\|r\|, gain) | +0.90 → **+1.00** | +0.80 → **+1.00** | +0.88 → **+0.90** |
+| Spearman(learnability, gain) | +0.80 → +0.90 | −0.40 → **−0.80** | +0.48 → +0.55 |
+| Spearman(\|r\|, learnability) | +0.90 (unchanged) | −0.80 (unchanged) | +0.30 (unchanged) |
+| **partial** Spearman(\|r\|, gain \| learnability) | — | — | +0.88 → **+0.92** |
+| 95% CI on the nine-endpoint Spearman | — | — | [+0.52, +1.00] → **[+0.73, +1.00]** |
+
+Note the first row of the second column: on the five endpoints the confound is *worse* than §9.3
+reported (+0.80 → +0.90), which makes the four Biogen endpoints more load-bearing, not less.
+
+## 10.1 Prediction 1, scored under both conventions
+
+§5 predicted that `mdr1_er_fang` would show **no gain** — CI overlapping zero, not separated from
+its floor. §9.4 recorded that as **falsified**, because the all-splits interval was [+0.01, +0.60].
+Under the headline convention it is **[−0.19, +0.46]: the prediction is confirmed.**
+
+**This is reported, not resolved in our favour.** A convention change that un-falsifies one's own
+prediction is the single most suspect move available here, so:
+
+- The convention was adopted on its **date** (2026-08-10, predating this file) and because it
+  applies uniformly to all nine endpoints — not because of what it does to this cell. It also costs
+  Caco-2 its significance in `docs/13` §8, which no one would choose.
+- §9.4's "❌ falsified as written" **stays as written.** That is what the pre-registration was
+  scored against at the time, and deleting it would destroy the only part of this record that is
+  hard to fake.
+- Both intervals are in the macros (`\ciMdr`, `\ciallMdr`), so the paper cannot quote one without
+  the other being derivable.
+- The substantive reading never depended on the interval. §9.2's tail table already said
+  `mdr1_er_fang` behaves like a null: **49.4% of molecules helped, harm/benefit 0.91,
+  shape-indistinguishable from its own noise control.** Both conventions agree with that; only the
+  mean's marginal interval moved.
+
+The paper should therefore say that the registered threshold was too coarse for an effect this
+small, that the prediction fails under one convention and holds under the other, and that the
+molecule-level evidence is what settles it. That is three sentences and it is the honest version.
