@@ -109,5 +109,5 @@ for entry in "${SHARDLIST[@]}"; do
 done
 
 echo "started '$SESSION' -- it survives closing this terminal"
-echo "  status:  ./scripts/run_dmpnn_recipe.sh --status"
-echo "  merge:   ./scripts/run_dmpnn_recipe.sh --merge   (when complete)"
+echo "  status:  ./scripts/run_dmpnn_transport.sh --status"
+echo "  merge:   ./scripts/run_dmpnn_transport.sh --merge   (when complete)"
