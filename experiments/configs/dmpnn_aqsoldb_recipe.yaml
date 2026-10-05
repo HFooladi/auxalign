@@ -1,0 +1,63 @@
+# D-MPNN's OWN recipe: which split point and which aux weight, selected on the development endpoint.
+#
+# WHY THIS RUN EXISTS. The frozen recipe every paper result uses -- architecture (2,2), lambda 1.0 --
+# was selected on AqSolDB with an MLP (docs/12). Transporting it to a graph encoder and then
+# concluding anything about encoders would confound ENCODER with RECIPE. `dev/shards/` already shows
+# why that matters: pooled over aqsoldb + lipophilicity under joint + TTT, each encoder's best split
+# point is its own -- mlp (2,2) +6.44%, gine (2,0) +3.03%, dmpnn (2,0) +1.51% -- and the graph
+# encoders were never run at (2,2) at all.
+#
+# AND THE MLP's CHOICE CANNOT BE TRANSPORTED EVEN IN PRINCIPLE. `sun.py` (SunSpec.architectures):
+# a D-MPNN `depth` is a weight-tied message-passing iteration, 205,800 trunk parameters at depth 1,
+# 2 and 3 alike, so shortening it changes the receptive field rather than the capacity. The MLP's
+# capacity-conserved diagonal and the graph grid are different objects; the production anchor is
+# (3,0) here, not (2,0). So this is a selection stage in its own right, not a re-measurement.
+#
+# THIS IS SELECTION, NOT A HEADLINE, and it is trimmed accordingly: shifted splits only (the
+# `figures.SHIFTED` convention), 3 seeds, joint regime only, lr fixed at 1e-3. Nothing measured here
+# may be quoted as a result -- its only output is a recipe, which `docs/15` will then freeze and
+# transport to three endpoints at seeds and splits this run never touched.
+#
+# K IS SWEPT {10, 30} on purpose. The dev comparison that raised this question ran at K=10 while the
+# paper's recipe is K=30, and the MLP itself reads +6.45% at K=10 against +13.47% at K=30 -- so "the
+# graph encoders do not reproduce the effect" is currently confounded with the step budget. Two
+# values cost one extra TTT cell per trunk and remove that confound.
+#
+# 5 architectures x 4 lambdas x {clogp, null_random} x 3 seeds x 2 splits = 240 trunks, 480 TTT
+# cells. Measured cost: D-MPNN trains at 19.4 s/model on AqSolDB against the MLP's 2.6 s (7.5x,
+# from `train_secs` in dev/shards), so ~1.3 GPU-h of training plus the TTT cells: ~4-6 GPU-h total,
+# ~1.5-2 h wall sharded by seed across three cards.
+
+name: dmpnn_aqsoldb_recipe
+endpoints: [aqsoldb]
+curation: v1
+splits: [scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+# No `probe` arm: the question is which JOINT recipe to freeze. Each row carries its own unadapted
+# `base_mae`, so the comparison TTT-vs-no-TTT needs no separate probe trunk here.
+regimes: [joint]
+aux_weights: [0.3, 1.0, 3.0, 10.0]
+aux_tasks: [clogp, null_random]
+
+# The D-MPNN grid from dev/03_split_point.py, which is the repo's documented graph-encoder grid.
+# (2,2) is deliberately absent: see the header -- it is not the same object as the MLP's (2,2).
+architectures:
+  dmpnn: [[3, 0], [3, 1], [3, 2], [2, 0], [2, 1]]
+
+# 300, not the MLP's 512 -- the graph-encoder convention in dev/03_split_point.py.
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10, 30]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+record_curves: true
