@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 
 def _cmd_list_tasks(args) -> int:
@@ -550,6 +551,53 @@ def _print_ladder(records, metric: str) -> None:
     print(format_ladder(ladder_table(records, metric=metric), metric=metric))
 
 
+def _cmd_fetch_data(args) -> int:
+    """Verify the raw datasets, and say exactly how to obtain any that are missing.
+
+    `.gitignore` has named this command since the first commit; it did not exist, so the documented
+    acquisition path was a dead reference. It verifies rather than downloads by default because the
+    loaders deliberately never touch the network (`data/loaders.py`) and because most of these files
+    are TDC exports, which come from a package rather than a stable URL -- for those the
+    reproducible instruction is a snippet, not a fetch.
+    """
+    from .data.loaders import _WORKSPACE
+    from .data.manifest import check
+
+    rows = check(_WORKSPACE)
+    bad = [(st, rf, detail) for st, rf, detail in rows if st != "ok"]
+    print(f"{len(rows)} raw datasets, workspace {_WORKSPACE}")
+    for st, _rf, detail in rows:
+        print(f"  {'OK  ' if st == 'ok' else st.upper():<9s} {detail}")
+
+    if args.download:
+        import urllib.request
+
+        for _st, rf, _d in bad:
+            if not rf.url:
+                continue
+            dest = Path(_WORKSPACE) / rf.path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            print(f"  downloading {rf.path} <- {rf.url}")
+            urllib.request.urlretrieve(rf.url, dest)  # noqa: S310  (manifest-pinned URL)
+        rows = check(_WORKSPACE)
+        bad = [(st, rf, d) for st, rf, d in rows if st != "ok"]
+
+    if not bad:
+        print("every dataset present and matching its recorded sha256")
+        return 0
+
+    print(f"\n{len(bad)} dataset(s) need attention:")
+    for _st, rf, _d in bad:
+        print(f"\n  {rf.path}\n    source: {rf.source}\n    obtain: {rf.howto}")
+    if any(rf.url for _s, rf, _d in bad) and not args.download:
+        print("\n  (--download fetches the ones with a direct URL)")
+    print(
+        "\n  A mismatch is not a warning to dismiss: a dataset revised upstream means you are not"
+        "\n  running these experiments, however close the numbers look."
+    )
+    return 1
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(
         prog="auxalign", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -560,6 +608,16 @@ def main(argv=None) -> int:
     s.add_argument("--tier", default=None)
     s.add_argument("--modality", default=None, choices=["vector", "graph"])
     s.set_defaults(fn=_cmd_list_tasks)
+
+    s = sub.add_parser(
+        "fetch-data", help="verify the raw datasets against their recorded checksums"
+    )
+    s.add_argument(
+        "--download",
+        action="store_true",
+        help="fetch the missing files that have a direct URL (TDC exports have none)",
+    )
+    s.set_defaults(fn=_cmd_fetch_data)
 
     s = sub.add_parser("smoke", help="offline end-to-end health check")
     s.set_defaults(fn=_cmd_smoke)
