@@ -1,0 +1,51 @@
+# Transport D-MPNN's own recipe to endpoints the selection stage never saw.
+#
+# PROTOCOL IS PRE-REGISTERED in docs/15_dmpnn_protocol.md §4-6, committed before this runs.
+# scripts/run_dmpnn_transport.sh refuses to launch until that file is committed and clean.
+#
+# THE RECIPE IS FROZEN AND IS NOT THE MLP's: architecture (2,0), lambda 1.0, K=10 at lr 1e-3,
+# trunk-only, joint, hidden 300. The MLP's (2,2)/K=30 is close to the WORST choice for this encoder
+# -- every branched shape measured negative, and K=30 drives the null_random floor to -8.4% pooled
+# and -27% to -40% on branched shapes. docs/15 §3 has the three axes.
+#
+# lambda is 1.0 and not this selection's own maximum of 10 (+3.53% vs +2.95%), because the lambda
+# axis is within noise here and taking the development endpoint's optimum is exactly what docs/13 §2
+# refused to do after lambda=10 made LD50 3.55% WORSE for the MLP. Staying in the plateau costs 0.6
+# points on one endpoint and keeps the two encoders' recipes differing only where they robustly do.
+#
+# Three endpoints spanning the axis. `aqsoldb` is the development endpoint for this recipe -- its
+# seeds 0-2 on scaffold/umap overlap the selection stage and it is labelled as such. `lipophilicity`
+# and `mdr1_er_fang` are genuinely held out, and lipophilicity is the real test: a held-out endpoint
+# at a recipe frozen on a different one. A null there narrows the paper's scope to fingerprint
+# models, stated as a measured negative rather than a hedge.
+#
+# 90 cells over 90 trained models, ~1 GPU-h, ~20 min wall sharded one endpoint per card.
+
+name: dmpnn_transport
+endpoints: [aqsoldb, lipophilicity, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  dmpnn: [[2, 0]]
+
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: 256
+record_curves: true
