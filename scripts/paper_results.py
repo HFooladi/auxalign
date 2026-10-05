@@ -24,7 +24,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from auxalign.figures import CLOGP_DOMINANCE  # noqa: E402
+from auxalign.figures import CLOGP_DOMINANCE, SHIFTED  # noqa: E402
 from auxalign.stats.clustered import cluster_bootstrap_ci  # noqa: E402
 from auxalign.stats.pooled import _trunk_key, divergent  # noqa: E402
 
@@ -45,6 +45,12 @@ AUX, FLOOR = "clogp", "null_random"
 DEV_ENDPOINT = "aqsoldb"  # the recipe was frozen on it; reported separately for that reason
 ORDER = sorted(CLOGP_DOMINANCE, key=lambda e: -CLOGP_DOMINANCE[e])
 
+# The headline averages the SHIFTED folds only. `figures.SHIFTED` and `figures.headline_cells` have
+# done this since 2026-08-10; this script applied no split filter, which is how docs/13 §7.2 and
+# docs/14 §9.2 came to average the in-distribution control into the effect. docs/13 §8 records the
+# correction and both versions are printed side by side, never one instead of the other.
+HEADLINE_SPLITS = tuple(x for x in SHIFTED if x in ("scaffold", "umap"))
+
 
 def load(path):
     return [json.loads(line) for line in open(path) if line.strip()]
@@ -62,8 +68,9 @@ def gself(r):
     return -100.0 * r["delta_mae"] / r["base_mae"]
 
 
-def sel(rows, **kw):
-    return [r for r in rows if all(r.get(k) == v for k, v in kw.items())]
+def sel(rows, splits=None, **kw):
+    out = [r for r in rows if all(r.get(k) == v for k, v in kw.items())]
+    return [r for r in out if r["split"] in splits] if splits else out
 
 
 def stars(lo, hi):
@@ -137,30 +144,112 @@ def section_health(curves_path):
 
 # ------------------------------------------------------------------ 2. headline --
 def section_headline(rows, feature_rows):
-    print("\n=== 2. Headline: TTT at the frozen recipe (docs/13) ===")
+    print("\n=== 2. Headline: TTT at the frozen recipe (docs/13, docs/13 §8 convention) ===")
+    print(f"  headline splits: {', '.join(HEADLINE_SPLITS)}  (`random` is the control, not a third")
+    print("  of the effect -- figures.SHIFTED; the all-splits column is the docs/13 §7.2 version)")
     print(
         f"  {'endpoint':22s} {'|r|':>5s} {'no TTT':>8s} {'+TTT':>8s} {'gain':>8s} "
-        f"{'[95% CI]':>16s} {'helped':>7s} {'floor':>8s}"
+        f"{'[95% CI]':>16s} {'helped':>7s} {'harm/ben':>9s} {'floor':>8s} {'all splits':>11s}"
     )
     out = {}
     for ep in ORDER:
-        cells = sel(rows, endpoint=ep, aux=AUX, **FROZEN)
+        cells = sel(rows, splits=HEADLINE_SPLITS, endpoint=ep, aux=AUX, **FROZEN)
         if not cells:
             print(f"  {ep:22s} -- no cells at the frozen recipe")
             continue
         m, lo, hi = ci([gself(r) for r in cells], cells)
-        fl = sel(rows, endpoint=ep, aux=FLOOR, **FROZEN)
+        fl = sel(rows, splits=HEADLINE_SPLITS, endpoint=ep, aux=FLOOR, **FROZEN)
         flm = np.mean([gself(r) for r in fl]) if fl else np.nan
+        allc = sel(rows, endpoint=ep, aux=AUX, **FROZEN)
+        allm, alo, ahi = ci([gself(r) for r in allc], allc)
         out[ep] = (m, lo, hi, flm)
+        # The tail asymmetry, in-script. docs/13 and docs/14 §9.2 computed it off-script, which is
+        # the failure docs/14 itself criticises -- a coin-flip direction with a heavier harm tail is
+        # WORSE than a clean null and looks identical in the mean (CLAUDE.md).
+        ben = np.mean([r["benefit_tail"] for r in cells])
+        harm = np.mean([r["harm_tail"] for r in cells])
         print(
             f"  {ep:22s} {CLOGP_DOMINANCE[ep]:>5.2f} "
             f"{np.mean([r['base_mae'] for r in cells]):>8.4f} "
             f"{np.mean([r['ttt_mae'] for r in cells]):>8.4f} {m:>+7.2f}% "
             f"[{lo:>+6.2f},{hi:>+6.2f}] {np.mean([r['frac_helped'] for r in cells]):>7.2f} "
-            f"{flm:>+7.2f}%{stars(lo, hi)}"
+            f"{harm / ben if ben else float('nan'):>9.2f} "
+            f"{flm:>+7.2f}%{stars(lo, hi)} {allm:>+10.2f}%"
         )
     print("  * = trunk-clustered CI excludes zero. `floor` is null_random at the SAME setting.")
+    print("  harm/ben < 1 means the benefit tail is heavier than the harm tail; ~1 at ~50% helped")
+    print("  is what a null looks like however large the mean.")
     return out
+
+
+# --------------------------------------------- 2b. the statistical requirements --
+def section_rigor(rows):
+    """Pooled effect, exclusion bound, clustered test and BH across the family.
+
+    CLAUDE.md requires all four and none of them had been applied to the two paper runs: no BH
+    anywhere, no pooled exclusion bounds, and the per-row scaffold-clustered `p_cluster` computed
+    and then discarded. The specific demands:
+
+      "every null must quote the bound it excludes" -- "no benefit" is unfalsifiable, "benefit
+      excluded above 0.7% of baseline" is not;
+      "`bh_qvalues` exists and must be applied" -- six ladder tasks once dropped from 3-9
+      "significant" cells to ZERO under BH, so an uncorrected count measures the family size;
+      "report a pooled effect size and an exclusion bound, not a count of significant cells".
+
+    The family for the BH correction is the nine endpoints, which is a modelling choice and is
+    stated rather than left implicit: one test per endpoint, the question being asked nine times.
+    """
+    from auxalign.stats.clustered import bh_qvalues, cluster_sign_flip_test
+    from auxalign.stats.pooled import exclusion_bound, significance_counts
+
+    print("\n=== 2b. Pooled effects, exclusion bounds, and BH over the nine endpoints ===")
+    allrows = list(rows)
+    per_ep, pvals = [], []
+    for ep in ORDER:
+        cells = sel(allrows, splits=HEADLINE_SPLITS, endpoint=ep, aux=AUX, **FROZEN)
+        if not cells:
+            continue
+        # `pool`/`exclusion_bound` read a named field, so inject the gain each cell represents.
+        tagged = [{**r, "gain_pct": gself(r)} for r in cells]
+        eb = exclusion_bound(tagged, value_key="gain_pct", n_boot=4000)
+        pv = cluster_sign_flip_test(
+            [gself(r) for r in cells], [_trunk_key(r) for r in cells], n_perm=10000
+        )
+        per_ep.append((ep, eb, pv))
+        pvals.append(pv)
+    qvals = bh_qvalues(pvals)
+
+    print(
+        f"  {'endpoint':22s} {'|r|':>5s} {'pooled gain':>12s} {'[95% CI]':>18s} "
+        f"{'p':>8s} {'q (BH)':>8s} {'trunks':>7s}  verdict"
+    )
+    for (ep, eb, pv), qv in zip(per_ep, qvals, strict=True):
+        if eb["excludes_zero"]:
+            verdict = f"benefit, q={qv:.3f}" if qv < 0.05 else f"CI excludes 0 but q={qv:.3f}"
+        else:
+            verdict = f"null: benefit excluded above {eb['exclusion_bound']:.2f}% of baseline"
+        print(
+            f"  {ep:22s} {CLOGP_DOMINANCE[ep]:>5.2f} {eb['mean']:>+11.2f}% "
+            f"[{eb['ci_lo']:>+6.2f},{eb['ci_hi']:>+6.2f}] {pv:>8.4f} {qv:>8.4f} "
+            f"{eb['n_trunks']:>7d}  {verdict}"
+        )
+    print("  A null quotes the bound it excludes, not the absence of a number: the bound is")
+    print("  max(|ci_lo|, |ci_hi|), so effects larger than it are inconsistent with these data.")
+
+    # And the per-cell family, which is where an uncorrected count is most misleading.
+    cells = [
+        {**r, "gain_pct": gself(r)}
+        for ep in ORDER
+        for r in sel(allrows, splits=HEADLINE_SPLITS, endpoint=ep, aux=AUX, **FROZEN)
+    ]
+    sc = significance_counts(cells)
+    print(
+        f"\n  per-cell family ({sc['n_cells']} cells): CI excludes zero in {sc['ci_excludes_zero']}, "
+        f"p_cluster<.05 in {sc['p_cluster_sig']}, BH q<.05 in {sc['bh_q_sig']}"
+    )
+    print("  The gap between the second and third is the multiplicity inflation, which is why")
+    print("  CLAUDE.md asks for a pooled effect rather than a count of significant cells.")
+    return {ep: (eb, pv, qv) for (ep, eb, pv), qv in zip(per_ep, qvals, strict=True)}
 
 
 # ------------------------------------------------------------- 3. dose-response --
@@ -184,7 +273,7 @@ def section_dose(headline):
             f"Spearman {spearmanr(x[keep], y[keep])[0]:+.3f}   "
             f"Pearson {pearsonr(x[keep], y[keep])[0]:+.3f}"
         )
-    print("  n is 5 endpoints: a rank correlation here is descriptive, not a hypothesis test.")
+    print(f"  n is {len(eps)} endpoints: a rank correlation here is descriptive, not a test.")
 
 
 # ----------------------------------------------------------------- 4. baselines --
@@ -202,13 +291,16 @@ def section_baselines(rows, feature_rows):
     for ep in ORDER:
         # Per fold, so the two arms are compared on the SAME trained split+seed. Keying by fold
         # also collapses the anchor's duplicate rows (one per lambda, all the same trunk).
-        anc = {_fold(r): r["base_mae"] for r in sel(rows, endpoint=ep, aux=AUX, **ANCHOR)}
+        anc = {
+            _fold(r): r["base_mae"]
+            for r in sel(rows, splits=HEADLINE_SPLITS, endpoint=ep, aux=AUX, **ANCHOR)
+        }
         ft = {
             _fold(r): r["base_mae"]
             for r in feature_rows
-            if r["endpoint"] == ep and not r.get("skip_reason")
+            if r["endpoint"] == ep and not r.get("skip_reason") and r["split"] in HEADLINE_SPLITS
         }
-        cells = sel(rows, endpoint=ep, aux=AUX, **FROZEN)
+        cells = sel(rows, splits=HEADLINE_SPLITS, endpoint=ep, aux=AUX, **FROZEN)
         if not cells:
             continue
         jn = {_fold(r): r["base_mae"] for r in cells}
@@ -367,7 +459,7 @@ def learnability(rows, endpoint: str) -> float:
     The confound `docs/14` exists to break. Measured on the unadapted anchor model so it is a
     property of the endpoint rather than of the adaptation.
     """
-    cells = sel(rows, endpoint=endpoint, aux=AUX, **ANCHOR)
+    cells = sel(rows, splits=HEADLINE_SPLITS, endpoint=endpoint, aux=AUX, **ANCHOR)
     by_fold: dict = collections.defaultdict(list)
     for r in cells:
         by_fold[_fold(r)].append(r["base_mae"])
@@ -409,8 +501,8 @@ def section_adme(adme_rows, main_rows):
     )
     table = []
     for ep in [e for e in ORDER if e in ADME]:
-        cells = sel(ok, endpoint=ep, aux=AUX, **FROZEN)
-        floor = sel(ok, endpoint=ep, aux=FLOOR, **FROZEN)
+        cells = sel(ok, splits=HEADLINE_SPLITS, endpoint=ep, aux=AUX, **FROZEN)
+        floor = sel(ok, splits=HEADLINE_SPLITS, endpoint=ep, aux=FLOOR, **FROZEN)
         if not cells:
             continue
         g, lo, hi = ci([gself(r) for r in cells], cells)
@@ -430,7 +522,7 @@ def section_adme(adme_rows, main_rows):
     rows_all = []
     for ep in ORDER:
         src = ok if ep in ADME else main_ok
-        cells = sel(src, endpoint=ep, aux=AUX, **FROZEN)
+        cells = sel(src, splits=HEADLINE_SPLITS, endpoint=ep, aux=AUX, **FROZEN)
         if cells:
             rows_all.append(
                 (
@@ -479,18 +571,26 @@ def main() -> int:
     if not feature_rows:
         print(f"note: {args.feature} absent; the cLogP-feature baseline column will be blank\n")
 
-    ok = section_grid(rows)
+    adme_rows = load(args.adme) if Path(args.adme).exists() else []
+    if not adme_rows:
+        print(f"note: {args.adme} absent; the axis is the five endpoints of docs/13 alone\n")
+
+    # The endpoint-generic sections take BOTH runs. They used to see paper_main only, so the four
+    # Biogen endpoints printed "no cells at the frozen recipe" in the headline table while section
+    # 2b, which merged them, reported nine -- two tables in one report disagreeing about how many
+    # endpoints exist. `sel` filters by endpoint, so merging is sound; the ADME-specific section
+    # still gets its own file.
+    ok = section_grid(rows + adme_rows)
     section_health(args.main.replace(".jsonl", "_curves.jsonl"))
     headline = section_headline(ok, feature_rows)
+    section_rigor(ok)
     section_dose(headline)
     section_baselines(ok, feature_rows)
     section_sensitivity(ok)
     section_blind_rule(ok)
     section_robustness(ok)
-    if Path(args.adme).exists():
-        section_adme(load(args.adme), rows)
-    else:
-        print(f"\nnote: {args.adme} absent; the docs/14 ADME section is skipped")
+    if adme_rows:
+        section_adme(adme_rows, rows)
     return 0
 
 
