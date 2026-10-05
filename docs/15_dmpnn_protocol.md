@@ -334,3 +334,48 @@ scatter kernels, or both. For the claim §7.3 actually makes — that the dose-r
 transport — the present evidence is adequate, because a null measured with a noisy instrument is
 still a null and noise of this size would, if anything, manufacture apparent effects rather than
 hide them.
+
+## 9.3 Where the nondeterminism comes from, traced
+
+Not inferred — isolated to one operation and demonstrated.
+
+**The op.** `models/trunks.py` aggregates messages with `index_add_`: line 77 and 83 (D-MPNN
+message passing, once per depth iteration), line 131 (GINE), and **line 143, the atom → molecule
+readout**, which every graph forward pass executes regardless of depth. On CUDA, `index_add_` is
+implemented with **atomic adds**: many threads accumulate into the same row, the order in which
+their atomics commit depends on warp scheduling, and floating-point addition is **not
+associative**, so the sum differs in its last bits between runs. `index_select` (lines 73, 78, 130)
+is deterministic forward, but its *backward* is a scatter-add, so the backward pass contributes too.
+
+Measured directly, repeating the exact op on **identical inputs** (12k bonds → 4k atoms, hidden
+300, torch 2.13.0+cu130):
+
+```
+index_add_ repeated 6x on identical inputs: bitwise equal to run 1 -> [False × 5]
+  max abs difference across repeats: 9.537e-07
+```
+
+**The amplification, in three stages.** The curves files make it visible, because the selection and
+transport runs trained 12 trunks twice at identical settings:
+
+1. **Epoch 0 already differs** in all 12 trunks — train loss by 9.4e-10 to 2.1e-4. Initialisation is
+   CPU-RNG seeded and identical, so divergence begins in the very first GPU forward/backward.
+2. **The optimiser amplifies it.** One trunk: 2.0e-5 at epoch 0 → 2.1e-4 at epoch 1 → 6.3e-4 at
+   epoch 4. A chaotic trajectory, as any gradient-descent path is.
+3. **Early stopping turns drift into a discrete jump.** Patience 12 on validation MAE picks the kept
+   epoch, and in **4 of 12 trunks the two runs kept different epochs** — 51 vs 36, 49 vs 38, 32 vs
+   36 — restoring entirely different snapshots.
+
+And the subtlety that explains the rest: in the other 8 trunks the two runs kept the **same epoch
+number** and still differ by 0.5–1.4 points of gain. Keeping epoch 54 does not mean keeping the same
+weights — the trajectories separated at epoch 0, so "epoch 54" names a different model in each run.
+
+**It is fixable.** `torch.use_deterministic_algorithms(True)` makes the op bitwise reproducible on
+this build (verified: 3/3 repeats identical), at an op-level cost of **4.3×** on that scatter
+(15.2 µs → 65.6 µs for the shape above). A depth-3 D-MPNN runs ~4 of these per forward pass plus the
+readout, so that is an op-level figure and not an end-to-end estimate — but it means a reproducible
+graph-encoder arm is available for the price of a slower one, which is the right trade if the paper
+ever quotes a GNN number per cell rather than pooled.
+
+This is also why `CLAUDE.md` says to verify GNN changes by record-schema identity and resume
+idempotency rather than by golden values: with atomics on, there are no golden values to diff.
