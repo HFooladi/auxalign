@@ -34,7 +34,14 @@ class RawFile:
 
 
 # TDC's ADME/Tox groups are fetched through the package, which writes a `.tab` per dataset. The
-# snippet is the acquisition instruction; the sha256 pins the revision we measured.
+# snippet is the acquisition instruction; the sha256 pins the revision we measured. The files were
+# written 2026-06-05..08 in the sibling project `focalign`, whose uv.lock pins PyTDC 1.1.15. That is
+# the best available statement of the package version; a different PyTDC may export a file with
+# other column names (ld50_zhu and clearance_microsome carry the older `X`/`ID` headers) and so a
+# different hash, which is exactly what the sha256 is here to catch.
+TDC_PACKAGE = "PyTDC 1.1.15"
+
+
 def _tdc(name: str, group: str, path: str, sha: str, lines: int) -> RawFile:
     return RawFile(
         path=path,

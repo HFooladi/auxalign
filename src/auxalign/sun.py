@@ -120,6 +120,12 @@ SUN_DIM_FIELDS += SUN_PROVENANCE_FIELDS
 # row that rule can only be evaluated by joining the curve file on `is_best`.
 SUN_MODEL_FIELDS = ["val_mae", "test_mae", "best_epoch", "n_epochs"]
 
+# Which molecules a cell was scored on. `n_eval < n_test_fold` means the cell read a fixed
+# subsample (`instance_cap`), which every per-molecule quantity on the row inherits -- base_mae,
+# ttt_mae, the floor, the bins. `test_fold_sha` is `Endpoint.fold_sha("test")`, the same digest the
+# deposited fold carries, so a row is tied to a fold by content rather than by a (split, seed) label.
+SUN_FOLD_FIELDS = ["n_test_fold", "n_eval", "test_fold_sha"]
+
 SUN_AUX_FIT_FIELDS = [
     "aux_loss_train",
     "aux_loss_val",
@@ -166,6 +172,8 @@ def sun_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "
         rec[k] = _clean(measures.get(k, float("nan")))
     for k in SUN_MODEL_FIELDS + SUN_AUX_FIT_FIELDS:
         rec[k] = _clean(measures.get(k, float("nan")))
+    for k in SUN_FOLD_FIELDS:
+        rec[k] = _clean(measures.get(k))
     rec["skip_reason"] = skip_reason
     return rec
 
@@ -194,6 +202,19 @@ def curve_record(dims: dict, row: dict, *, best_epoch: int, aux_floor_val=float(
     rec["is_best"] = bool(row["epoch"] == best_epoch)
     rec["aux_floor_val"] = _clean(aux_floor_val)
     return rec
+
+
+def eval_rows(test, instance_cap: int | None) -> np.ndarray:
+    """The test rows a cell is scored on: the whole fold, or a fixed subsample of `instance_cap`.
+
+    One implementation, because anything compared against a cell's `base_mae` -- a train-mean
+    predictor's MAE, say -- has to be computed on exactly these rows. `scripts/paper_results.py`
+    once divided a capped `base_mae` by a full-fold trivial MAE.
+    """
+    rows = np.asarray(test, dtype=int)
+    if instance_cap is not None and len(rows) > instance_cap:
+        rows = np.sort(np.random.default_rng(12345).choice(rows, instance_cap, replace=False))
+    return rows
 
 
 # ----------------------------------------------------------------------------- spec --
@@ -235,7 +256,10 @@ class SunSpec:
     ttt_lrs: list[float] | None = None
     ttt_optimizer: str = "sgd"
 
-    instance_cap: int = 256
+    # The most test molecules a cell is scored on; a larger fold is subsampled with a fixed RNG.
+    # None scores the WHOLE test fold, which is what the paper reports (docs/13 §9): a cap is a
+    # cost control, and a headline measured on 256 of 924 molecules invites the question of why.
+    instance_cap: int | None = 256
     epochs: int = 60
     patience: int = 12
     device: str = "cpu"
@@ -569,9 +593,14 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
         "val_mean_sim": summary.get("val_mean_sim"),
     }
 
-    rows = np.asarray(ep.test, dtype=int)
-    if len(rows) > spec.instance_cap:
-        rows = np.sort(np.random.default_rng(12345).choice(rows, spec.instance_cap, replace=False))
+    rows = eval_rows(ep.test, spec.instance_cap)
+    fold = {
+        "n_test_fold": len(ep.test),
+        "n_eval": len(rows),
+        "test_fold_sha": ep.fold_sha("test"),
+    }
+    if spec.instance_cap is None and fold["n_eval"] != fold["n_test_fold"]:
+        raise AssertionError(f"uncapped run scored {fold['n_eval']} of {fold['n_test_fold']}")
 
     # A joint trunk speaks ONLY for its own objective: the other heads never entered the objective,
     # so measuring them here would report alignment against an uncalibrated head, which docs/01 §2
@@ -634,6 +663,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
             # The training-time aux fit belongs on the row: `aux_informative_val` is what says the
             # aux task generalized rather than being memorized on the train fold.
             m.update(scores)
+            m.update(fold)
             m.update({k: fit[k] for k in SUN_AUX_FIT_FIELDS if k in fit})
             ckpt.append(sun_record(d, m))
             for row in m.get("_bins") or []:

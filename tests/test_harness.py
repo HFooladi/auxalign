@@ -378,3 +378,48 @@ def test_load_records_detects_format_by_content_not_extension(tmp_path):
     p = tmp_path / "empty.jsonl"
     p.write_text("")
     assert load_records(str(p)) == []
+
+
+@pytest.mark.unit
+def test_fold_sha_names_the_set_not_the_order():
+    """The digest a result row and a deposited fold share: content, not index order."""
+    import numpy as np
+
+    from auxalign.data.loaders import synthetic
+
+    ep = synthetic()
+    a = ep.fold_sha("test")
+    ep.test = np.asarray(ep.test)[::-1]
+    assert ep.fold_sha("test") == a
+    assert ep.fold_sha("val") != a
+
+
+@pytest.mark.unit
+def test_umap_labels_refuse_a_different_toolchain_or_input(tmp_path):
+    """A UMAP embedding is not reproducible across library versions. The cache used to serve
+    whatever labels it held; it must now refuse rather than silently re-point a split."""
+    import numpy as np
+
+    from auxalign.data.splits import _load_umap_labels, _save_umap_labels
+
+    path = str(tmp_path / "umap_x.npz")
+    labels = np.arange(10) % 3
+    _save_umap_labels(path, labels, "umap-learn==0.5.12", "abc")
+    assert (_load_umap_labels(path, "umap-learn==0.5.12", "abc") == labels).all()
+    with pytest.raises(RuntimeError, match="computed under"):
+        _load_umap_labels(path, "umap-learn==0.5.13", "abc")
+    with pytest.raises(RuntimeError, match="different input matrix"):
+        _load_umap_labels(path, "umap-learn==0.5.12", "xyz")
+
+
+@pytest.mark.unit
+def test_legacy_umap_labels_are_stamped_not_recomputed(tmp_path):
+    import numpy as np
+
+    from auxalign.data.splits import _load_umap_labels
+
+    path = str(tmp_path / "umap_legacy.npz")
+    np.savez_compressed(path, labels=np.arange(6))
+    assert (_load_umap_labels(path, "tc", "sha") == np.arange(6)).all()
+    d = np.load(path)
+    assert str(d["toolchain"]) == "tc" and str(d["x_sha"]) == "sha"

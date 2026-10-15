@@ -80,7 +80,13 @@ def endpoint_from_arrays(
     y = y_raw[keep]
     was_multi = cur.was_multicomponent[keep]
 
-    tr, va, te = make_split(split, X=X, smiles=smiles, n=len(X), frac=frac, seed=seed)
+    # The UMAP split always embeds the Morgan bits, whatever the model's input featurizer. A split
+    # is a property of the MOLECULES, and the cLogP-as-feature baseline is only paired with the
+    # Morgan run if both see the same folds. Before 2026-10-15 this passed `X` and got away with it
+    # only because the label cache is keyed on SMILES, so whichever featurizer ran first decided
+    # the folds for both.
+    X_split = X if featurizer == "morgan" else featurize(name, smiles, "morgan")[0]
+    tr, va, te = make_split(split, X=X_split, smiles=smiles, n=len(X), frac=frac, seed=seed)
 
     if subsample_train is not None and subsample_train < len(tr):
         tr = np.random.default_rng(1000 + seed).permutation(tr)[:subsample_train]

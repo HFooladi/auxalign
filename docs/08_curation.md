@@ -102,7 +102,7 @@ metal" passes it. Only auditing the *discarded* fragments catches them.
 
 ## What it cost
 
-| endpoint | raw → v1 | kept | multicomponent | merged groups | conflict groups | `\|r(cLogP,y)\|` |
+| endpoint | raw → v1 | kept | multicomponent | rows merged | conflict groups | `\|r(cLogP,y)\|` |
 |---|---|---|---|---|---|---|
 | esol_measured | 1128 → 1113 | 98.7% | 0 | 12 | 1 | 0.828 → 0.826 |
 | aqsoldb | 9982 → **8808** | 88.2% | 515 | 368 | 103 | **0.609 → 0.720** |
@@ -110,6 +110,10 @@ metal" passes it. Only auditing the *discarded* fragments catches them.
 | ld50_zhu | 7385 → 7338 | 99.4% | 0 | 38 | 4 | 0.221 → 0.221 |
 | caco2_wang | 910 → 820 | 90.1% | 9 | 85 | 1 | 0.354 → 0.333 |
 | clearance_microsome | 1102 → 1088 | 98.7% | 0 | 14 | 0 | 0.090 → 0.092 |
+
+"Rows merged" counts input rows folded into a duplicate group (Caco-2: 85 rows in 61 groups); it
+was headed "merged groups" until 2026-10-15. The four Biogen endpoints, which this table predates,
+are in `docs/16_paper_data.md` §3: no duplicates, no conflicts, no structural rejections.
 
 AqSolDB drop reasons: `no_organic_parent=367, label_conflict=277, metal_or_exotic_counterion=158,
 too_small=2, unparseable=2`.

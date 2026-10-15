@@ -75,6 +75,20 @@ class Endpoint:
             self._graphs = [smiles_to_graph(s) for s in self.smiles]
         return self._graphs
 
+    def fold_sha(self, which: str) -> str:
+        """SHA-256 of one fold's SMILES, sorted and newline-joined -- the fold's identity.
+
+        Order-free, so it names the SET of molecules however a splitter happened to order the
+        indices, and SMILES rather than indices because an index only means something against one
+        curation of one raw file. `scripts/prepare_deposit.py` writes the same digest into every
+        deposited fold, which is what lets a result row be matched to the exact fold it was
+        measured on rather than to a (split, seed) label that a library upgrade could re-point.
+        """
+        import hashlib
+
+        smi = sorted(self.smiles[int(i)] for i in self.idx(which))
+        return hashlib.sha256("\n".join(smi).encode()).hexdigest()
+
     @property
     def n_features(self) -> int:
         return int(self.X.shape[1])

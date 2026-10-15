@@ -338,3 +338,26 @@ prediction is the single most suspect move available here, so:
 The paper should therefore say that the registered threshold was too coarse for an effect this
 small, that the prediction fails under one convention and holds under the other, and that the
 molecule-level evidence is what settles it. That is three sentences and it is the honest version.
+
+---
+
+# 11. Amendment, 2026-10-15: score the whole test fold — committed before the re-run
+
+The same amendment as `docs/13` §9, for the same reason. `paper_adme.yaml` scored at most 256 test
+molecules per cell, which subsampled 40 of 60 folds:
+
+- all 15 rlm_fang folds
+- 14 hlm_fang folds (237–371 molecules)
+- 11 mdr1_er_fang folds
+
+solubility_fang (159–218) was never touched. `paper_adme_full.yaml` changes `name` and
+`instance_cap: null` only. The run uses the same host, preflight and row-by-row gate as docs/13 §9.
+
+**Expected, before the run:**
+
+- Training is bitwise unchanged on all 16,800 cells.
+- solubility_fang is bitwise unchanged everywhere, and mdr1_er_fang umap seeds 1–4 likewise.
+- The four frozen-point gains move by less than their clustered CI half-widths: these folds exceed
+  the cap by at most 45%, so the subsample already held 69–100% of each fold.
+- The confound statistics of §9.3 keep their signs.
+- Prediction 1's two readings (§10.1) are re-scored on the full fold and reported as they come out.

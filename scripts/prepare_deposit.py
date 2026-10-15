@@ -55,19 +55,16 @@ RECORDS = [
     ("results/sun_split_mlp.jsonl", "split-point study across endpoints"),
 ]
 
-PAPER_ENDPOINTS = [
-    "aqsoldb",
-    "hlm_fang",
-    "rlm_fang",
-    "lipophilicity",
-    "solubility_fang",
-    "caco2_wang",
-    "ld50_zhu",
-    "clearance_microsome",
-    "mdr1_er_fang",
-]
-SPLITS = ["random", "scaffold", "umap"]
-SEEDS = [0, 1, 2, 3, 4]
+from auxalign.data.paper_folds import (  # noqa: E402  (after the sys.path insert)
+    FOLDS,
+    PAPER_ENDPOINTS,
+    PAPER_SEEDS,
+    PAPER_SPLITS,
+    fold_id,
+    fold_pin,
+    load_pins,
+    sha_of_smiles,
+)
 
 
 def sha256_of(path: Path, chunk: int = 1 << 20) -> str:
@@ -83,37 +80,50 @@ def export_folds(out: Path) -> list[Path]:
 
     SMILES rather than row indices on purpose: an index is only meaningful against one curation
     version of one raw file, so it silently rots. A SMILES list is self-describing.
+
+    Every fold is checked against its committed pin (`auxalign/data/paper_folds.json`) before it is
+    written, and an existing file is checked rather than skipped: until 2026-10-15 an existing file
+    was kept unread, so a stale fold could never be refreshed or even noticed. A mismatch is an
+    error, never an overwrite -- the deposit is the authority the paper's numbers point at.
     """
     from auxalign.data.loaders import load_endpoint
 
     (out / "folds").mkdir(parents=True, exist_ok=True)
+    pins = load_pins()
     written = []
     for ep_name in PAPER_ENDPOINTS:
-        for split in SPLITS:
-            for seed in SEEDS:
-                dest = out / "folds" / f"{ep_name}_{split}_seed{seed}.json"
-                if dest.exists():
-                    written.append(dest)
-                    continue
+        for split in PAPER_SPLITS:
+            for seed in PAPER_SEEDS:
+                fid = fold_id(ep_name, split, seed)
+                dest = out / "folds" / f"{fid}.json"
                 ep = load_endpoint(ep_name, split=split, seed=seed)
+                pin = fold_pin(ep)
+                if pin != pins[fid]:
+                    raise SystemExit(f"{fid}: the loaded fold does not match its committed pin")
                 smi = list(ep.smiles)
-                dest.write_text(
-                    json.dumps(
-                        {
-                            "endpoint": ep_name,
-                            "split": split,
-                            "seed": seed,
-                            "curation": ep.curation,
-                            "featurizer": ep.featurizer,
-                            "y_mean": ep.y_mean,
-                            "y_std": ep.y_std,
-                            "train": [smi[i] for i in ep.train],
-                            "val": [smi[i] for i in ep.val],
-                            "test": [smi[i] for i in ep.test],
-                        },
-                        indent=0,
-                    )
-                )
+                record = {
+                    "endpoint": ep_name,
+                    "split": split,
+                    "seed": seed,
+                    "curation": ep.curation,
+                    "featurizer": ep.featurizer,
+                    "y_mean": ep.y_mean,
+                    "y_std": ep.y_std,
+                    "train": [smi[i] for i in ep.train],
+                    "val": [smi[i] for i in ep.val],
+                    "test": [smi[i] for i in ep.test],
+                    # The digest each result row carries as `test_fold_sha` (sorted SMILES).
+                    **{f"sha_{w}": pin[f"sha_{w}"] for w in FOLDS},
+                }
+                if dest.exists():
+                    old = json.loads(dest.read_text())
+                    for w in FOLDS:
+                        if sha_of_smiles(old[w]) != pin[f"sha_{w}"]:
+                            raise SystemExit(f"{dest}: deposited {w} fold differs from the pin")
+                    if all(k in old for k in record) and old == json.loads(json.dumps(record)):
+                        written.append(dest)
+                        continue
+                dest.write_text(json.dumps(record, indent=0))
                 written.append(dest)
                 print(f"  folds: {dest.name} ({len(ep.train)}/{len(ep.val)}/{len(ep.test)})")
     return written
@@ -178,6 +188,20 @@ def main() -> int:
             f"| `folds/` | {len(extra)} files | realised train/val/test SMILES per "
             "endpoint x split x seed |",
         ]
+    from auxalign.data.manifest import RAW_FILES, TDC_PACKAGE
+
+    readme += [
+        "",
+        "## Raw inputs (not redistributed; verify with `auxalign fetch-data`)",
+        "",
+        f"TDC files were exported with {TDC_PACKAGE}.",
+        "",
+        "| dataset | sha256 | source |",
+        "|---|---|---|",
+    ]
+    readme += [
+        f"| `{k}` | `{f.sha256}` | {f.source} |" for k, f in RAW_FILES.items() if k != "esol"
+    ]
     readme += [
         "",
         "## Why the fold assignments are included",

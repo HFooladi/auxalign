@@ -1,0 +1,72 @@
+# paper_adme, scored on the WHOLE test fold. Identical to paper_adme.yaml except `name` and `instance_cap`.
+#
+# AMENDMENT, 2026-10-15 (docs/13 §9, docs/14 §11). paper_adme.yaml capped every cell at 256 test molecules,
+# so on aqsoldb, lipophilicity, ld50_zhu, hlm, rlm and most mdr1 folds every per-molecule number --
+# base MAE, post-TTT MAE, the floor, the bins -- was read off a fixed subsample of a fold of up to
+# 924. The paper reports the full fold. `instance_cap: null` means no cap, and the driver asserts
+# that every row scored all of `n_test_fold` (`n_eval`, `test_fold_sha` are on every row).
+#
+# Nothing else changes: same grid, same frozen point, same seeds. A new `name` because `instance_cap`
+# is a provenance field and the guard refuses to mix it into the capped file; the capped run stays
+# on disk as the SI subsample-agreement check.
+#
+# ---- the original header follows, unchanged ----
+#
+# The Biogen ADME run: the same recipe, transported to four endpoints on ONE molecule set.
+#
+# PROTOCOL IS PRE-REGISTERED in docs/14_adme_protocol.md, committed before this runs.
+# scripts/run_paper_adme.sh refuses to launch until that file is committed and clean.
+#
+# WHY THIS RUN IS NECESSARY. Across the five endpoints of paper_main, |corr(clogp, y)| is collinear
+# with how learnable the endpoint is (Spearman +0.90), and gain tracks learnability at +0.80 against
+# the axis's +0.90. So "gain tracks cLogP relatedness" and "gain tracks how well the model fits at
+# all" make the same prediction there and cannot be separated. These four endpoints are measured on
+# the same ~3.5k compounds by one company, which holds dataset size, chemical space, assay
+# provenance, curation and splits fixed -- and on them the axis and learnability come apart
+# (Spearman -0.40). mdr1_er_fang is the decisive cell: LEAST cLogP-related (0.036) and MOST
+# learnable (31.5% over a train-mean predictor on a validation-fold ridge probe). A clear gain there
+# falsifies the correlation claim; a null there cannot be blamed on a weak model.
+#
+# NOTHING IS RE-TUNED. The frozen point is docs/13's, unchanged: joint, architecture (2,2),
+# aux_weight 1.0, instance, K=30, lr 1e-3, trunk-only. This is a transport test. Everything else in
+# this grid is SENSITIVITY around that point, exactly as in paper_main -- never selection.
+#
+# The two plasma-protein-binding columns of the same CSV are deliberately NOT here: 194 and 168
+# measurements give a ~17-molecule test fold. They carry the high end of the axis (|r| 0.68, 0.61),
+# so excluding them is a real cost, taken deliberately (docs/14 section 1).
+#
+# 16,800 cells over 3,780 trained models -- the paper_main grid with only the endpoint list changed.
+# Measured cost model (docs/12, sun logs): a trunk is n x 0.4 ms; an instance TTT cell is ~1.6 s at
+# K=10 and ~4.1 s at K=30 once the test fold exceeds instance_cap=256. Test folds here are 310/306/
+# 265/218 [sic: in endpoint order they are 310/306/218/265], so three of four saturate the cap: ~16-19 GPU-h, ~5 h wall sharded one endpoint per card.
+
+name: paper_adme_full
+endpoints: [hlm_fang, rlm_fang, solubility_fang, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+regimes: [probe, joint]
+aux_weights: [0.3, 1.0, 3.0, 10.0]
+aux_tasks: [clogp, null_random]
+
+# Identical to paper_main: the capacity-conserved diagonal at total depth 4 plus the branch_depth=0
+# control row. (2,2) is the frozen choice; (2,0) is the production shape the "standard practice"
+# comparison is paired against.
+architectures:
+  mlp: [[4, 0], [3, 1], [2, 2], [1, 3], [3, 0], [2, 0], [1, 0]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [10, 30]
+ttt_lrs: [0.001, 0.01]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+record_curves: true

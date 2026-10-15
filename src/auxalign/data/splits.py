@@ -23,6 +23,55 @@ Frac = tuple[float, float, float]
 DEFAULT_FRAC: Frac = (0.8, 0.1, 0.1)
 
 
+# The packages whose numerics decide a UMAP embedding. The cache key is content + seed +
+# hyperparameters only, so before 2026-10-15 a toolchain upgrade would silently keep serving labels
+# computed under the old one, and a fresh machine would compute different ones -- with nothing on
+# disk to say which happened. The labels are therefore stamped with the toolchain and a hash of the
+# embedded matrix, and a mismatch on load is an error rather than a recompute: the realised folds
+# are deposited (scripts/prepare_deposit.py) and are the authority, so silently replacing them with
+# a new embedding would detach every result from the folds it was measured on.
+_UMAP_PACKAGES = ("umap-learn", "pynndescent", "numba", "scikit-learn", "numpy")
+
+
+def _umap_toolchain() -> str:
+    from importlib.metadata import version
+
+    return ";".join(f"{p}=={version(p)}" for p in _UMAP_PACKAGES)
+
+
+def _save_umap_labels(path: str, labels: np.ndarray, toolchain: str, x_sha: str) -> None:
+    # Atomic write. NB: the temp name must end in .npz, else np.savez appends the suffix and
+    # os.replace looks for a file that does not exist (a real bug focalign hit).
+    tmp = f"{path}.tmp{os.getpid()}.npz"
+    np.savez_compressed(tmp, labels=labels, toolchain=np.array(toolchain), x_sha=np.array(x_sha))
+    os.replace(tmp, path)
+
+
+def _load_umap_labels(path: str, toolchain: str, x_sha: str) -> np.ndarray:
+    d = np.load(path)
+    labels = d["labels"]
+    if "toolchain" not in d:
+        # Written before the stamp existed. Every such file on the reference host was produced
+        # under the uv.lock pinned since 2026-08-10 and the Morgan matrix (make_split always passes
+        # it), so stamping it with the current values records what was true. A host whose
+        # toolchain differs from the lock gets the deposited folds instead, not a stamp.
+        _save_umap_labels(path, labels, toolchain, x_sha)
+        return labels
+    stored_tc, stored_x = str(d["toolchain"]), str(d["x_sha"])
+    if stored_x != x_sha:
+        raise RuntimeError(
+            f"{path}: UMAP labels were computed on a different input matrix "
+            f"(x_sha {stored_x[:12]} != {x_sha[:12]}); the split is not the one on disk"
+        )
+    if stored_tc != toolchain:
+        raise RuntimeError(
+            f"{path}: UMAP labels were computed under {stored_tc}, this environment is "
+            f"{toolchain}. A UMAP embedding is not reproducible across these versions; use the "
+            "deposited folds or restore the locked environment (uv sync), never a silent recompute"
+        )
+    return labels
+
+
 def _grouped_assign(groups: list[list[int]], n: int, frac: Frac, seed: int):
     """Assign whole groups to folds, largest first, so train holds the common chemistry.
 
@@ -81,8 +130,10 @@ def umap_split(
     content = hashlib.md5("\x01".join(smiles_list).encode()).hexdigest()[:8]
     key = hashlib.md5(f"umap|{content}|s{seed}|c{n_clusters}|nn100|md0.1".encode()).hexdigest()[:12]
     path = os.path.join(CACHE_DIR, f"umap_{key}.npz")
+    toolchain = _umap_toolchain()
+    x_sha = hashlib.sha256(np.ascontiguousarray(X, dtype=np.float32).tobytes()).hexdigest()
     if os.path.exists(path):
-        labels = np.load(path)["labels"]
+        labels = _load_umap_labels(path, toolchain, x_sha)
     else:
         from sklearn.cluster import AgglomerativeClustering
         from umap import UMAP
@@ -120,11 +171,7 @@ def umap_split(
         if n_ok < n:
             labels[~finite] = labels.max() + 1
 
-        # Atomic write. NB: the temp name must end in .npz, else np.savez appends the suffix and
-        # os.replace looks for a file that does not exist (a real bug focalign hit).
-        tmp = f"{path}.tmp{os.getpid()}.npz"
-        np.savez_compressed(tmp, labels=labels)
-        os.replace(tmp, path)
+        _save_umap_labels(path, labels, toolchain, x_sha)
 
     groups: dict[int, list[int]] = {}
     for i, c in enumerate(labels):

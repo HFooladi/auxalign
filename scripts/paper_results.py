@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from auxalign.figures import CLOGP_DOMINANCE, SHIFTED  # noqa: E402
 from auxalign.stats.clustered import cluster_bootstrap_ci  # noqa: E402
+from auxalign.stats.paper_quality import learnability as _learnability  # noqa: E402
 from auxalign.stats.pooled import _trunk_key, divergent  # noqa: E402
 
 # docs/13, table 2. Nothing here is re-chosen per endpoint.
@@ -306,6 +307,12 @@ def section_baselines(rows, feature_rows):
         jn = {_fold(r): r["base_mae"] for r in cells}
         jt = {_fold(r): r["ttt_mae"] for r in cells}
         keys = sorted(set(anc) & set(ft) & set(jt))
+        # Paired only if both runs scored the same molecules. The feature baseline is its own file,
+        # so nothing else stops a capped baseline being paired with an uncapped recipe.
+        caps = {r.get("instance_cap", "<missing>") for r in feature_rows if r["endpoint"] == ep}
+        caps |= {r.get("instance_cap", "<missing>") for r in cells}
+        if len(caps) > 1:
+            raise SystemExit(f"{ep}: baseline and recipe were scored under instance_cap {caps}")
         std = np.mean([anc[k] for k in keys])
         # Paired: the mean of per-fold improvements. `pooled` is the ratio of the pooled means,
         # which weights folds by their MAE and is what an earlier version of this table printed;
@@ -322,6 +329,47 @@ def section_baselines(rows, feature_rows):
     print("  cLogP cannot also be the aux task there (it would predict its own input).")
     print("  The two `vs standard` columns are means of per-fold improvements, paired by")
     print("  (split, seed); `pooled` is the same comparison on the pooled means, for reference.")
+
+
+# ------------------------------------------------------- 4b. capped vs full fold --
+def section_cap_agreement(full_rows, capped_rows):
+    """Does scoring 256 molecules instead of the whole test fold change the headline?
+
+    The SI check for docs/13 §9 / docs/14 §11. Same trained models (the preflight proves training
+    is bitwise identical), so the per-cell difference is purely which test molecules were scored.
+    Folds of <= 256 molecules were never subsampled and must agree exactly.
+    """
+    print("\n=== 4b. Capped (256) vs full test fold, at the frozen recipe, shifted splits ===")
+    key = ("endpoint", "split", "seed", "aux")
+    capped = {
+        tuple(r[k] for k in key): r for r in sel(capped_rows, splits=HEADLINE_SPLITS, **FROZEN)
+    }
+    print(
+        f"  {'endpoint':22s} {'aux':12s} {'n folds':>7s} {'capped':>8s} {'full':>8s} "
+        f"{'full-capped':>12s} {'95% CI':>18s} {'exact on uncapped folds':>24s}"
+    )
+    for ep in ORDER:
+        for aux in (AUX, FLOOR):
+            pairs = [
+                (r, capped[tuple(r[k] for k in key)])
+                for r in sel(full_rows, splits=HEADLINE_SPLITS, endpoint=ep, aux=aux, **FROZEN)
+                if tuple(r[k] for k in key) in capped
+            ]
+            if not pairs:
+                continue
+            diff = [gself(f) - gself(c) for f, c in pairs]
+            m, lo, hi = ci(diff, [f for f, _ in pairs])
+            small = [(f, c) for f, c in pairs if c["n"] == f["n_test_fold"]]
+            exact = all(f["delta_mae"] == c["delta_mae"] for f, c in small)
+            print(
+                f"  {ep:22s} {aux:12s} {len(pairs):>7d} "
+                f"{np.mean([gself(c) for _, c in pairs]):>+7.2f}% "
+                f"{np.mean([gself(f) for f, _ in pairs]):>+7.2f}% {m:>+11.2f}% "
+                f"[{lo:>+6.2f}, {hi:>+6.2f}] "
+                f"{(('yes' if exact else 'NO') + f' ({len(small)})') if small else '-':>24s}"
+            )
+    print("  Gain in % of unadapted MAE. A difference whose CI spans 0 means the cap did not move")
+    print("  the result; the last column must read `yes` wherever a fold was never subsampled.")
 
 
 # --------------------------------------------------------------- 5. sensitivity --
@@ -434,45 +482,15 @@ ADME_PREDICTED = {
 }
 
 
-def _trivial_mae(endpoint: str, split: str, seed: int) -> float:
-    """MAE of predicting the TRAIN mean on the test fold, in the endpoint's raw units.
-
-    `y` is stored standardised by the train fold, so `y_raw - y_mean == y_std * y`, and the
-    train-mean predictor's error is exactly `y_std * mean|y_test|`. Cached because the endpoints
-    are expensive to build and this is called once per fold.
-    """
-    from auxalign.data.loaders import load_endpoint
-
-    key = (endpoint, split, seed)
-    if key not in _TRIVIAL_CACHE:
-        ep = load_endpoint(endpoint, split=split, seed=seed)
-        _TRIVIAL_CACHE[key] = float(ep.y_std * np.abs(ep.y[ep.test]).mean())
-    return _TRIVIAL_CACHE[key]
-
-
-_TRIVIAL_CACHE: dict = {}
-
-
 def learnability(rows, endpoint: str) -> float:
     """How well the endpoint is fit at all: percent better than a train-mean predictor.
 
     The confound `docs/14` exists to break. Measured on the unadapted anchor model so it is a
-    property of the endpoint rather than of the adaptation.
+    property of the endpoint rather than of the adaptation. The train-mean MAE is read on the same
+    rows as `base_mae` (`auxalign.stats.paper_quality`); until 2026-10-15 it was the full fold
+    against a 256-molecule `base_mae`.
     """
-    cells = sel(rows, splits=HEADLINE_SPLITS, endpoint=endpoint, aux=AUX, **ANCHOR)
-    by_fold: dict = collections.defaultdict(list)
-    for r in cells:
-        by_fold[_fold(r)].append(r["base_mae"])
-    if not by_fold:
-        return float("nan")
-    return float(
-        np.mean(
-            [
-                100 * (1 - np.mean(v) / _trivial_mae(endpoint, sp, sd))
-                for (sp, sd), v in by_fold.items()
-            ]
-        )
-    )
+    return _learnability(rows, endpoint, splits=HEADLINE_SPLITS, anchor=ANCHOR, aux=AUX)
 
 
 def _partial_spearman(x, y, z) -> float:
@@ -561,6 +579,12 @@ def main() -> int:
     ap.add_argument("--main", default="results/paper_main.jsonl")
     ap.add_argument("--feature", default="results/paper_clogp_feature.jsonl")
     ap.add_argument("--adme", default="results/paper_adme.jsonl")
+    ap.add_argument(
+        "--capped",
+        nargs="*",
+        default=None,
+        help="capped record files to compare the main/adme runs against (section 4b)",
+    )
     args = ap.parse_args()
 
     if not Path(args.main).exists():
@@ -586,6 +610,9 @@ def main() -> int:
     section_rigor(ok)
     section_dose(headline)
     section_baselines(ok, feature_rows)
+    if args.capped:
+        capped = [r for p in args.capped for r in load(p)]
+        section_cap_agreement(ok, [r for r in capped if not r.get("skip_reason")])
     section_sensitivity(ok)
     section_blind_rule(ok)
     section_robustness(ok)

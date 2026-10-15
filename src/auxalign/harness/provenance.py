@@ -37,7 +37,9 @@ def guard(records, want: dict, *, path: str = "checkpoint", fields=None) -> None
     for r in records:
         if r.get("skip_reason"):
             continue
-        got = tuple((k, r.get(k)) for k in fields)
+        # A sentinel, not `.get(k)`: since `instance_cap: null` became a legal setting, a row
+        # MISSING the field would otherwise read as None and pass as a match.
+        got = tuple((k, r.get(k, "<missing>")) for k in fields)
         if dict(got) != {k: want[k] for k in fields}:
             bad[got] = bad.get(got, 0) + 1
     if not bad:

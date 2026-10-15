@@ -15,7 +15,7 @@ import hashlib
 import os
 
 import numpy as np
-from rdkit import Chem, RDLogger
+from rdkit import Chem, RDLogger, rdBase
 from rdkit.Chem import AllChem, Crippen
 from rdkit.Chem.Scaffolds import MurckoScaffold
 
@@ -136,9 +136,14 @@ def murcko_scaffolds(smiles_list) -> list[str]:
 def _content_key(name: str, smiles_list: list[str], featurizer: str) -> str:
     # Key on content as well as name: reusing a name for different molecules (a re-pulled CSV, a
     # filtered subset) must never return a stale cache, and morgan/rdkit2d must never collide.
+    # The RDKit version is in the key too, as it already is for the curation cache: a Morgan bit
+    # assignment or a descriptor can change between releases, and a cache that outlives the
+    # toolkit that wrote it would silently hand the old features to the new code.
     sig = f"r{FP_RADIUS}b{FP_BITS}" if featurizer == "morgan" else featurizer
     content = hashlib.md5("\x01".join(smiles_list).encode()).hexdigest()[:8]
-    return hashlib.md5(f"{name}|{sig}|{content}".encode()).hexdigest()[:12]
+    return hashlib.md5(f"{name}|{sig}|{content}|rdkit{rdBase.rdkitVersion}".encode()).hexdigest()[
+        :12
+    ]
 
 
 def featurize(name: str, smiles_list, featurizer: str = "morgan"):

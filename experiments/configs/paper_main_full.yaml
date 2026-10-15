@@ -1,0 +1,82 @@
+# paper_main, scored on the WHOLE test fold. Identical to paper_main.yaml except `name` and `instance_cap`.
+#
+# AMENDMENT, 2026-10-15 (docs/13 §9, docs/14 §11). paper_main.yaml capped every cell at 256 test molecules,
+# so on aqsoldb, lipophilicity, ld50_zhu, hlm, rlm and most mdr1 folds every per-molecule number --
+# base MAE, post-TTT MAE, the floor, the bins -- was read off a fixed subsample of a fold of up to
+# 924. The paper reports the full fold. `instance_cap: null` means no cap, and the driver asserts
+# that every row scored all of `n_test_fold` (`n_eval`, `test_fold_sha` are on every row).
+#
+# Nothing else changes: same grid, same frozen point, same seeds. A new `name` because `instance_cap`
+# is a provenance field and the guard refuses to mix it into the capped file; the capped run stays
+# on disk as the SI subsample-agreement check.
+#
+# ---- the original header follows, unchanged ----
+#
+# The cross-endpoint run the paper's headline rests on.
+#
+# PROTOCOL IS PRE-REGISTERED in docs/13_paper_protocol.md, committed before this runs.
+# scripts/run_paper_main.sh refuses to launch until that file is committed and clean.
+#
+# The question: does TTT on a fixed, computable auxiliary task (cLogP) lower error, and does the
+# benefit track |corr(cLogP, y)|? Five endpoints span 0.720 down to 0.092.
+#
+# WHY THIS RUN IS NECESSARY. sun_split_mlp.yaml overrode aux_tasks per endpoint to each endpoint's
+# own rank-1 task, substituting tpsa for caco2_wang and atom_count for ld50_zhu. So joint training
+# plus TTT WITH cLogP currently has 0 rows for caco2_wang, 100 for ld50_zhu (2 splits, one
+# architecture) and 175 each for lipophilicity and clearance -- against 13,835 for aqsoldb. Four of
+# the five points on the axis do not exist.
+#
+# THE FROZEN POINT, from docs/13: joint, architecture (2,2), aux_weight 1.0, instance, K=30,
+# lr 1e-3, trunk-only. Everything else in this grid is SENSITIVITY around that point, never
+# selection -- the architecture, aux_weight and K x lr axes exist to show the spread and to ask what
+# a validation-only rule would have chosen, not to choose.
+#
+# lambda is NOT aqsoldb's optimum. 10 was best there and made ld50_zhu's post-TTT MAE 3.55% WORSE
+# (results/sun_weights_report.txt), so the optimum does not transport. 0.3 and 10 bracket the frozen
+# 1.0 so the run can show where high lambda starts to hurt, per endpoint.
+#
+# `probe` is here as the "standard practice" baseline -- the model you would train today, unadapted.
+# Without it every comparison is TTT against the same jointly-trained model, and the paper could
+# never say the whole recipe beats current practice. One trunk per architecture; ~10% of the run.
+#
+# null_random is the floor and is not optional: it runs through the identical pipeline and is what
+# separates "cLogP's gradient helped" from "any second objective would have".
+#
+# mw/logp splits are deliberately absent: the floor reaches +12% on them (docs/12 section 5), so
+# they belong in the SI with that caveat rather than in the headline.
+#
+# 21,000 cells over 4,725 trained models. Measured cost model (docs/12, sun logs): a trunk is
+# n x 0.4 ms; an instance TTT cell is ~1.6 s at K=10 and ~4.1 s at K=30 regardless of dataset size,
+# because instance_cap caps it at 256 molecules. ~15 GPU-h, ~4-5 h wall sharded by endpoint.
+
+name: paper_main_full
+endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+regimes: [probe, joint]
+aux_weights: [0.3, 1.0, 3.0, 10.0]
+aux_tasks: [clogp, null_random]
+
+# The capacity-conserved diagonal at total depth 4, plus the branch_depth=0 control row. The control
+# is not optional: moving the split shortens the trunk AND deepens the branches at once, and only
+# (k,0) separates those. (2,2) is the frozen choice; (2,0) is today's production shape and the
+# anchor the "standard practice" comparison is paired against.
+architectures:
+  mlp: [[4, 0], [3, 1], [2, 2], [1, 3], [3, 0], [2, 0], [1, 0]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [10, 30]
+ttt_lrs: [0.001, 0.01]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+record_curves: true

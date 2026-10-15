@@ -262,3 +262,44 @@ def test_the_two_adapt_sets_actually_measure_different_things(tmp_path):
     assert by["trunk"]["ttt_mae"] != by["trunk+aux_head"]["ttt_mae"], (
         "the axis is recorded but never reaches the inner loop"
     )
+
+
+# ------------------------------------------------------------- which molecules were scored --
+def test_an_uncapped_run_scores_the_whole_test_fold(tmp_path):
+    """`instance_cap: null` is what the paper reports (docs/13 §9); every row must say so."""
+    from auxalign.data.loaders import load_endpoint
+
+    spec = _spec(tmp_path, regimes=["probe"], aux_tasks=["clogp"], instance_cap=None)
+    live = [r for r in run_sun(spec, log=lambda *a: None) if not r["skip_reason"]]
+    ep = load_endpoint("synthetic", split="mw", seed=0, curation="raw")
+    assert live
+    for r in live:
+        assert r["instance_cap"] is None
+        assert r["n_eval"] == r["n_test_fold"] == len(ep.test)
+        assert r["test_fold_sha"] == ep.fold_sha("test")
+
+
+def test_a_capped_run_records_that_it_read_a_subsample(tmp_path):
+    spec = _spec(tmp_path, regimes=["probe"], aux_tasks=["clogp"], instance_cap=8)
+    live = [r for r in run_sun(spec, log=lambda *a: None) if not r["skip_reason"]]
+    assert live and all(r["n_eval"] == 8 < r["n_test_fold"] for r in live)
+
+
+def test_an_uncapped_run_refuses_a_file_of_capped_rows(tmp_path):
+    """The cap changes every per-molecule number and is not a key field, so a resume across it
+    would interleave two evaluation sets under one key -- the provenance guard's whole job."""
+    run_sun(_spec(tmp_path, regimes=["probe"], aux_tasks=["clogp"]), log=lambda *a: None)
+    with pytest.raises(ValueError, match="instance_cap"):
+        run_sun(
+            _spec(tmp_path, regimes=["probe"], aux_tasks=["clogp"], instance_cap=None),
+            log=lambda *a: None,
+        )
+
+
+def test_a_row_missing_the_cap_is_not_read_as_uncapped():
+    """`r.get("instance_cap")` is None for a row that never recorded it -- the same value an
+    uncapped run writes. The guard must not mistake absence for agreement."""
+    from auxalign.harness.provenance import guard
+
+    with pytest.raises(ValueError):
+        guard([{"skip_reason": ""}], {"instance_cap": None}, fields=["instance_cap"])

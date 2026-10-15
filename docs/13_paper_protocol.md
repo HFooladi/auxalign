@@ -222,3 +222,45 @@ nothing there changes in substance. What it gains: Spearman(|r|, gain) over thes
 computed at the time, and that record stands as written. Where the convention changes an outcome,
 the change is stated in the section that reports it rather than by editing the scoring table —
 `docs/14` §10 does the same for its own prediction 1.
+
+---
+
+# 9. Amendment, 2026-10-15: score the whole test fold — committed before the re-run
+
+**What changes.** `paper_main.yaml` capped every cell at `instance_cap: 256` test molecules: any
+larger fold was scored on a fixed subsample (`rng(12345)`, sorted). That covered every fold of
+aqsoldb (882 and 559–924), lipophilicity (387–473) and ld50_zhu (590–770), 45 of 75. Every
+per-molecule quantity on those rows was read off the subsample: `base_mae`, `ttt_mae`, the gain,
+the floor, the bins, the anchor and the feature baseline. The cap was a cost control written into
+the grid at docs/12 time and never stated here, and a reviewer can rightly ask why the full test
+set was not reported. **The paper reports the full fold.**
+
+**What does not change.** Everything else: the grid, the frozen point, the seeds, the splits, the
+headline convention of §8. `experiments/configs/paper_main_full.yaml` and
+`paper_clogp_feature_full.yaml` differ from their sources in `name` and `instance_cap: null`
+only, and the driver asserts every row scored `n_eval == n_test_fold`.
+
+**Why it is the same models.** The cap is applied after training (`sun.eval_rows`), so the trained
+models are identical, but only on the hardware that trained them. The MLP path is bitwise
+deterministic on one host and *not* across GPU models: re-training a recorded cell on an RTX 4090
+stopped at epoch 17 against the recorded 24. The re-run therefore goes on the host that produced
+`paper_main.jsonl`, behind `scripts/paper_preflight.py`. The preflight re-trains reference cells,
+refuses unless they reproduce the recorded rows bitwise, and checks all 135 folds against their
+pins (`docs/16` §5). `scripts/paper_full_checks.py` then gates the merged run row by row.
+
+**What I expect, stated before the run:**
+
+1. **Bitwise:**
+   - `test_mae`, `val_mae`, `best_epoch` and the training curves agree exactly with
+     `paper_main.jsonl` on all 21,000 cells.
+   - Every TTT number on caco2_wang and clearance_microsome (never subsampled) agrees exactly.
+2. **Within subsample noise:**
+   - The frozen-point gains on aqsoldb, lipophilicity and ld50_zhu move by less than their own
+     clustered CI half-width.
+   - No sign changes on aqsoldb or lipophilicity.
+   - ld50's +0.11% [−0.42, +0.65] may cross zero either way; the interval should narrow, since
+     each ld50 fold now contributes 2.3–3.0× the molecules.
+3. **Unchanged by construction:** the Spearman ordering over the five endpoints, unless (2) fails.
+
+The capped results are not discarded. Section 4b of `scripts/paper_results.py` prints capped
+against full per endpoint, and that comparison goes in the SI.
