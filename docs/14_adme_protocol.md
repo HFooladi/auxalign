@@ -361,3 +361,34 @@ solubility_fang (159–218) was never touched. `paper_adme_full.yaml` changes `n
   the cap by at most 45%, so the subsample already held 69–100% of each fold.
 - The confound statistics of §9.3 keep their signs.
 - Prediction 1's two readings (§10.1) are re-scored on the full fold and reported as they come out.
+
+# 12. Addition, 2026-10-16: the cLogP-as-a-feature baseline on these four endpoints
+
+**Why, and when.** `docs/13` §7.3 answers "why not just give the model cLogP as an input?" on the
+five docs/13 endpoints only; `paper_clogp_feature.yaml` never listed the Biogen ones, so section 4
+of `scripts/paper_results.py` printed nothing for them. The paper reports all nine endpoints, so the
+baseline should cover all nine. **This is added after the full-fold headline of §11 was read** —
+the frozen-recipe gains on these four endpoints are known; the feature baseline's are not. That is
+what the predictions below are about.
+
+**What runs.** `experiments/configs/paper_clogp_feature_adme_full.yaml`:
+`paper_clogp_feature_full.yaml` with the endpoint list swapped and nothing else — Morgan + cLogP
+input (`morgan_clogp`), architecture (2,0), probe regime, 5 seeds × 3 splits, whole test fold. 60
+trained models. Its `base_mae` is paired by (split, seed) with the (2,0) probe anchor of
+`paper_adme_full.jsonl`, exactly as `docs/13` §7.3 pairs the five-endpoint file. It runs on the
+same host behind the same preflight. With no capped source to compare against,
+`scripts/paper_full_checks.py` gives it the fold checks only (whole fold scored, test fold matches
+its pin, 60 live rows).
+
+**Expected, before the run.** On the five docs/13 endpoints, full fold, the feature moved the
+standard model by +2.08% (aqsoldb), +2.54% (lipophilicity), +0.42% (caco2), −2.40% (ld50) and
++0.38% (clearance), against +9.80 / +9.80 / +2.80 / +0.76 / −1.58% for joint training + TTT.
+
+1. `hlm_fang` and `rlm_fang` (|r| 0.48, 0.42, near lipophilicity's 0.42): the feature helps,
+   between 0 and +3%.
+2. `solubility_fang`: between −1 and +2%.
+3. `mdr1_er_fang` (|r| 0.04): within ±1.5%, the feature carrying almost nothing about the label.
+4. **The comparison the baseline exists for:** on `hlm_fang`, `rlm_fang` and `solubility_fang`,
+   joint training + TTT beats the standard model by more than the feature does (paired, same
+   folds). A feature column that matches or beats the recipe on any of the three falsifies "adapting
+   on cLogP beats feeding it in" for that endpoint, and it is reported as such.

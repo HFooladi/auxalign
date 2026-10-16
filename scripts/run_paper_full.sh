@@ -58,7 +58,7 @@ SESSION="${SESSION:-auxalign-${NAME}}"
 MAIN="results/${NAME}.jsonl"
 SHARDS="results/${NAME}_shards"
 case "$NAME" in
-  paper_adme_full) PREREG="docs/14_adme_protocol.md" ;;
+  paper_adme_full|paper_clogp_feature_adme_full) PREREG="docs/14_adme_protocol.md" ;;
   *)               PREREG="docs/13_paper_protocol.md" ;;
 esac
 

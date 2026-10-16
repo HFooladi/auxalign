@@ -40,6 +40,9 @@ PAIRS = [
     ("paper_adme", "paper_adme_full"),
     ("paper_clogp_feature", "paper_clogp_feature_full"),
 ]
+# Full-fold runs with no capped source (docs/14 §12): nothing to compare training against, so
+# they get the fold checks only -- whole fold scored, test fold matches its pin, nothing missing.
+UNPAIRED = [("paper_clogp_feature_adme_full", 60)]
 TRAINING = ["test_mae", "val_mae", "best_epoch", "n_epochs"]
 SCORING = ["n", "base_mae", "ttt_mae", "delta_mae"]
 
@@ -105,10 +108,33 @@ def check_pair(capped_name: str, full_name: str, pins: dict) -> list[str]:
     return bad
 
 
+def check_unpaired(name: str, n_live_expected: int, pins: dict) -> list[str]:
+    fp = REPO / f"results/{name}.jsonl"
+    if not fp.exists():
+        return [f"{fp.name}: missing -- run ./scripts/run_paper_full.sh {name} --merge"]
+    live = [r for r in load(fp) if not r["skip_reason"]]
+    bad: list[str] = []
+    if len(live) != n_live_expected:
+        bad.append(f"{name}: {len(live)} live rows, expected {n_live_expected}")
+    for f in live:
+        k = tuple(f[x] for x in SUN_KEY_FIELDS)
+        if f["instance_cap"] is not None or not f["n_eval"] == f["n_test_fold"] == f["n"]:
+            bad.append(f"{k}: scored {f['n_eval']} of {f['n_test_fold']} (cap {f['instance_cap']})")
+        pin = pins[fold_id(f["endpoint"], f["split"], f["seed"])]
+        if f["test_fold_sha"] != pin["sha_test"] or f["n_test_fold"] != pin["n_test"]:
+            bad.append(f"{k}: test fold does not match its pin")
+    status = "ok" if not bad else f"{len(bad)} FAILURES"
+    print(f"  {name}: {len(live)} live rows, no capped source (fold checks only) -- {status}")
+    for line in bad[:20]:
+        print(f"      {line}")
+    return bad
+
+
 def main() -> int:
     pins = load_pins()
     print("=== full-fold run vs capped run ===")
     failures = [b for c, f in PAIRS for b in check_pair(c, f, pins)]
+    failures += [b for n, k in UNPAIRED for b in check_unpaired(n, k, pins)]
     for _, full in PAIRS[:2]:
         stem = REPO / f"results/{full}"
         if Path(f"{stem}_curves.jsonl").exists():

@@ -1,0 +1,43 @@
+# The cLogP-as-an-input-feature baseline on the four Biogen ADME endpoints, whole test fold.
+#
+# ADDED 2026-10-16 (docs/14 §12), AFTER the full-fold headline was read. The baseline existed only
+# for the five docs/13 endpoints, so section 4 of scripts/paper_results.py printed nothing for the
+# four Biogen endpoints, while all nine are the endpoints the paper reports. This config is
+# paper_clogp_feature_full.yaml with the endpoint list swapped and nothing else: same featurizer
+# (morgan_clogp), architecture (2,0), probe regime, seeds, splits, epochs, patience, and
+# instance_cap: null. Its `base_mae` pairs with paper_adme_full.jsonl's probe (2,0) anchor by
+# (split, seed), exactly as the five-endpoint file pairs with paper_main_full.jsonl.
+#
+# A separate file rather than a re-run of paper_clogp_feature_full under a longer endpoint list,
+# so the record that was gated row by row against its capped source stays untouched.
+#
+# See paper_clogp_feature_full.yaml for why clogp is listed (it is refused, as a recorded skip)
+# and why TTT is pinned to one meaningless cell.
+
+name: paper_clogp_feature_adme_full
+endpoints: [hlm_fang, rlm_fang, solubility_fang, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan_clogp
+
+regimes: [probe]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[2, 0]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+record_curves: true

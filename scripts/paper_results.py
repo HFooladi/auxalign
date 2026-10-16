@@ -577,7 +577,9 @@ def section_adme(adme_rows, main_rows):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--main", default="results/paper_main.jsonl")
-    ap.add_argument("--feature", default="results/paper_clogp_feature.jsonl")
+    # nargs: the baseline is two files on the full-fold run, five docs/13 endpoints and the four
+    # Biogen ones (docs/14 §12). `section_baselines` filters by endpoint, so concatenating is sound.
+    ap.add_argument("--feature", nargs="+", default=["results/paper_clogp_feature.jsonl"])
     ap.add_argument("--adme", default="results/paper_adme.jsonl")
     ap.add_argument(
         "--capped",
@@ -591,9 +593,10 @@ def main() -> int:
         print(f"missing {args.main} -- run ./scripts/run_paper_main.sh --merge first")
         return 1
     rows = load(args.main)
-    feature_rows = load(args.feature) if Path(args.feature).exists() else []
-    if not feature_rows:
-        print(f"note: {args.feature} absent; the cLogP-feature baseline column will be blank\n")
+    feature_rows = [r for p in args.feature if Path(p).exists() for r in load(p)]
+    for p in args.feature:
+        if not Path(p).exists():
+            print(f"note: {p} absent; its endpoints' cLogP-feature baseline will be blank\n")
 
     adme_rows = load(args.adme) if Path(args.adme).exists() else []
     if not adme_rows:
