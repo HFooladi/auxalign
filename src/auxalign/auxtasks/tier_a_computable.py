@@ -52,7 +52,7 @@ _SCALARS = {
 # Featurizers that embed a descriptor OUTSIDE the rdkit2d block, per task name. `morgan_clogp`
 # appends cLogP to the Morgan bits as the "just give the model the descriptor" baseline, so the
 # `clogp` task would be predicting one of its own inputs there.
-_EXTRA_FORBIDDEN = {"clogp": ("morgan_clogp",)}
+_EXTRA_FORBIDDEN = {"clogp": ("morgan_clogp", "morgan_clogp_rawbits")}
 
 
 def _make_scalar_task(task_name: str, fn, leaked_column: str | None):

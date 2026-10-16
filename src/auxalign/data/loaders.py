@@ -18,7 +18,7 @@ import pandas as pd
 
 from .curate import CURATION_DEFAULT, curate_arrays, curate_smiles
 from .endpoint import Endpoint
-from .featurize import featurize
+from .featurize import UNSCALED_LEADING, featurize
 from .splits import DEFAULT_FRAC, Frac, make_split
 
 # Sibling repos hold the raw data; auxalign reads it and never writes there.
@@ -97,6 +97,10 @@ def endpoint_from_arrays(
         Xtr = X[tr].astype(np.float64)
         x_mean = Xtr.mean(axis=0)
         x_std = Xtr.std(axis=0) + 1e-8
+        # Leading columns a featurizer wants left as they are (the Morgan bits of
+        # `morgan_clogp_rawbits`): mean 0, std 1 makes the transform an exact identity on them.
+        n_raw = UNSCALED_LEADING.get(featurizer, 0)
+        x_mean[:n_raw], x_std[:n_raw] = 0.0, 1.0
         X = np.clip((X.astype(np.float64) - x_mean) / x_std, -10.0, 10.0).astype(np.float32)
         X[~np.isfinite(X)] = 0.0
         x_mean, x_std = x_mean.astype(np.float32), x_std.astype(np.float32)

@@ -475,3 +475,27 @@ The same confound sits under `docs/13` §7.3 and §9.1's feature column, for all
 **Until a control separates the two changes, the feature column should not be quoted as "cLogP as
 an input feature".** The control that would: raw Morgan bits plus a standardized cLogP column only,
 and for decomposition, standardized bits with no cLogP.
+
+# 13. Addition, 2026-10-16: the feature baseline as one change — committed before it runs
+
+§12.1 found that `morgan_clogp` z-scores the Morgan bits as well as appending cLogP. The baseline the
+paper means is **raw bits plus a standardized cLogP column**, the standard model's input with one
+column added. `morgan_clogp_rawbits` (`featurize.UNSCALED_LEADING`) is exactly that:
+`tests/test_featurizers.py` pins its bits to plain `morgan`, and its cLogP column to `morgan_clogp`'s.
+`experiments/configs/paper_clogp_rawbits_full.yaml` runs it on **all nine** endpoints, whole fold,
+otherwise identical to `paper_clogp_feature_full.yaml`. That is 135 trained models.
+
+This replaces the `paper_clogp_feature*_full` column as the paper's baseline. The z-scored run stays
+on disk: the difference between the two runs estimates what rescaling the bits does on its own.
+
+**Expected, before the run** (paired by split and seed against the (2,0) probe anchor, shifted
+splits):
+
+1. **`mdr1_er_fang` within ±1.5%.** The z-scored run's +5.17% was the rescaling, not cLogP, which
+   carries almost nothing about this label (|r| 0.036). **This is the test of §12.1's diagnosis.**
+2. `solubility_fang` within [−1.5, +2]%, no longer the −5.82% of the z-scored run.
+3. `hlm_fang`, `rlm_fang` within [−1, +3]%.
+4. `aqsoldb` and `lipophilicity` positive: cLogP is closely related to both labels.
+5. **Joint training + TTT beats the feature** on each of the five endpoints where TTT is a benefit
+   (aqsoldb, lipophilicity, hlm, rlm, solubility_fang). A feature that matches or beats the recipe
+   on any of them is reported as such for that endpoint.

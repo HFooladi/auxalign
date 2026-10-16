@@ -111,7 +111,18 @@ FEATURIZERS = {
     "morgan": smiles_to_fp,
     "rdkit2d": smiles_to_rdkit2d,
     "morgan_clogp": smiles_to_morgan_clogp,
+    # The same 2049-column vector as `morgan_clogp`, scaled differently: see `UNSCALED_LEADING`.
+    "morgan_clogp_rawbits": smiles_to_morgan_clogp,
 }
+
+# How many leading columns `endpoint_from_arrays` leaves UNSCALED for a featurizer it otherwise
+# z-scores on the train fold. `morgan_clogp` z-scores all 2049 columns, the Morgan bits included,
+# so as a baseline it changes two things at once against plain `morgan`: the bits are rescaled (a
+# rare bit becomes up to +10 after clipping) AND cLogP is added. On mdr1_er_fang, where cLogP
+# carries almost nothing about the label, that baseline improved the model on all 15 folds
+# (docs/14 §12.1). `morgan_clogp_rawbits` keeps the bits at 0/1, exactly as the standard model
+# sees them, and standardizes only the cLogP column -- the one-change baseline.
+UNSCALED_LEADING = {"morgan_clogp_rawbits": FP_BITS}
 
 
 def murcko_scaffold(smiles: str) -> str:

@@ -79,3 +79,23 @@ def test_every_registered_featurizer_handles_junk_and_is_finite():
         assert fn("not_a_molecule") is None, name
         v = fn("CCO")
         assert v is not None and np.isfinite(v).all(), name
+
+
+def test_rawbits_variant_scales_only_the_clogp_column():
+    """`morgan_clogp_rawbits` is the one-change baseline: bits exactly as plain `morgan` sees them,
+    cLogP z-scored on the train fold. `morgan_clogp` z-scores the bits too (docs/14 §12.1)."""
+    from auxalign.data.loaders import endpoint_from_arrays
+
+    smi = [f"C{'C' * i}O" for i in range(30)] + [f"c1ccccc1{'C' * i}" for i in range(30)]
+    y = np.arange(len(smi), dtype=np.float64)
+    kw = dict(split="random", seed=0, annotate=False, curation="raw")
+    plain = endpoint_from_arrays("rawbits_test", smi, y, featurizer="morgan", **kw)
+    raw = endpoint_from_arrays("rawbits_test", smi, y, featurizer="morgan_clogp_rawbits", **kw)
+    both = endpoint_from_arrays("rawbits_test", smi, y, featurizer="morgan_clogp", **kw)
+    assert (raw.train == plain.train).all() and (raw.test == plain.test).all()
+    assert (raw.X[:, :FP_BITS] == plain.X).all(), "the bits must be bitwise the standard model's"
+    c = raw.X[raw.train, FP_BITS]
+    assert abs(c.mean()) < 1e-5 and c.std() == pytest.approx(1.0, rel=1e-4)
+    assert raw.X[:, FP_BITS] == pytest.approx(both.X[:, FP_BITS], abs=1e-6)
+    assert not (both.X[:, :FP_BITS] == plain.X).all(), "morgan_clogp rescales the bits"
+    assert not registry.compatible("clogp", "mlp", "morgan_clogp_rawbits")[0]

@@ -1,0 +1,43 @@
+# The cLogP-as-an-input-feature baseline, done as ONE change: all nine paper endpoints, whole fold.
+#
+# ADDED 2026-10-16 (docs/14 §13). `morgan_clogp` z-scores every input column on the train fold, the
+# 2048 Morgan bits included, so paper_clogp_feature*_full measured "rescale the bits AND add cLogP"
+# against a standard model on raw bits. On mdr1_er_fang (|r| 0.04) that improved the model on all 15
+# folds (docs/14 §12.1). `morgan_clogp_rawbits` is the same 2049-column vector with the bits left at
+# 0/1, exactly as the standard model sees them, and only the cLogP column standardized
+# (featurize.UNSCALED_LEADING). Against the (2,0) probe anchor of paper_main_full / paper_adme_full,
+# the only difference is now one extra input column.
+#
+# Everything else is paper_clogp_feature_full.yaml: architecture (2,0), probe, 5 seeds x 3 splits,
+# instance_cap null. `clogp` is listed and refused as a recorded skip (it would predict its own
+# input); TTT is pinned to one meaningless cell, since only the unadapted test MAE is read.
+# 135 trained models.
+
+name: paper_clogp_rawbits_full
+endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome,
+            hlm_fang, rlm_fang, solubility_fang, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan_clogp_rawbits
+
+regimes: [probe]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[2, 0]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+record_curves: true

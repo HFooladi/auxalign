@@ -42,7 +42,7 @@ PAIRS = [
 ]
 # Full-fold runs with no capped source (docs/14 §12): nothing to compare training against, so
 # they get the fold checks only -- whole fold scored, test fold matches its pin, nothing missing.
-UNPAIRED = [("paper_clogp_feature_adme_full", 60)]
+UNPAIRED = [("paper_clogp_feature_adme_full", 60), ("paper_clogp_rawbits_full", 135)]
 TRAINING = ["test_mae", "val_mae", "best_epoch", "n_epochs"]
 SCORING = ["n", "base_mae", "ttt_mae", "delta_mae"]
 
