@@ -5,7 +5,7 @@ the paper reports, how each was processed, and which folds every number was meas
 says how each of those claims is checked rather than asserted. Nothing here is new analysis: it
 collects what `docs/08`, `docs/13` and `docs/14` decided, adds what was missing, and pins it.
 
-**Scope: the MLP/Morgan results** (`paper_main*`, `paper_adme*`, `paper_clogp_feature*`). Graph
+**Scope: the MLP/Morgan results** (`paper_main*`, `paper_adme*`, and the cLogP-as-feature baseline `paper_clogp_rawbits_full`: raw Morgan bits plus one standardized cLogP column, `docs/14` §13). Graph
 encoders are out of scope until the MLP results are consolidated.
 
 ## 1. The nine endpoints

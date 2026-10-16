@@ -47,10 +47,11 @@ RECORDS = [
     ("results/paper_adme_full.jsonl", "docs/14 run: four Biogen endpoints, 16,800 cells"),
     ("results/paper_adme_full_curves.jsonl", "docs/14 per-epoch curves"),
     ("results/paper_adme_full_bins.jsonl", "docs/14 per-similarity-bin records"),
-    ("results/paper_clogp_feature_full.jsonl", "cLogP-as-input baseline, five endpoints"),
-    ("results/paper_clogp_feature_full_curves.jsonl", "...its per-epoch curves"),
-    ("results/paper_clogp_feature_adme_full.jsonl", "...the same baseline, four Biogen endpoints"),
-    ("results/paper_clogp_feature_adme_full_curves.jsonl", "...its per-epoch curves"),
+    ("results/paper_clogp_rawbits_full.jsonl", "cLogP-as-input baseline, nine endpoints"),
+    ("results/paper_clogp_rawbits_full_curves.jsonl", "...its per-epoch curves"),
+    # The same baseline with the Morgan bits z-scored too: SI, the cost of that rescaling.
+    ("results/paper_clogp_feature_full.jsonl", "SI: feature baseline, bits z-scored, five"),
+    ("results/paper_clogp_feature_adme_full.jsonl", "SI: feature baseline, bits z-scored, four"),
     # The same trained models scored on at most 256 test molecules per fold: the SI agreement check.
     ("results/paper_main.jsonl", "SI: the docs/13 run scored on <=256 test molecules per fold"),
     ("results/paper_adme.jsonl", "SI: the docs/14 run scored on <=256 test molecules per fold"),

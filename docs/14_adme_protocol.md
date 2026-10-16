@@ -499,3 +499,55 @@ splits):
 5. **Joint training + TTT beats the feature** on each of the five endpoints where TTT is a benefit
    (aqsoldb, lipophilicity, hlm, rlm, solubility_fang). A feature that matches or beats the recipe
    on any of them is reported as such for that endpoint.
+
+## 13.1 What it returned (completed 2026-10-16) — the feature matches the recipe
+
+Ran on the run host at 81c3c3a, behind a passing preflight. The gate passed: 135 live rows, all
+whole-fold, all on pinned folds. Paired by (split, seed) against the (2,0) probe anchor, shifted
+splits, 10 folds per endpoint. Intervals are a bootstrap over folds.
+
+| endpoint | cLogP feature (raw bits) | joint training + TTT | TTT − feature, points | TTT ahead | z-scored − raw |
+|---|---|---|---|---|---|
+| aqsoldb | +8.87% [+4.8, +12.6] | +9.80% [+5.1, +13.8] | +0.93 [−0.16, +2.15] | 7/10 | −6.78 |
+| lipophilicity | **+10.65%** [+9.0, +12.3] | +9.80% [+7.0, +12.2] | −0.85 [−3.63, +1.49] | 6/10 | −8.10 |
+| hlm_fang | **+6.66%** [+5.1, +8.2] | +6.02% [+4.6, +7.5] | −0.64 [−2.19, +0.68] | 5/10 | −6.24 |
+| rlm_fang | +7.23% [+5.8, +8.7] | +7.29% [+5.1, +9.2] | +0.06 [−1.54, +1.71] | 5/10 | −6.57 |
+| solubility_fang | **+4.97%** [+2.9, +7.0] | +3.84% [+1.5, +6.5] | −1.13 [−4.67, +2.46] | 4/10 | −10.79 |
+| caco2_wang | −1.32% [−6.2, +3.0] | +2.80% [+1.1, +4.4] | +4.13 [−0.61, +10.14] | 6/10 | +1.74 |
+| ld50_zhu | +1.26% [−0.2, +3.1] | +0.76% [−0.4, +2.3] | −0.50 [−2.18, +0.83] | 5/10 | −3.66 |
+| clearance_microsome | **+1.86%** [+0.1, +3.7] | −1.58% [−4.9, +1.9] | **−3.44 [−6.66, −0.28]** | 4/10 | −1.48 |
+| mdr1_er_fang | +0.44% [−1.8, +2.5] | +1.43% [−1.8, +4.6] | +0.99 [−0.69, +2.84] | 6/10 | +4.73 |
+
+**Scoring §13's predictions:**
+
+1. **mdr1 within ±1.5%: ✅ +0.44%.** §12.1's diagnosis is right: the z-scored run's +5.17% came
+   from rescaling the bits, not from cLogP.
+2. **solubility_fang within [−1.5, +2]%: ❌ +4.97%.** The feature is much stronger than predicted.
+3. **hlm, rlm within [−1, +3]%: ❌ +6.66%, +7.23%.** Same.
+4. **aqsoldb, lipophilicity positive: ✅ +8.87%, +10.65%.**
+5. **Joint + TTT beats the feature on all five benefit endpoints: ❌.** It is ahead on aqsoldb by
+   +0.93 [−0.16, +2.15] and level on rlm. It is behind on lipophilicity, hlm and solubility_fang.
+   On none of the five does the interval exclude zero. On clearance the feature wins with an
+   interval that excludes zero.
+
+**What this changes.** `docs/13` §7.3 said "where cLogP helps at all, adapting on it beats feeding
+it in by roughly 4×". **That is withdrawn.** The 4× came from comparing against a feature model
+whose Morgan bits had been rescaled, and the rescaling alone cost it 6–11 points on the five
+benefit endpoints. On the correct baseline the two routes to cLogP information are
+**statistically indistinguishable** on every endpoint where either helps, and the feature is
+ahead on three of five. The prediction that failed was mine. The predictions were written before
+the run, and this section reports them as they came out.
+
+What still stands, and what the paper can say:
+- **TTT's gain itself is unaffected** (§11.1): it is real, survives correction for multiple
+  comparisons, and follows |r| at Spearman +0.93.
+- **The two routes are alternatives, not a stack.** With cLogP as an input it cannot also be the
+  auxiliary task (`forbidden_featurizers`). So what this run settles is that TTT on cLogP does about
+  as well as feeding cLogP in. It does not show that TTT adds nothing on top.
+- **The dose-response is now a property of cLogP information, not of TTT specifically.** The
+  feature's gain is also large exactly where |r| is large. Whether that framing is the paper's claim
+  is a decision about the paper, not about this run.
+
+The z-scored run stays on disk. Its "z-scored − raw" column is the cost of rescaling sparse bits:
+6–11 points where cLogP helps, positive on mdr1 and caco2. It belongs in the SI as a warning about
+the baseline, not as the baseline.

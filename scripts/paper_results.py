@@ -586,7 +586,7 @@ def main() -> int:
     ap.add_argument("--main", default="results/paper_main.jsonl")
     # nargs: the baseline is two files on the full-fold run, five docs/13 endpoints and the four
     # Biogen ones (docs/14 §12). `section_baselines` filters by endpoint, so concatenating is sound.
-    ap.add_argument("--feature", nargs="+", default=["results/paper_clogp_feature.jsonl"])
+    ap.add_argument("--feature", nargs="+", default=["results/paper_clogp_rawbits_full.jsonl"])
     ap.add_argument("--adme", default="results/paper_adme.jsonl")
     ap.add_argument(
         "--capped",

@@ -161,6 +161,10 @@ computes both on the same intersection of folds and prints them side by side, so
 is re-derivable from the script rather than from a one-off calculation. The correction is at most
 0.66 points and changes no sign, no ranking and nothing in §7.4.
 
+> **Superseded 2026-10-16 (§9.2, `docs/14` §13.1).** The feature column below z-scored the Morgan
+> bits as well as adding cLogP. On the one-change baseline the feature matches joint + TTT, and the
+> "4×" is withdrawn. The paragraph is kept as the record of what was claimed.
+
 Where cLogP helps at all, adapting on it beats feeding it in by roughly 4×. That is the answer to
 "why not just add the descriptor?" — and the two are mutually exclusive by construction, since with
 cLogP as an input it can no longer be the auxiliary task.
@@ -316,3 +320,16 @@ by about 4×. **But the feature column is confounded, found 2026-10-16 (`docs/14
 two changes at once. On mdr1, where cLogP carries nothing about the label, it improves the model
 on all 15 folds. Do not quote it as "cLogP as an input feature" until the control in §12.1 has
 run.
+
+## 9.2 The feature baseline, done as one change (2026-10-16): the 4× is withdrawn
+
+On raw Morgan bits plus a standardized cLogP column (`morgan_clogp_rawbits`, `docs/14` §13), cLogP
+as an input feature improves the standard model by **+8.87%** (aqsoldb), **+10.65%**
+(lipophilicity), −1.32% (caco2), +1.26% (ld50) and **+1.86%** (clearance). Joint + TTT gives
++9.80%, +9.80%, +2.80%, +0.76% and −1.58%.
+
+On no endpoint where either route helps does the paired TTT − feature interval exclude zero. On
+clearance the feature is ahead, and there the interval does exclude zero. §7.3's "adapting beats
+feeding it in by roughly 4×" came from the bit rescaling, which cost the earlier feature column 6–8
+points on aqsoldb and lipophilicity. The full nine-endpoint table and the scoring are in
+`docs/14` §13.1.
