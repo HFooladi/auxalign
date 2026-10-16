@@ -551,3 +551,30 @@ What still stands, and what the paper can say:
 The z-scored run stays on disk. Its "z-scored − raw" column is the cost of rescaling sparse bits:
 6–11 points where cLogP helps, positive on mdr1 and caco2. It belongs in the SI as a warning about
 the baseline, not as the baseline.
+
+### 13.2 Robustness note: TTT − feature, split by split (post hoc, 2026-10-16)
+
+Asked after §13.1 was read, so this is exploratory: is the tie the same on every split, or does
+one split separate the two routes? It is the same paired difference as §13.1, TTT gain minus
+feature gain, in points of the standard model's MAE. It is computed per split, 5 seeds per cell,
+with a one-sample t-test per cell and a fold bootstrap for the pooled rows.
+
+| split | 5 endpoints where TTT helps | all 9 endpoints |
+|---|---|---|
+| random | −0.02 [−1.13, +1.06], p = 0.97, TTT ahead 13/25 | +0.24 [−0.65, +1.10], p = 0.60, 26/45 |
+| scaffold | −0.75 [−2.23, +0.57], p = 0.33, 13/25 | +0.32 [−1.09, +1.88], p = 0.69, 29/45 |
+| umap | +0.10 [−1.32, +1.52], p = 0.89, 14/25 | −0.42 [−1.72, +1.07], p = 0.56, 19/45 |
+
+**No split separates them.** The tie holds in-distribution (random) and under both shifts, and which
+route wins a given fold is close to a coin flip on every split.
+
+Per (endpoint, split), 3 of the 27 cells have p < 0.05, against about 1.4 expected by chance. They
+point both ways:
+- lipophilicity/umap: +1.98, TTT ahead 5/5;
+- ld50/scaffold: +1.28, TTT ahead 5/5;
+- clearance/umap: −5.81, TTT ahead 0/5.
+
+None survives BH over the 27 (smallest q ≈ 0.27). Within one endpoint the sign can flip by split:
+lipophilicity is −3.67 on scaffold and +1.98 on umap. That reads as fold noise, not a split effect.
+The nearest thing to a pattern is aqsoldb/scaffold, where TTT is ahead on 5/5 seeds (+1.55,
+p = 0.09). It is not significant, and it is not claimed.
