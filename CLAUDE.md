@@ -51,6 +51,13 @@ verifies every notebook still runs from its stripped state.
   the interpreter's real version (a patch bump shares the ABI and the `lib/python3.12` path, so
   every installed package stays valid) and confirm with `uv sync --dry-run` reporting
   "Would make no changes" **before** the first unguarded `uv run`.
+  **The two hosts share this directory, and therefore one `.venv`, but not one interpreter.** The
+  4-GPU host (a773-pc-s006, the main machine) has `/usr/bin/python3.12` at 3.12.15; the 1x RTX 4090
+  host (a773-pc-d039) had 3.12.14. `pyvenv.cfg` was set to 3.12.15 on 2026-10-16, so `uv run` is
+  safe on the 4-GPU host. On the 4090 host, use `.venv/bin/python` / `.venv/bin/auxalign` directly
+  and never `uv run`/`uv sync` without first checking `uv sync --dry-run`, or uv will rebuild the
+  venv underneath any sweep running from it on the other host. `scripts/run_paper_full.sh` takes
+  `RUN=.venv/bin/auxalign PYRUN=.venv/bin/python` for exactly this.
 - **GPU occupancy moves; read `nvidia-smi` before every run rather than trusting this file.** On
   2026-08-02 GPU 0 was saturated and 1/2/3 idle, which is why the Makefile defaults to `GPU=2`. On
   2026-08-08 that had inverted: GPU 0 idle (1.7 GB), GPUs 1/2/3 at 100/100/90% and 78/83/52 GB, so

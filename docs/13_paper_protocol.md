@@ -264,3 +264,55 @@ pins (`docs/16` §5). `scripts/paper_full_checks.py` then gates the merged run r
 
 The capped results are not discarded. Section 4b of `scripts/paper_results.py` prints capped
 against full per endpoint, and that comparison goes in the SI.
+
+## 9.1 What the re-run returned (completed 2026-10-16)
+
+On the run host (a773-pc-s006), behind a passing preflight at 77829ed. 21,000 cells and the
+feature baseline's 150, no errors. `scripts/paper_full_checks.py` passed before any number below
+was read: every row scored `n_eval == n_test_fold`, every test fold matches its pin, training is
+bitwise equal row by row, and the training curves are identical. `scripts/paper_results.py
+--main results/paper_main_full.jsonl ... --capped results/paper_main.jsonl ...` produced the
+tables below.
+
+**Headline, frozen recipe, shifted splits, whole test fold:**
+
+| endpoint | \|r\| | capped (256) | **whole fold** | 95% CI | full − capped [95% CI] | floor |
+|---|---|---|---|---|---|---|
+| aqsoldb | 0.72 | +12.13% | **+11.41%** | [+7.84, +14.30] | −0.73 [−1.70, +0.23] | −5.26% |
+| lipophilicity | 0.42 | +9.94% | **+10.27%** | [+8.41, +12.22] | +0.33 [−0.59, +1.11] | −1.04% |
+| caco2_wang | 0.33 | +1.00% | +1.00% | [−0.87, +2.99] | 0 (bitwise) | −2.76% |
+| ld50_zhu | 0.22 | +0.11% | +0.41% | [−0.01, +0.96] | +0.29 [−0.06, +0.64] | −2.01% |
+| clearance_microsome | 0.09 | −0.15% | −0.15% | [−3.21, +2.60] | 0 (bitwise) | −1.54% |
+
+Verdicts after BH over the nine endpoints are unchanged: aqsoldb and lipophilicity are benefits at
+q = 0.004; caco2, ld50 and clearance are nulls excluding benefits above 2.99%, 0.96% and 3.21%.
+
+**Scoring the predictions stated above:**
+
+1. **Bitwise: ✅.** All 21,000 rows have the same `test_mae`, `val_mae`, `best_epoch` and
+   `n_epochs`, and the curves file is identical. On caco2 and clearance, every TTT field matches
+   too (8,400 rows, never subsampled).
+2. **Within subsample noise: ✅.** The largest move is aqsoldb's −0.73 points, against a CI
+   half-width of about 3.2. Neither aqsoldb nor lipophilicity changes sign. ld50 stays a null
+   (+0.11 → +0.41, upper bound 0.65 → 0.96). Its interval narrowed only from 1.07 to 0.97 points,
+   much less than the 2.3–3.0× extra molecules would suggest: the interval is clustered by trunk
+   (10 per endpoint), so differences between trunks set its width, not the molecule count.
+3. **Ordering unchanged: ✅.** Spearman(|r|, gain) over the five is +1.00, as in the capped run.
+
+**The baselines on the whole fold**, paired by split and seed as in §7.3 (shifted splits, which
+§7.3 predates):
+
+| endpoint | cLogP as an input feature | joint training + TTT | (joint+TTT, pooled) |
+|---|---|---|---|
+| aqsoldb | +2.08% | **+9.80%** | +9.35% |
+| lipophilicity | +2.54% | **+9.80%** | +10.03% |
+| caco2_wang | +0.42% | +2.80% | +2.68% |
+| ld50_zhu | −2.40% | +0.76% | +0.78% |
+| clearance_microsome | +0.38% | −1.58% | −1.52% |
+
+On these numbers §7.3's reading holds: where the feature helps at all, adapting on cLogP beats it
+by about 4×. **But the feature column is confounded, found 2026-10-16 (`docs/14` §12.1).**
+`morgan_clogp` z-scores all 2,048 Morgan bits as well as appending cLogP, so the column measures
+two changes at once. On mdr1, where cLogP carries nothing about the label, it improves the model
+on all 15 folds. Do not quote it as "cLogP as an input feature" until the control in §12.1 has
+run.

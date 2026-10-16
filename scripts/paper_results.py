@@ -51,6 +51,8 @@ ORDER = sorted(CLOGP_DOMINANCE, key=lambda e: -CLOGP_DOMINANCE[e])
 # docs/14 §9.2 came to average the in-distribution control into the effect. docs/13 §8 records the
 # correction and both versions are printed side by side, never one instead of the other.
 HEADLINE_SPLITS = tuple(x for x in SHIFTED if x in ("scaffold", "umap"))
+# Learnability is a property of the endpoint, so it reads every split (see `learnability`).
+ALL_SPLITS = ("random", "scaffold", "umap")
 
 
 def load(path):
@@ -489,8 +491,13 @@ def learnability(rows, endpoint: str) -> float:
     property of the endpoint rather than of the adaptation. The train-mean MAE is read on the same
     rows as `base_mae` (`auxalign.stats.paper_quality`); until 2026-10-15 it was the full fold
     against a 256-molecule `base_mae`.
+
+    Over ALL THREE splits, as `docs/13` §7.1, `docs/14` §10 and the paper's `\learn*` macros
+    (`build_data.py`) define it. This read the shifted splits only until 2026-10-16, so section 8
+    printed a different learnability (aqsoldb 25.4% against the paper's 34.9%) and a different
+    confound statistic than the paper quotes.
     """
-    return _learnability(rows, endpoint, splits=HEADLINE_SPLITS, anchor=ANCHOR, aux=AUX)
+    return _learnability(rows, endpoint, splits=ALL_SPLITS, anchor=ANCHOR, aux=AUX)
 
 
 def _partial_spearman(x, y, z) -> float:

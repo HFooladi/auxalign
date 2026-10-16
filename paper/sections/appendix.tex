@@ -250,9 +250,8 @@ auxiliary objective by shifting the output directly, which is not test-time trai
 momentum 0.9 and gradient-norm clipping at 1.0; dropout disabled during adaptation. The
 \emph{instance} arm resets the model to its post-training state between molecules, so each result is
 independent of test-set order; the \emph{batch} arm adapts once on the whole set and then predicts.
-Both are scored on one capped set of at most 256 test molecules per trunk, drawn with a fixed seed
-and \emph{shared} across every (auxiliary task, arm, $K$) on that trunk, so those axes are compared
-on identical molecules rather than on independent subsamples.
+Both are scored on the \emph{whole} test fold, the same molecules for every (auxiliary task, arm,
+$K$) on a trunk, so those axes are compared on identical molecules.
 
 $K=0$ is bitwise a no-op: $\Delta\text{MAE} = 0.0$ exactly, pinned by a test. This invariant is
 available because these encoders carry no unpinned random buffers, and it is what prevents

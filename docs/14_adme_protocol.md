@@ -392,3 +392,86 @@ standard model by +2.08% (aqsoldb), +2.54% (lipophilicity), +0.42% (caco2), −2
    joint training + TTT beats the standard model by more than the feature does (paired, same
    folds). A feature column that matches or beats the recipe on any of the three falsifies "adapting
    on cLogP beats feeding it in" for that endpoint, and it is reported as such.
+
+## 11.1 What the re-run returned (completed 2026-10-16)
+
+Same host, preflight and row-by-row gate as `docs/13` §9.1; `paper_full_checks.py` passed on all
+16,800 rows before anything was read.
+
+| endpoint | \|r\| | capped (256) | **whole fold** | 95% CI | full − capped [95% CI] | floor |
+|---|---|---|---|---|---|---|
+| `hlm_fang` | 0.476 | +5.69% | **+5.77%** | [+4.90, +6.65] | +0.08 [−0.18, +0.38] | −0.51% |
+| `rlm_fang` | 0.424 | +5.49% | **+5.61%** | [+4.15, +7.05] | +0.12 [−0.18, +0.45] | −4.89% |
+| `solubility_fang` | 0.346 | +2.64% | **+2.64%** | [+0.95, +4.33] | 0 (bitwise) | −0.37% |
+| `mdr1_er_fang` | 0.036 | +0.15% | **+0.16%** | [−0.16, +0.44] | +0.01 [−0.04, +0.05] | −1.21% |
+
+**Scoring the expectations above:**
+
+- **Training bitwise: ✅** on all 16,800 rows, and the curves are identical.
+- **Never-capped folds bitwise: ✅.** All 15 solubility_fang folds, mdr1_er_fang umap seeds 1–4, and
+  hlm_fang umap seed 4 (237 molecules) match in every field: 5,600 rows.
+- **Gains within their CI half-widths: ✅.** The largest move is +0.12 points, on rlm_fang.
+- **Confound statistics keep their signs: ✅** (below).
+- **Prediction 1 re-scored:** unchanged on both readings. On the shifted splits, mdr1's interval
+  is [−0.16, +0.44], **confirmed**. On all three splits it is [+0.01, +0.56] (capped: [+0.01,
+  +0.60]), **falsified as written**, exactly as §10.1 records.
+
+One change came from the noise control, not the cLogP gain: `rlm_fang`'s floor moved −0.33 points
+[−0.68, −0.04], and `mdr1_er_fang`'s moved −0.10 [−0.20, −0.00]. Both are small next to every
+effect in the table, and neither touches a verdict.
+
+**The confound test**, in §10's definitions: headline gain on the shifted splits, and
+learnability over all three splits as the anchor's margin over a train-mean predictor. The capped
+column recomputes §10's numbers exactly, which shows the definitions match.
+
+| | capped (§10) | whole fold |
+|---|---|---|
+| Spearman(\|r\|, gain): five / four / nine | +1.00 / +1.00 / +0.90 | **+1.00 / +1.00 / +0.93** |
+| Spearman(learnability, gain): five / four / nine | +0.90 / −0.80 / +0.55 | +0.90 / **−1.00** / +0.48 |
+| Spearman(\|r\|, learnability): five / four / nine | +0.90 / −0.80 / +0.30 | +0.90 / −1.00 / +0.27 |
+| **partial** Spearman(\|r\|, gain \| learnability), nine | +0.92 | **+0.95** |
+
+Every line holds its sign, and the separation this run exists for got slightly sharper:
+- On the four endpoints, |r| and learnability are now perfectly anti-ordered.
+- Gain follows |r| at +1.00 and learnability at −1.00.
+
+The gains moved in only one place: ld50 (+0.41%) now ranks above mdr1 (+0.16%), the order of
+their |r|. Learnability moved by at most 1.2 points (ld50 23.0 → 21.8%, aqsoldb 35.8 → 34.9%).
+
+`scripts/paper_results.py` section 8 had computed learnability on the shifted splits only, so it
+printed a different confound statistic from the paper's `\learn*` macros (e.g. aqsoldb 25.4% vs
+34.9%). It now reads all three splits like `build_data.py`, and the two agree.
+
+## 12.1 What the feature baseline returned (completed 2026-10-16) — and why it is not yet a baseline
+
+Gated (60 live rows, all whole-fold, all pinned folds). Paired by (split, seed), shifted splits:
+
+| endpoint | cLogP as an input feature | joint training + TTT | (pooled) |
+|---|---|---|---|
+| `hlm_fang` | +0.41% | **+6.02%** | +5.97% |
+| `rlm_fang` | +0.66% | **+7.29%** | +7.29% |
+| `solubility_fang` | **−5.82%** | +3.84% | +3.64% |
+| `mdr1_er_fang` | **+5.17%** | +1.43% | +1.57% |
+
+**Scoring §12's predictions:**
+1. hlm, rlm in [0, +3]%: ✅
+2. solubility_fang in [−1, +2]%: ❌, −5.82%
+3. mdr1 within ±1.5%: ❌, +5.17%, positive on all 15 folds
+4. joint + TTT beats the feature on hlm, rlm, solubility_fang: ✅
+
+**The two misses point at a confound in the baseline itself, found here and not yet tested.**
+`morgan_clogp` does not just append a column. For any featurizer other than plain `morgan`,
+`endpoint_from_arrays` z-scores **every** input column on the train fold (`data/loaders.py:95-100`),
+the 2,048 Morgan bits included. A rare bit becomes a value up to +10 after clipping. So the
+"feature" model differs from the standard model in two ways at once: the bits are rescaled, and
+cLogP is added.
+
+The per-fold pattern fits rescaling better than cLogP:
+- mdr1 improves on every fold, although cLogP carries almost nothing about its label (|r| 0.036);
+- solubility_fang worsens on 13 of 15 folds;
+- ld50 worsens on all five random folds.
+
+The same confound sits under `docs/13` §7.3 and §9.1's feature column, for all five endpoints.
+**Until a control separates the two changes, the feature column should not be quoted as "cLogP as
+an input feature".** The control that would: raw Morgan bits plus a standardized cLogP column only,
+and for decomposition, standardized bits with no cLogP.

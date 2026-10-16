@@ -40,14 +40,20 @@ sys.path.insert(0, str(REPO / "src"))
 # Every record file an artifact in the paper reads. Kept in step with `INPUTS` in
 # scripts/paper_journal/build_artifacts.py, plus the `_bins` files that fig:failures needs.
 RECORDS = [
-    ("results/paper_main.jsonl", "docs/13 run: five endpoints, 21,000 cells"),
-    ("results/paper_main_curves.jsonl", "docs/13 per-epoch curves (the training-health gate)"),
-    ("results/paper_main_bins.jsonl", "docs/13 per-similarity-bin records (fig:failures)"),
-    ("results/paper_adme.jsonl", "docs/14 run: four Biogen endpoints, 16,800 cells"),
-    ("results/paper_adme_curves.jsonl", "docs/14 per-epoch curves"),
-    ("results/paper_adme_bins.jsonl", "docs/14 per-similarity-bin records"),
-    ("results/paper_clogp_feature.jsonl", "cLogP-as-an-input-feature baseline (five endpoints)"),
-    ("results/paper_clogp_feature_curves.jsonl", "...its per-epoch curves"),
+    # Scored on the whole test fold (docs/13 §9, docs/14 §11): what the paper reports.
+    ("results/paper_main_full.jsonl", "docs/13 run: five endpoints, 21,000 cells, whole test fold"),
+    ("results/paper_main_full_curves.jsonl", "docs/13 per-epoch curves (the training-health gate)"),
+    ("results/paper_main_full_bins.jsonl", "docs/13 per-similarity-bin records (fig:failures)"),
+    ("results/paper_adme_full.jsonl", "docs/14 run: four Biogen endpoints, 16,800 cells"),
+    ("results/paper_adme_full_curves.jsonl", "docs/14 per-epoch curves"),
+    ("results/paper_adme_full_bins.jsonl", "docs/14 per-similarity-bin records"),
+    ("results/paper_clogp_feature_full.jsonl", "cLogP-as-input baseline, five endpoints"),
+    ("results/paper_clogp_feature_full_curves.jsonl", "...its per-epoch curves"),
+    ("results/paper_clogp_feature_adme_full.jsonl", "...the same baseline, four Biogen endpoints"),
+    ("results/paper_clogp_feature_adme_full_curves.jsonl", "...its per-epoch curves"),
+    # The same trained models scored on at most 256 test molecules per fold: the SI agreement check.
+    ("results/paper_main.jsonl", "SI: the docs/13 run scored on <=256 test molecules per fold"),
+    ("results/paper_adme.jsonl", "SI: the docs/14 run scored on <=256 test molecules per fold"),
     ("results/sun_aqsoldb_max.jsonl", "recipe screen on the development endpoint (docs/12)"),
     ("results/sun_aqsoldb_max_curves.jsonl", "...its per-epoch curves"),
     ("results/sun_aqsoldb_confirm.jsonl", "recipe confirmation at fresh seeds (docs/12)"),
