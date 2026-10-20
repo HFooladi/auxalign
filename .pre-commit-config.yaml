@@ -18,11 +18,12 @@ repos:
       # with CR line endings, which these hooks would otherwise rewrite wholesale. Generated LaTeX
       # is excluded for a different reason -- it is rewritten wholesale by the build_artifacts.py
       # scripts, and a hook editing it would make `make check-numbers` compare against something
-      # no script produced.
+      # no script produced. data/raw/ holds sha256-pinned raw datasets (src/auxalign/data/manifest.py):
+      # one byte changed and the manifest check fails, so the hooks must never touch them.
       - id: trailing-whitespace
-        exclude: '^paper(_journal)?/(neurips_.*\.sty|sn-jnl\.cls|.*\.bst|.*/generated/.*)$'
+        exclude: '^(paper(_journal)?/(neurips_.*\.sty|sn-jnl\.cls|.*\.bst|.*/generated/.*)|data/raw/.*)$'
       - id: end-of-file-fixer
-        exclude: '^paper(_journal)?/(neurips_.*\.sty|sn-jnl\.cls|.*\.bst|.*/generated/.*)$'
+        exclude: '^(paper(_journal)?/(neurips_.*\.sty|sn-jnl\.cls|.*\.bst|.*/generated/.*)|data/raw/.*)$'
       # Stripped notebooks are a few tens of KB. If this ever fires on an .ipynb, nbstripout did not
       # run and outputs are about to be committed.
       - id: check-added-large-files

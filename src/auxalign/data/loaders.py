@@ -1,12 +1,12 @@
 # Ported from ../focalign/focalign/data.py::task_from_arrays @ 2026-08-02.
-# Divergences: TDC network loaders replaced by on-disk readers (the files already exist in the
-# sibling repos, and a network dependency in a measurement rig is a reproducibility hazard); an
+# Divergences: TDC network loaders replaced by on-disk readers (the files are vendored in
+# data/raw/, and a network dependency in a measurement rig is a reproducibility hazard); an
 # `esol_delaney` endpoint added as the Phase-0 positive control.
 """Endpoint construction and the dataset registry.
 
 Every endpoint is built by one function, :func:`endpoint_from_arrays`, so featurization, splitting,
 input scaling and target standardization happen identically regardless of source. Raw files are read
-from the sibling repos; nothing here downloads.
+from the vendored, checksummed copies in ``data/raw/``; nothing here downloads.
 """
 
 from __future__ import annotations
@@ -21,19 +21,21 @@ from .endpoint import Endpoint
 from .featurize import UNSCALED_LEADING, featurize
 from .splits import DEFAULT_FRAC, Frac, make_split
 
-# Sibling repos hold the raw data; auxalign reads it and never writes there.
-# .../DomainAdapatation/auxalign/src/auxalign/data/loaders.py -> .../DomainAdapatation
-_WORKSPACE = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), *[".."] * 4))
+# The raw data is vendored under <repo>/data/raw/ and git-tracked, so a clone is self-contained.
+# It used to be read from the sibling repos (../focalign/data, ../bitdrift/data), where the Biogen
+# CSV was never committed; the sha256 pins in data/manifest.py are unchanged by the move.
+# .../auxalign/src/auxalign/data/loaders.py -> .../auxalign
+_REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), *[".."] * 3))
 
 
 def _resolve(*candidates: str) -> str:
     for rel in candidates:
-        p = os.path.join(_WORKSPACE, rel)
+        p = os.path.join(_REPO, rel)
         if os.path.exists(p):
             return p
     raise FileNotFoundError(
-        f"none of {candidates} found under {_WORKSPACE}. "
-        "These files live in the sibling repos (bitdrift/, focalign/); check they are present."
+        f"none of {candidates} found under {_REPO}. "
+        "Run `auxalign fetch-data` to see which raw files are missing and how to obtain them."
     )
 
 
@@ -67,7 +69,7 @@ def endpoint_from_arrays(
     # float64 through curation: a group mean over duplicate measurements deserves the wider type.
     y_raw = np.asarray(y_raw, dtype=np.float64)
     cur = curate_arrays(name, smiles_list, y_raw, version=curation)
-    smiles_list, y_raw = cur.smiles, cur.y.astype(np.float32)
+    smiles_list, y_raw, y_label = cur.smiles, cur.y.astype(np.float32), cur.y
 
     X, smiles, keep = featurize(name, smiles_list, featurizer)
     if curation != "raw" and len(keep) != len(smiles_list):
@@ -124,6 +126,7 @@ def endpoint_from_arrays(
         curation=curation,
         was_multicomponent=was_multi,
         curation_stats=cur.stats,
+        y_label=y_label[keep],
         x_mean=x_mean,
         x_std=x_std,
     )
@@ -134,13 +137,13 @@ def endpoint_from_arrays(
 # Raw readers
 # --------------------------------------------------------------------------- #
 def _read_esol() -> pd.DataFrame:
-    return pd.read_csv(_resolve("bitdrift/data/MoleculeNet/delaney-processed.csv"))
+    return pd.read_csv(_resolve("data/raw/delaney-processed.csv"))
 
 
 def _read_tdc_tab(rel: str) -> pd.DataFrame:
     """TDC `.tab` files are tab-separated with columns Drug_ID / Drug / Y.
 
-    Some of the same-format files in the sibling data directory name the SMILES column ``X`` and the
+    Some of the same-format files in data/raw/ name the SMILES column ``X`` and the
     identifier ``ID`` instead (`ld50_zhu`, the clearance and vdss sets). Normalized here rather than
     at each call site, so a loader cannot silently pick up the wrong column.
     """
@@ -246,13 +249,13 @@ def aqsoldb(**kw) -> Endpoint:
     metal *is* the substance, and 277 fall to duplicate groups disagreeing by more than a log unit.
     515 survivors had a counterion stripped and carry `was_multicomponent`.
     """
-    df = _read_tdc_tab("focalign/data/solubility_aqsoldb.tab")
+    df = _read_tdc_tab("data/raw/solubility_aqsoldb.tab")
     return endpoint_from_arrays("aqsoldb", df["Drug"], df["Y"], **kw)
 
 
 def lipophilicity(**kw) -> Endpoint:
     """AZ lipophilicity (logD7.4) via TDC, n=4100 curated (4200 raw). Second-endpoint check."""
-    df = _read_tdc_tab("focalign/data/lipophilicity_astrazeneca.tab")
+    df = _read_tdc_tab("data/raw/lipophilicity_astrazeneca.tab")
     return endpoint_from_arrays("lipophilicity", df["Drug"], df["Y"], **kw)
 
 
@@ -269,7 +272,7 @@ def ld50_zhu(**kw) -> Endpoint:
     at 0.06, `vdss_lombardo` at 0.07) have n≈1100 and would put the per-cell resolution far above
     the effects under study.
     """
-    df = _read_tdc_tab("focalign/data/ld50_zhu.tab")
+    df = _read_tdc_tab("data/raw/ld50_zhu.tab")
     return endpoint_from_arrays("ld50_zhu", df["Drug"], df["Y"], **kw)
 
 
@@ -291,7 +294,7 @@ def caco2_wang(**kw) -> Endpoint:
     Permeability is partly lipophilicity-driven and partly not, which is exactly the middle of the
     range the trend needs covered.
     """
-    df = _read_tdc_tab("focalign/data/caco2_wang.tab")
+    df = _read_tdc_tab("data/raw/caco2_wang.tab")
     return endpoint_from_arrays("caco2_wang", df["Drug"], df["Y"], **kw)
 
 
@@ -318,7 +321,7 @@ def clearance_microsome(**kw) -> Endpoint:
     (min 3.0), making it commensurate with the other four rather than shifting it toward any
     particular answer.
     """
-    df = _read_tdc_tab("focalign/data/clearance_microsome_az.tab")
+    df = _read_tdc_tab("data/raw/clearance_microsome_az.tab")
     y = np.log10(np.clip(df["Y"].to_numpy(dtype=np.float64), 1e-3, None))
     return endpoint_from_arrays("clearance_microsome", df["Drug"], y, **kw)
 
@@ -336,7 +339,7 @@ def clearance_microsome(**kw) -> Endpoint:
 #
 # Source: https://raw.githubusercontent.com/molecularinformatics/Computational-ADME/main/ADME_public_set_3521.csv
 # Retrieved 2026-09-23, licence CC-BY-4.0 (Polaris `biogen/adme-fang-v1`), vendored to
-# bitdrift/data/Biogen/ADME_public_set_3521.csv,
+# data/raw/ADME_public_set_3521.csv,
 # sha256 2cfabc2667740c224487876c33b23124159ef43294e0f9e4d926cb6276c95a3b.
 #
 # The two plasma-protein-binding columns in the same file are deliberately NOT registered: 194 and
@@ -351,7 +354,7 @@ _ADME_FANG_COLUMNS = {
 
 
 def _read_adme_fang() -> pd.DataFrame:
-    return pd.read_csv(_resolve("bitdrift/data/Biogen/ADME_public_set_3521.csv"))
+    return pd.read_csv(_resolve("data/raw/ADME_public_set_3521.csv"))
 
 
 def _adme_fang(name: str, **kw) -> Endpoint:

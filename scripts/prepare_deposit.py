@@ -13,6 +13,9 @@ What it writes into `--out` (default `deposit/`):
     README.md           what each file is, how it was produced, how to use it
     zenodo.json         draft deposit metadata (title, creators, licence, keywords)
     folds/              the realised train/val/test assignment per endpoint x split x seed
+    datasets/           one curated CSV per endpoint: SMILES, label, scaffold, all 15 fold columns
+    raw/                the checksummed raw input files, byte-for-byte (data/raw/ in the repo)
+    DATASETS.md         the data card: sources, licences, units, curation, splits, how to cite
 
 The fold export exists because the availability statement makes a narrower claim than the obvious
 one: curation and the random and scaffold splits are exactly reproducible, but the UMAP-cluster
@@ -21,6 +24,7 @@ rather than asked to recreate them.
 
     uv run python scripts/prepare_deposit.py              # manifest + metadata, no fold export
     uv run python scripts/prepare_deposit.py --folds      # ...and export the fold assignments
+    uv run python scripts/prepare_deposit.py --datasets   # ...and the raw + curated datasets
     uv run python scripts/prepare_deposit.py --archive    # ...and tar.gz the result
 """
 
@@ -82,32 +86,58 @@ def sha256_of(path: Path, chunk: int = 1 << 20) -> str:
     return h.hexdigest()
 
 
-def export_folds(out: Path) -> list[Path]:
-    """Write the realised fold assignment per (endpoint, split, seed), as SMILES not indices.
+def export_folds(out: Path, *, folds: bool = True, datasets: bool = False) -> list[Path]:
+    """Write the realised fold assignment per (endpoint, split, seed), and/or one curated table per
+    endpoint. One pass over the 135 folds feeds both, so each fold is loaded and pin-checked once.
 
-    SMILES rather than row indices on purpose: an index is only meaningful against one curation
-    version of one raw file, so it silently rots. A SMILES list is self-describing.
+    Folds are SMILES rather than row indices on purpose: an index is only meaningful against one
+    curation version of one raw file, so it silently rots. A SMILES list is self-describing.
 
     Every fold is checked against its committed pin (`auxalign/data/paper_folds.json`) before it is
     written, and an existing file is checked rather than skipped: until 2026-10-15 an existing file
     was kept unread, so a stale fold could never be refreshed or even noticed. A mismatch is an
     error, never an overwrite -- the deposit is the authority the paper's numbers point at.
+
+    The dataset table (`datasets/<endpoint>.csv`) is the curated molecule set with its label in the
+    endpoint's own units (`Endpoint.y_label`, before standardization), its Murcko scaffold, and one
+    column per (split, seed) saying train/val/test. Curation does not depend on the split, so the
+    molecule set and labels must be identical across all 15 loads; that is asserted, not assumed.
     """
+    import csv
+
     from auxalign.data.loaders import load_endpoint
 
-    (out / "folds").mkdir(parents=True, exist_ok=True)
+    if folds:
+        (out / "folds").mkdir(parents=True, exist_ok=True)
+    if datasets:
+        (out / "datasets").mkdir(parents=True, exist_ok=True)
     pins = load_pins()
     written = []
     for ep_name in PAPER_ENDPOINTS:
+        base = None  # (smiles, y_label, scaffolds) from the first load of this endpoint
+        membership: dict[str, list[str]] = {}
         for split in PAPER_SPLITS:
             for seed in PAPER_SEEDS:
                 fid = fold_id(ep_name, split, seed)
-                dest = out / "folds" / f"{fid}.json"
                 ep = load_endpoint(ep_name, split=split, seed=seed)
                 pin = fold_pin(ep)
                 if pin != pins[fid]:
                     raise SystemExit(f"{fid}: the loaded fold does not match its committed pin")
                 smi = list(ep.smiles)
+                if base is None:
+                    base = (smi, ep.y_label, list(ep.scaffolds))
+                elif smi != base[0] or not (ep.y_label == base[1]).all():
+                    raise SystemExit(f"{fid}: curated molecules or labels differ across splits")
+                col = [""] * len(smi)
+                for w in FOLDS:
+                    for i in ep.idx(w):
+                        col[i] = w
+                if "" in col:
+                    raise SystemExit(f"{fid}: a molecule is in no fold")
+                membership[f"{split}_s{seed}"] = col
+                if not folds:
+                    continue
+                dest = out / "folds" / f"{fid}.json"
                 record = {
                     "endpoint": ep_name,
                     "split": split,
@@ -133,6 +163,41 @@ def export_folds(out: Path) -> list[Path]:
                 dest.write_text(json.dumps(record, indent=0))
                 written.append(dest)
                 print(f"  folds: {dest.name} ({len(ep.train)}/{len(ep.val)}/{len(ep.test)})")
+        if datasets:
+            smi, y, scaf = base
+            dest = out / "datasets" / f"{ep_name}.csv"
+            with open(dest, "w", newline="") as fh:
+                wr = csv.writer(fh)
+                wr.writerow(["smiles", "y", "murcko_scaffold", *membership])
+                for i in range(len(smi)):
+                    # %.10g round-trips the float32 the model trained on, and keeps group means.
+                    row = [smi[i], f"{y[i]:.10g}", scaf[i]]
+                    wr.writerow(row + [c[i] for c in membership.values()])
+            written.append(dest)
+            print(f"  datasets: {dest.name} ({len(smi)} molecules, {len(membership)} folds)")
+    return written
+
+
+def copy_raw(out: Path) -> list[Path]:
+    """Copy the checksummed raw inputs of the nine paper endpoints, verifying each hash first."""
+    import shutil
+
+    from auxalign.data.loaders import _REPO
+    from auxalign.data.manifest import RAW_FILES
+
+    (out / "raw").mkdir(parents=True, exist_ok=True)
+    written = []
+    for key, rf in RAW_FILES.items():
+        if key == "esol":  # Phase-0 rig control, not a paper endpoint
+            continue
+        src = Path(_REPO) / rf.path
+        if sha256_of(src) != rf.sha256:
+            raise SystemExit(f"{rf.path}: sha256 does not match the manifest; not depositing it")
+        dest = out / "raw" / src.name
+        shutil.copyfile(src, dest)
+        written.append(dest)
+    shutil.copyfile(Path(_REPO) / "data/raw/README.md", out / "raw" / "README.md")
+    written.append(out / "raw" / "README.md")
     return written
 
 
@@ -140,6 +205,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=str(REPO / "deposit"))
     ap.add_argument("--folds", action="store_true", help="export the realised fold assignments")
+    ap.add_argument(
+        "--datasets",
+        action="store_true",
+        help="export the raw inputs, one curated CSV per endpoint, and DATASETS.md",
+    )
     ap.add_argument("--archive", action="store_true", help="also write deposit.tar.gz")
     args = ap.parse_args()
     out = Path(args.out)
@@ -157,7 +227,14 @@ def main() -> int:
         print(f"missing record file(s): {missing}")
         return 1
 
-    extra = export_folds(out) if args.folds else []
+    extra = []
+    if args.folds or args.datasets:
+        extra += export_folds(out, folds=args.folds, datasets=args.datasets)
+    if args.datasets:
+        extra += copy_raw(out)
+        card = REPO / "DATASETS.md"
+        (out / "DATASETS.md").write_text(card.read_text())
+        extra.append(out / "DATASETS.md")
 
     lines, total, rows = [], 0, []
     for rel, what in RECORDS:
@@ -167,7 +244,7 @@ def main() -> int:
         lines.append(f"{digest}  {Path(rel).name}")
         rows.append((Path(rel).name, size, what))
     for p in sorted(extra):
-        lines.append(f"{sha256_of(p)}  folds/{p.name}")
+        lines.append(f"{sha256_of(p)}  {p.relative_to(out).as_posix()}")
         total += p.stat().st_size
 
     (out / "MANIFEST.sha256").write_text("\n".join(lines) + "\n")
@@ -178,9 +255,8 @@ def main() -> int:
         f"Produced from https://github.com/HFooladi/auxalign at commit `{commit}`.",
         "",
         "Every figure, table and quoted number in the paper is built from these files by",
-        "`scripts/paper_journal/build_artifacts.py` in that repository. The raw input datasets are",
-        "NOT here: they are public, and `src/auxalign/data/manifest.py` pins each one's SHA-256,",
-        "its source and the command that obtains it (`auxalign fetch-data` verifies them).",
+        "`scripts/paper_journal/build_artifacts.py` in that repository. `DATASETS.md` is the data",
+        "card for the nine endpoints: sources, licences, units, curation and splits.",
         "",
         "Verify this archive with `sha256sum -c MANIFEST.sha256`.",
         "",
@@ -190,16 +266,29 @@ def main() -> int:
         "|---|---|---|",
     ]
     readme += [f"| `{n}` | {s / 1e6:.1f} MB | {w} |" for n, s, w in rows]
-    if extra:
+    n_in = {d: sum(1 for p in extra if p.parent.name == d) for d in ("folds", "datasets", "raw")}
+    if n_in["folds"]:
         readme += [
-            f"| `folds/` | {len(extra)} files | realised train/val/test SMILES per "
+            f"| `folds/` | {n_in['folds']} files | realised train/val/test SMILES per "
             "endpoint x split x seed |",
         ]
+    if n_in["datasets"]:
+        readme += [
+            f"| `datasets/` | {n_in['datasets']} files | curated molecules per endpoint: SMILES, "
+            "label, Murcko scaffold, and train/val/test for all 15 split x seed folds |",
+        ]
+    if n_in["raw"]:
+        readme += [
+            f"| `raw/` | {n_in['raw']} files | the checksummed raw inputs, byte-for-byte, with "
+            "their sources and licences (`raw/README.md`) |",
+        ]
+    if (out / "DATASETS.md").exists() and args.datasets:
+        readme += ["| `DATASETS.md` | | the data card |"]
     from auxalign.data.manifest import RAW_FILES, TDC_PACKAGE
 
     readme += [
         "",
-        "## Raw inputs (not redistributed; verify with `auxalign fetch-data`)",
+        "## Raw inputs (in `raw/` when built with `--datasets`; `auxalign fetch-data` verifies)",
         "",
         f"TDC files were exported with {TDC_PACKAGE}.",
         "",
@@ -235,9 +324,12 @@ def main() -> int:
                 "description": (
                     "Per-cell measurement records behind every figure and table of the paper. "
                     f"Produced from github.com/HFooladi/auxalign at commit {commit}. "
-                    "Raw input datasets are public and checksum-pinned in that repository."
+                    "Includes the checksummed raw inputs and the curated nine-endpoint datasets "
+                    "with their train/val/test assignments."
                 ),
-                "license": "cc-by-4.0",
+                # ShareAlike because two inputs (AZ lipophilicity and microsomal clearance) come
+                # from ChEMBL, CC BY-SA 3.0; the rest are CC BY 4.0, which BY-SA may adapt.
+                "license": "cc-by-sa-4.0",
                 "creators": [{"name": "[AUTHOR PENDING]", "affiliation": "[AFFILIATION PENDING]"}],
                 "keywords": [
                     "test-time training",
@@ -267,7 +359,7 @@ def main() -> int:
             for rel, _ in RECORDS:
                 tf.add(REPO / rel, arcname=Path(rel).name)
             for p in sorted(extra):
-                tf.add(p, arcname=f"folds/{p.name}")
+                tf.add(p, arcname=p.relative_to(out).as_posix())
             for n in ("MANIFEST.sha256", "README.md"):
                 tf.add(out / n, arcname=n)
         print(f"  {tgz} ({tgz.stat().st_size / 1e6:.0f} MB)")
@@ -275,7 +367,7 @@ def main() -> int:
     print(f"\nwrote {out}/MANIFEST.sha256, README.md, zenodo.json")
     print(
         f"  {len(RECORDS)} record files, {total / 1e6:.0f} MB"
-        + (f", {len(extra)} folds" if extra else "")
+        + (f", {len(extra)} dataset/fold files" if extra else "")
     )
     print("\nNEXT (yours, not mine): create the deposit, upload, mint the DOI, then replace")
     print("  \\datadoi in paper_journal/back/declarations.tex and the release tag beside it.")

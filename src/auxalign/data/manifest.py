@@ -5,6 +5,10 @@ from sibling repos" — and `auxalign fetch-data` did not exist. A dead referenc
 worse than no reference: a reader following it finds nothing, and nobody on this side notices,
 because the loaders read the sibling repos directly and work fine on this host.
 
+Since 2026-10-20 the files are vendored in ``data/raw/`` and git-tracked, so a clone carries its own
+inputs. Before that the loaders read the sibling repos, where the Biogen CSV had never been
+committed. Moving them changed no byte: every sha256 below is the one recorded on 2026-10-05.
+
 So the manifest records, per file: the path the loaders resolve, the sha256 it must have, the
 original public source, and how it was obtained. `auxalign fetch-data` verifies the first two and
 prints the last two for anything missing. That is the honest shape of the problem — most of these
@@ -25,7 +29,7 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class RawFile:
-    path: str  # resolved under _WORKSPACE by data.loaders._resolve
+    path: str  # relative to the repo root, resolved by data.loaders._resolve
     sha256: str
     lines: int  # including the header, as `wc -l` counts it
     source: str  # where it came from, in words
@@ -59,42 +63,42 @@ RAW_FILES: dict[str, RawFile] = {
     "aqsoldb": _tdc(
         "Solubility_AqSolDB",
         "ADME",
-        "focalign/data/solubility_aqsoldb.tab",
+        "data/raw/solubility_aqsoldb.tab",
         "0b593f7b55abbe477ba4284aefd7b5450551f4ed21ac4aed80a097931141c9a4",
         9983,
     ),
     "lipophilicity": _tdc(
         "Lipophilicity_AstraZeneca",
         "ADME",
-        "focalign/data/lipophilicity_astrazeneca.tab",
+        "data/raw/lipophilicity_astrazeneca.tab",
         "14add1edb356e62f78256ff964c0cbba03c007be3ff48d6d4c18679f307f1d4c",
         4201,
     ),
     "caco2_wang": _tdc(
         "Caco2_Wang",
         "ADME",
-        "focalign/data/caco2_wang.tab",
+        "data/raw/caco2_wang.tab",
         "447d9f1af487c06b080145a2361dbe45af5b27afc83e1a975dd29b9ea535d6ab",
         911,
     ),
     "clearance_microsome": _tdc(
         "Clearance_Microsome_AZ",
         "ADME",
-        "focalign/data/clearance_microsome_az.tab",
+        "data/raw/clearance_microsome_az.tab",
         "4c9047dc1860cc05d5bdc09aa9cfef86a40740605c2ff06990b1fceb6085db9d",
         1103,
     ),
     "ld50_zhu": _tdc(
         "LD50_Zhu",
         "Tox",
-        "focalign/data/ld50_zhu.tab",
+        "data/raw/ld50_zhu.tab",
         "fdae7cfe7840fcca3341be0126cb6cbf1b16a4fcde42865f98cb9ca607f5ff16",
         7386,
     ),
     # MoleculeNet's Delaney, used by the three `esol_*` endpoints (Phase-0 rig controls, not paper
     # endpoints). DeepChem serves it directly, so this one has a real URL.
     "esol": RawFile(
-        path="bitdrift/data/MoleculeNet/delaney-processed.csv",
+        path="data/raw/delaney-processed.csv",
         sha256="8c06a76f0c6487d29ab0f903e6a7a7139f189ab3c1178f159c8be8964602f189",
         lines=1129,
         source="MoleculeNet / Delaney (ESOL), via DeepChem",
@@ -104,7 +108,7 @@ RAW_FILES: dict[str, RawFile] = {
     # The four Biogen ADME endpoints. One public CSV, CC-BY-4.0, with a stable raw URL -- the only
     # dataset here a reader can obtain in one command with no package involved.
     "adme_fang": RawFile(
-        path="bitdrift/data/Biogen/ADME_public_set_3521.csv",
+        path="data/raw/ADME_public_set_3521.csv",
         sha256="2cfabc2667740c224487876c33b23124159ef43294e0f9e4d926cb6276c95a3b",
         lines=3521,
         source="Fang et al. 2023, Biogen public ADME set (CC-BY-4.0); Polaris `biogen/adme-fang-v1`",
@@ -128,15 +132,15 @@ def sha256_of(path: str | Path, chunk: int = 1 << 20) -> str:
     return h.hexdigest()
 
 
-def check(workspace: str | Path) -> list[tuple[str, RawFile, str]]:
-    """Verify every manifest entry under `workspace`.
+def check(root: str | Path) -> list[tuple[str, RawFile, str]]:
+    """Verify every manifest entry under `root` (the repo).
 
     Returns one `(status, entry, detail)` per file, status in {"ok", "missing", "mismatch"}.
     Never raises: a reader running this wants the whole report, not the first failure.
     """
     out = []
     for key, rf in RAW_FILES.items():
-        p = Path(workspace) / rf.path
+        p = Path(root) / rf.path
         if not p.exists():
             out.append(("missing", rf, f"{key}: not found at {rf.path}"))
             continue

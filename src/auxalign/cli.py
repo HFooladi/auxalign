@@ -560,12 +560,12 @@ def _cmd_fetch_data(args) -> int:
     are TDC exports, which come from a package rather than a stable URL -- for those the
     reproducible instruction is a snippet, not a fetch.
     """
-    from .data.loaders import _WORKSPACE
+    from .data.loaders import _REPO
     from .data.manifest import check
 
-    rows = check(_WORKSPACE)
+    rows = check(_REPO)
     bad = [(st, rf, detail) for st, rf, detail in rows if st != "ok"]
-    print(f"{len(rows)} raw datasets, workspace {_WORKSPACE}")
+    print(f"{len(rows)} raw datasets, under {_REPO}")
     for st, _rf, detail in rows:
         print(f"  {'OK  ' if st == 'ok' else st.upper():<9s} {detail}")
 
@@ -575,11 +575,11 @@ def _cmd_fetch_data(args) -> int:
         for _st, rf, _d in bad:
             if not rf.url:
                 continue
-            dest = Path(_WORKSPACE) / rf.path
+            dest = Path(_REPO) / rf.path
             dest.parent.mkdir(parents=True, exist_ok=True)
             print(f"  downloading {rf.path} <- {rf.url}")
             urllib.request.urlretrieve(rf.url, dest)  # noqa: S310  (manifest-pinned URL)
-        rows = check(_WORKSPACE)
+        rows = check(_REPO)
         bad = [(st, rf, d) for st, rf, d in rows if st != "ok"]
 
     if not bad:

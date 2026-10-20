@@ -22,14 +22,15 @@ __pycache__/
 /deposit/
 /deposit.tar.gz
 
-# Raw datasets. Verified (and the two with direct URLs fetched) by `auxalign fetch-data`;
-# the checksums and sources are pinned in src/auxalign/data/manifest.py. Copied in from sibling repos
-# (../bitdrift/data, ../focalign/data) — never edited here.
+# Raw datasets are VENDORED in data/raw/ and tracked (the exception below); everything else under
+# data/ stays ignored. Verified (and the two with direct URLs fetched) by `auxalign fetch-data`;
+# the checksums and sources are pinned in src/auxalign/data/manifest.py. Never edited here.
 # LEADING SLASH IS LOAD-BEARING: unanchored `data/` matches a directory named `data` at ANY depth,
 # which silently excluded the whole `src/auxalign/data/` package — endpoints, splits, featurizers —
 # from every commit. The pushed repo was not runnable and nothing in `git status` said so, because
 # an ignored file is not an untracked file.
-/data/
+/data/*
+!/data/raw/
 
 # Experiment output: append-only JSONL run logs, figures, summaries.
 # Reproducible by re-running the config that produced them.

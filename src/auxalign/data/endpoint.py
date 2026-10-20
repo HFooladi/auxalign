@@ -41,6 +41,9 @@ class Endpoint:
     curation: str = "raw"
     was_multicomponent: np.ndarray | None = None  # (N,) bool — a counterion was stripped
     curation_stats: dict | None = field(default=None, repr=False, compare=False)
+    # (N,) float64 — the curated label in its own units, before standardization. `y` is this cast
+    # to float32 and z-scored; kept so the deposit can publish the exact labels the model saw.
+    y_label: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     # Per-column input scaler; None for sparse ECFP bits, which need none. Stored so an external
     # evaluation set can be put on the identical scale.

@@ -29,14 +29,24 @@ Five from TDC/AstraZeneca/AqSolDB (`docs/13`) and four from the Biogen public AD
 |r| column orders the x-axis of the dose-response and is computed on whole-dataset labels
 (`figures.CLOGP_DOMINANCE`), so it describes endpoints and must never select or gate anything.
 
-**Raw files** are pinned by SHA-256 in `src/auxalign/data/manifest.py`. `auxalign fetch-data` checks
-them, and fetches the ones that have a direct URL. The TDC files were exported with PyTDC 1.1.15
+**Raw files** are vendored, byte-for-byte, in `data/raw/` and git-tracked since 2026-10-20. Before
+that the loaders read the sibling repos, where the Biogen CSV was never committed. They are pinned
+by SHA-256 in `src/auxalign/data/manifest.py`. `auxalign fetch-data` checks them, and fetches the
+ones that have a direct URL. Moving them changed no byte: after the move, all 135 pinned folds
+reload identically (`tests/test_paper_folds.py -m slow`, 2026-10-20). The TDC files were exported with PyTDC 1.1.15
 (`focalign/uv.lock`, written 2026-06-05..08). A different PyTDC version can export different column
 names and so a different hash, which the pin catches. Biogen: `ADME_public_set_3521.csv`,
 CC-BY-4.0, with a direct URL.
 
-**Licences are not yet confirmed per TDC dataset**, so the raw TDC files are *not* redistributed;
-the deposit carries their hashes and the acquisition commands. Confirm before submission.
+**Licences were confirmed 2026-10-20** against TDC's ADME and Tox pages:
+- AqSolDB is CC BY 4.0.
+- Caco2_Wang, LD50_Zhu and the two AstraZeneca sets read "Not Specified. CC BY 4.0": no original
+  licence is stated, and TDC distributes them under CC BY 4.0.
+- The AstraZeneca sets originate in ChEMBL (CC BY-SA 3.0).
+- Biogen is CC BY 4.0.
+
+The deposit therefore carries the raw files and is CC BY-SA 4.0. The per-file table is in
+`data/raw/README.md`.
 
 ## 2. Excluded, and why (decided before any run that would have shown their result)
 
@@ -114,6 +124,7 @@ widens their clustered intervals. That is the split working, not a defect.
 | a result row was scored on a pinned fold | every row written since 2026-10-15 carries `test_fold_sha`, `n_test_fold` and `n_eval`, and `scripts/paper_full_checks.py` matches them to the pin |
 | UMAP labels were not silently recomputed | the cache now stores the toolchain (umap-learn, pynndescent, numba, scikit-learn, numpy) and a hash of the embedded matrix, and refuses a mismatch instead of recomputing (`splits._load_umap_labels`) |
 | the deposit matches | `scripts/prepare_deposit.py --folds` checks every exported fold against its pin and errors on any mismatch. It used to skip existing files unread. |
+| the deposited datasets are the ones measured | `prepare_deposit.py --datasets` writes `raw/` (each file sha-checked against the manifest first) and `datasets/<endpoint>.csv` (SMILES, label in its own units, Murcko scaffold, 15 fold columns), all from the same pin-checked loads; it errors if the curated set or labels differ across the 15 loads. The reader-facing data card is `DATASETS.md`. |
 
 **Reproducibility boundary, stated plainly.** Random and scaffold folds are exact functions of the
 raw files and the seed. UMAP folds depend on the embedding library's numerics, so readers get the
@@ -135,5 +146,5 @@ check.
 - **Curation sensitivity (raw vs v1).** Deferred by decision (2026-10-15). Only a 4-row smoke file
   exists (`results/curation_sensitivity_smoke.jsonl`). If a reviewer asks, the cheapest answer is
   the frozen point on the five main endpoints at both curation levels.
-- **TDC licences.** Confirm per dataset before deciding whether the deposit can carry the raw files.
+- ~~**TDC licences.**~~ Confirmed 2026-10-20 (§1). The deposit carries the raw files.
 - **DOI.** `deposit/zenodo.json` still has `[AUTHOR PENDING]`. Minting is yours, not a script's.

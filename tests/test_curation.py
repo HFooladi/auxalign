@@ -370,7 +370,7 @@ def test_aqsoldb_curation_counts_are_pinned():
 
     from auxalign.data.loaders import _read_tdc_tab
 
-    df = _read_tdc_tab("focalign/data/solubility_aqsoldb.tab")
+    df = _read_tdc_tab("data/raw/solubility_aqsoldb.tab")
     assert isinstance(df, pd.DataFrame)
     res = curate_arrays("aqsoldb_pinned", df["Drug"], df["Y"].to_numpy(float), cache=False)
     st = res.stats

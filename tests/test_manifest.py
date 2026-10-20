@@ -52,6 +52,6 @@ def test_recorded_checksums_match_the_files_on_disk():
     A dataset revised upstream means a reader is not running these experiments however close the
     numbers look, so this failing is informative rather than annoying.
     """
-    rows = check(loaders._WORKSPACE)
+    rows = check(loaders._REPO)
     bad = [detail for status, _rf, detail in rows if status != "ok"]
     assert not bad, "manifest does not match the files on disk:\n  " + "\n  ".join(bad)
