@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
@@ -2055,3 +2056,319 @@ def build_all(
         else {"rows": [], "paths": []},
         "threeway": fig_threeway(records, REPO_RESULTS / "joint_v2.jsonl", out, curation=curation),
     }
+
+
+# --------------------------------------------------------------------------- #
+# fig:shift -- what each split does to chemical space
+# --------------------------------------------------------------------------- #
+
+# One colour per split, used in EVERY panel of the figure. The reader learns the mapping once from
+# the maps and then reads the distributions and the summary without consulting a legend again.
+SPLIT_COLOR = {
+    "random": CATEGORICAL_COLORS[0],  # blue
+    "scaffold": CATEGORICAL_COLORS[4],  # orange
+    "umap": CATEGORICAL_COLORS[1],  # vermillion
+}
+SPLIT_LABEL = {"random": "Random", "scaffold": "Scaffold", "umap": "UMAP"}
+SPACE_CACHE = "results/fig_split_space.npz"
+
+
+def split_space(
+    cache_path: str | Path = SPACE_CACHE,
+    *,
+    endpoint: str = "aqsoldb",
+    seed: int = 0,
+    splits: Sequence[str] = ("random", "scaffold", "umap"),
+    seeds: Sequence[int] = (0, 1, 2, 3, 4),
+    rebuild: bool = False,
+) -> dict:
+    """Coordinates and per-molecule distances behind fig:shift, cached.
+
+    Two things are needed that no results file carries: a two-dimensional map of one endpoint's
+    chemical space, and every test molecule's similarity to its training fold.
+
+    **The map is the UMAP split's own embedding**, recomputed with the same parameters and seed, so
+    panels (a)-(c) share one coordinate system and differ only in which molecules are held out.
+    That the UMAP split looks clustered on it is therefore true by construction, not evidence -- the
+    caption says so, and the honest content of the panels is the *contrast* at identical
+    coordinates. To be sure the recomputed map really is the one the split was built from, the
+    embedding is re-clustered and each cluster is checked to fall almost entirely inside one fold
+    (`cluster_purity` below); a drifted UMAP version would break that and is refused rather than
+    drawn.
+
+    Costs a UMAP fit plus ~15 endpoint loads, so it is cached like `shift_distances`: delete the
+    file or pass `rebuild=True` to recompute.
+    """
+    cache_path = Path(cache_path)
+    if cache_path.exists() and not rebuild:
+        z = np.load(cache_path, allow_pickle=False)
+        if str(z["endpoint"]) == endpoint and int(z["seed"]) == seed:
+            return {k: z[k] for k in z.files}
+
+    from sklearn.cluster import AgglomerativeClustering
+    from umap import UMAP
+
+    from .data.loaders import load_endpoint
+
+    base = load_endpoint(endpoint, split="random", seed=seed, annotate=False)
+    X = base.X
+    n = len(X)
+    emb = UMAP(
+        n_components=2,
+        n_neighbors=min(100, n - 1),
+        min_dist=0.1,
+        metric="jaccard",
+        random_state=seed,
+    ).fit_transform(X)
+    finite = np.isfinite(emb).all(axis=1)
+
+    out: dict = {
+        "endpoint": np.array(endpoint),
+        "seed": np.array(seed),
+        "emb": emb.astype(np.float32),
+        "finite": finite,
+    }
+    for sp in splits:
+        ep = load_endpoint(endpoint, split=sp, seed=seed, annotate=False)
+        mask = np.zeros(n, dtype=bool)
+        mask[ep.test] = True
+        out[f"test_{sp}"] = mask
+        # Pooled over seeds: one fold's distances would be a sample of size one.
+        dists = [
+            load_endpoint(endpoint, split=sp, seed=sd).sim_to_train[
+                load_endpoint(endpoint, split=sp, seed=sd).test
+            ]
+            for sd in seeds
+        ]
+        out[f"sim_{sp}"] = np.concatenate(dists).astype(np.float32)
+
+    # The check that makes the map honest: Ward clusters of this embedding must nest inside the
+    # UMAP split's folds. If they do, the coordinates are the ones the split was cut in.
+    labels = AgglomerativeClustering(n_clusters=10, linkage="ward").fit_predict(emb[finite])
+    fold = np.where(out["test_umap"][finite], 2, 0)
+    val = np.zeros(n, dtype=bool)
+    val[load_endpoint(endpoint, split="umap", seed=seed, annotate=False).val] = True
+    fold[val[finite]] = 1
+    purity = float(
+        np.mean(
+            [
+                np.bincount(fold[labels == k], minlength=3).max() / max((labels == k).sum(), 1)
+                for k in np.unique(labels)
+            ]
+        )
+    )
+    if purity < 0.95:
+        raise RuntimeError(
+            f"the recomputed UMAP embedding does not reproduce the folds the split was cut in "
+            f"(cluster purity {purity:.3f} < 0.95). The umap-learn stack has moved, so this map "
+            f"would misrepresent panel (c); regenerate the split or restore the locked environment."
+        )
+    out["cluster_purity"] = np.array(purity)
+
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(cache_path, **out)
+    return out
+
+
+def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context: str = "journal"):
+    """fig:shift -- the chemical-space separation each split produces.
+
+    Five panels, two readings. (a)-(c) are the picture: one endpoint's chemical space under one
+    embedding, with the held-out molecules coloured, so the reader sees a random split scatter its
+    test set through the training data, a scaffold split take small structural clumps, and a UMAP
+    split take whole regions. (d) is the same thing as a number for that endpoint -- the
+    distribution of every test molecule's similarity to its training fold -- and (e) shows it is not a
+    property of the chosen endpoint by repeating the summary across all nine.
+
+    The exact per-endpoint values live in the SI table; this figure is for reading at a glance, so
+    it carries no error bars in (a)-(d) and only the seed spread in (e).
+    """
+    import matplotlib.patheffects as pe
+    import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec
+
+    endpoint = str(space["endpoint"])
+    splits = ("random", "scaffold", "umap")
+    emb, finite = space["emb"], space["finite"]
+
+    with style_context(context):
+        fig = plt.figure(figsize=figure_size(context, width="text", height=3.9))
+        gs = GridSpec(
+            2,
+            3,
+            figure=fig,
+            height_ratios=[1.3, 1.0],
+            hspace=0.26,
+            wspace=0.14,
+            left=0.085,
+            right=0.985,
+            top=0.90,
+            bottom=0.095,
+        )
+
+        # (a)-(c) one map per split, identical coordinates.
+        lo, hi = emb[finite].min(axis=0), emb[finite].max(axis=0)
+        pad = 0.04 * (hi - lo)
+        map_axes = []
+        for i, sp in enumerate(splits):
+            ax = fig.add_subplot(gs[0, i])
+            test = space[f"test_{sp}"] & finite
+            # Rasterized: three panels of ~9k points would otherwise put 27k vector circles in
+            # the PDF. The raster resolution is the context's savefig.dpi, raised to 600 for this
+            # figure at the save below -- at the venue default of 300 the 0.7pt dots are a little
+            # over two pixels across and visibly soften.
+            ax.scatter(
+                emb[finite & ~test, 0],
+                emb[finite & ~test, 1],
+                s=0.7,
+                c="#D9D9D9",
+                linewidths=0,
+                rasterized=True,
+                zorder=1,
+            )
+            ax.scatter(
+                emb[test, 0],
+                emb[test, 1],
+                s=0.9,
+                c=SPLIT_COLOR[sp],
+                linewidths=0,
+                rasterized=True,
+                zorder=2,
+            )
+            ax.set_xlim(lo[0] - pad[0], hi[0] + pad[0])
+            ax.set_ylim(lo[1] - pad[1], hi[1] + pad[1])
+            ax.set_aspect("equal", adjustable="box")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            # No frame at all. These panels have no scale to read, and the journal context hides
+            # the top and right spines, so styling all four leaves a half-box that reads as a
+            # cropped axis rather than a deliberate border.
+            for sp_ in ax.spines.values():
+                sp_.set_visible(False)
+            ax.set_title(SPLIT_LABEL[sp], fontsize=7.5, pad=2.5, color=SPLIT_COLOR[sp])
+            map_axes.append(ax)
+        map_axes[0].set_ylabel("Chemical space\n(UMAP of Morgan bits)", fontsize=6.0, labelpad=2)
+
+        # (d) the distribution behind those pictures, pooled over the five seeds.
+        axd = fig.add_subplot(gs[1, 0:1])
+        bins = np.linspace(0.0, 1.0, 46)
+        centers = 0.5 * (bins[1:] + bins[:-1])
+        for sp in splits:
+            v = space[f"sim_{sp}"]
+            dens, _ = np.histogram(v, bins=bins, density=True)
+            axd.fill_between(
+                centers, dens, color=SPLIT_COLOR[sp], alpha=0.30, linewidth=0, zorder=1
+            )
+            axd.plot(centers, dens, color=SPLIT_COLOR[sp], linewidth=1.0, zorder=2)
+            axd.axvline(
+                float(np.median(v)),
+                color=SPLIT_COLOR[sp],
+                linewidth=0.7,
+                linestyle=(0, (2.5, 1.5)),
+                zorder=3,
+            )
+        # Label each curve at its own peak rather than adding a legend box, which in a panel this
+        # small would cover the distributions it explains.
+        for sp in splits:
+            v = space[f"sim_{sp}"]
+            dens, _ = np.histogram(v, bins=bins, density=True)
+            k = int(np.argmax(dens))
+            axd.annotate(
+                SPLIT_LABEL[sp],
+                xy=(centers[k], dens[k]),
+                xytext=(0, 2.5),
+                textcoords="offset points",
+                fontsize=5.2,
+                color=SPLIT_COLOR[sp],
+                ha="center",
+                va="bottom",
+                # A halo, not a legend box: the curves cross where the labels sit, and without it
+                # the scaffold label reads as struck through by its own line.
+                path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
+            )
+        axd.set_xlim(0.08, 0.88)
+        axd.margins(y=0.14)
+        axd.set_xlabel("Similarity of a test molecule\nto its training fold", fontsize=6.2)
+        axd.set_ylabel("Test molecules (density)", fontsize=6.2)
+        axd.tick_params(labelsize=5.8)
+        axd.tick_params(axis="y", which="both", length=0)
+        axd.set_yticks([])
+        axd.spines[["top", "right", "left"]].set_visible(False)
+
+        # (e) the same summary for every endpoint, so the picture is not one endpoint's accident.
+        axe = fig.add_subplot(gs[1, 1:3])
+        by = {(r["endpoint"], r["split"]): r for r in stats_rows}
+        # Grouped by source, then by |r| inside each group -- the same row order as tab:endpoints
+        # and tab:si:splits, so a reader moving between them finds the endpoints in one place.
+        # NOT ordered by |r| alone: the Biogen endpoints are interleaved on that axis (HLM and RLM
+        # rank second and third), which would make the group divider below a lie.
+        from .data.paper_folds import PAPER_ADME_ENDPOINTS, PAPER_MAIN_ENDPOINTS
+
+        groups = [
+            ("TDC", sorted(PAPER_MAIN_ENDPOINTS, key=lambda e: -CLOGP_DOMINANCE[e])),
+            ("Biogen", sorted(PAPER_ADME_ENDPOINTS, key=lambda e: -CLOGP_DOMINANCE[e])),
+        ]
+        groups = [(g, [e for e in names if (e, "random") in by]) for g, names in groups]
+        order = [e for _, names in groups for e in names]
+        ys = np.arange(len(order))[::-1]
+        for y, e in zip(ys, order, strict=True):
+            vals = [by[(e, sp)]["sim_topk_mean"] for sp in splits]
+            axe.plot(vals, [y, y, y], color="#CCCCCC", linewidth=0.8, zorder=1)
+            for sp, v in zip(splits, vals, strict=True):
+                axe.errorbar(
+                    v,
+                    y,
+                    xerr=by[(e, sp)]["sim_topk_sd"],
+                    fmt="o",
+                    ms=3.0,
+                    mfc=SPLIT_COLOR[sp],
+                    mec="white",
+                    mew=0.4,
+                    ecolor=SPLIT_COLOR[sp],
+                    elinewidth=0.8,
+                    capsize=0,
+                    zorder=2,
+                )
+        axe.set_yticks(ys)
+        axe.set_yticklabels([PRETTY_SHORT.get(e, e) for e in order], fontsize=5.8)
+        axe.set_ylim(-0.8, len(order) - 0.2)
+        axe.set_xlabel("Mean similarity to the training fold", fontsize=6.2)
+        axe.tick_params(axis="x", labelsize=5.8)
+        axe.tick_params(axis="y", which="both", length=0)
+        axe.grid(axis="x", linewidth=0.4, color="#E8E8E8", zorder=0)
+        axe.set_axisbelow(True)
+        axe.spines[["top", "right", "left"]].set_visible(False)
+        # The nine endpoints come from two sources, and the Biogen four share a single compound
+        # set, so they move together. Label each group from the row positions actually drawn
+        # rather than assuming where they fall.
+        # The nine endpoints come from two sources, and the Biogen four share a single compound
+        # set, so they move together. Only the divider is drawn: rotated group labels beside the
+        # endpoint names overprinted them, and the caption can say which block is which for free.
+        if all(len(names) for _, names in groups) and len(groups) == 2:
+            pos = {e: y for y, e in zip(ys, order, strict=True)}
+            axe.axhline(
+                min(pos[n] for n in groups[0][1]) - 0.5,
+                color="#CCCCCC",
+                linewidth=0.5,
+                linestyle=(0, (2, 2)),
+            )
+
+        for ax, letter in zip([*map_axes, axd, axe], ["a", "b", "c", "d", "e"], strict=True):
+            bb = ax.get_position()
+            fig.text(
+                bb.x0 - 0.028,
+                bb.y1 + 0.028,
+                letter,
+                fontsize=7.5,
+                fontweight="bold",
+                va="bottom",
+                ha="left",
+            )
+
+        # The one place this figure departs from the venue context, and only for the rasterized
+        # scatter: vector text and lines are unaffected, the physical size is unchanged, and
+        # Springer asks at least 300 dpi for halftone content, which these panels are.
+        with plt.rc_context({"savefig.dpi": 600}):
+            paths = save_publication_figure(fig, Path(outdir) / "fig_split_separation")
+        plt.close(fig)
+    return {"paths": paths, "endpoint": endpoint, "purity": float(space["cluster_purity"])}
