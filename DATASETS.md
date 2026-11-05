@@ -18,9 +18,19 @@ in the repository and in the data deposit. The internal record it condenses is
 | `solubility_fang` | kinetic solubility, pH 6.8 | log10(µg/mL) | Biogen ADME (Fang et al. 2023) | 2,173 → 2,173 |
 | `mdr1_er_fang` | MDR1-MDCK efflux ratio | log10(B→A / A→B) | Biogen ADME (Fang et al. 2023) | 2,642 → 2,642 |
 
-\* The only endpoint we transform: the loader applies log10 to the distributed CLint after clipping
-it at 10⁻³. Every other label is used exactly as distributed. For the Biogen endpoints, "raw" counts
-the compounds with a measurement for that assay, out of 3,521 in the file.
+\* The only endpoint we transform. TDC distributes it as a raw rate in µL/min/mg (range 3.0–150.0,
+SD 44.8, skew +1.61). Every other label here is already a log quantity, so the loader applies log10
+to make the nine commensurate; the curated labels are 1.16 ± 0.58 in log10 units. Untransformed,
+this endpoint fails the ceiling control this project reads every result against, so the raw scale
+was not a usable option (`docs/16_paper_data.md`). Every other label is used exactly as distributed.
+
+Two details about this endpoint that no transform changes. The raw labels are **censored at the
+assay bounds**: 287 of the 1,102 values are exactly 3.0 and 84 are exactly 150.0. And the loader
+clips at 10⁻³ before taking the log, but that guard never binds — the smallest distributed value is
+3.0 — so it changes no molecule.
+
+For the Biogen endpoints, "raw" counts the compounds with a measurement for that assay, out of
+3,521 in the file.
 
 **Excluded, and why.** These decisions were made before any run that could have shown their
 results.

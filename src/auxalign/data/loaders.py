@@ -311,7 +311,7 @@ def clearance_microsome(**kw) -> Endpoint:
     rather than confirm it.
 
     **The log is not optional and not tuning.** TDC ships this target as raw intrinsic clearance in
-    µL/min/mg: range 3-150, std 44.8, skew +1.61 — the only endpoint here that is not already a log
+    µL/min/mg: range 3.0-150.0, std 44.8, skew +1.61 — the only endpoint here that is not already a log
     quantity (logS, logD, log Papp, log(1/LD50) are all std 0.8-2.4 and near-symmetric). Trained on
     the raw scale it produces a baseline MAE of ~34.6 and, decisively, **the `oracle_residual`
     ceiling control fails**: it returns +0.03% against −9 to −12.6% on every other endpoint, because
@@ -320,6 +320,13 @@ def clearance_microsome(**kw) -> Endpoint:
     have been used untransformed. log10 takes the skew to +0.31 and leaves every value positive
     (min 3.0), making it commensurate with the other four rather than shifting it toward any
     particular answer.
+
+    The 1e-3 clip is a guard that never binds — the smallest distributed value is 3.0 — so it
+    changes no molecule and is kept only so the log cannot emit -inf if TDC ever ships a zero. It
+    is deliberately NOT advertised in the paper's table footnote: a clip that does nothing reads
+    as undisclosed manipulation. What is worth knowing about this endpoint is the opposite
+    problem, censoring at the assay bounds: 287 of 1102 raw values are exactly 3.0 and 84 are
+    exactly 150.0, which no monotone transform affects.
     """
     df = _read_tdc_tab("data/raw/clearance_microsome_az.tab")
     y = np.log10(np.clip(df["Y"].to_numpy(dtype=np.float64), 1e-3, None))

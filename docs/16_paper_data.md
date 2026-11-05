@@ -22,7 +22,7 @@ Five from TDC/AstraZeneca/AqSolDB (`docs/13`) and four from the Biogen public AD
 | `solubility_fang` | Biogen ADME | kinetic solubility pH 6.8, log10 µg/mL | 2173 → 2173 | 0.346 |
 | `caco2_wang` | TDC `Caco2_Wang` | log Papp (cm/s) | 910 → 820 | 0.333 |
 | `ld50_zhu` | TDC `LD50_Zhu` | log(1/(mol/kg)) | 7385 → 7338 | 0.221 |
-| `clearance_microsome` | TDC `Clearance_Microsome_AZ` | CLint, **log10 applied in the loader** (clip 1e-3) | 1102 → 1088 | 0.092 |
+| `clearance_microsome` | TDC `Clearance_Microsome_AZ` | CLint, **log10 applied in the loader** (the 1e-3 clip never binds; min 3.0) | 1102 → 1088 | 0.092 |
 | `mdr1_er_fang` | Biogen ADME | MDR1-MDCK efflux ratio, log10 | 2642 → 2642 | 0.036 |
 
 "Raw" for the Biogen endpoints counts rows with a measurement for that column (of 3521). The
