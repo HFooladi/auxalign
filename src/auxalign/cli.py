@@ -32,6 +32,65 @@ def _cmd_list_tasks(args) -> int:
     return 0
 
 
+def _cmd_split_stats(args) -> int:
+    """Measure how far each test fold sits from its training fold, and cache it.
+
+    A data-level command, not a sweep reader: it trains nothing and reads no result file, which is
+    why it sits next to `fetch-data` rather than next to `summarize`.
+    """
+    from .data.paper_folds import PAPER_CURATION
+    from .data.split_stats import (
+        SIMPD_GF_WINDOW,
+        SIMPD_SUM_G_MIN,
+        SPLIT_STATS_PATH,
+        aggregate_by_split,
+        build_split_stats,
+        simpd_counts,
+    )
+
+    args.out = args.out or SPLIT_STATS_PATH
+    args.curation = args.curation or PAPER_CURATION
+    out = args.out
+    if args.rebuild:
+        # Append-only is a hard rule, so --rebuild writes beside the file instead of truncating it.
+        out = f"{out}.rebuild"
+        print(f"--rebuild: writing to {out} rather than truncating {args.out}")
+    ck = build_split_stats(
+        out,
+        endpoints=args.endpoints,
+        splits=args.splits,
+        seeds=args.seeds,
+        curation=args.curation,
+        check_pins=not args.no_pin_check,
+    )
+    rows = [r for r in ck.records if not r.get("skip_reason")]
+    print(f"\n{len(ck.records)} rows in {out} ({len(rows)} with complete measures)")
+
+    agg = aggregate_by_split(rows)
+    splits = sorted({sp for _, sp in agg}, key=lambda sp: [r["split"] for r in rows].index(sp))
+    print(f"\n{'split':9s} {'top5':>6s} {'close':>6s} {'sumF2':>7s} {'sumG':>6s} {'G-F2':>7s}")
+
+    def _mean(cells, key):
+        return sum(c[key] for c in cells) / len(cells)
+
+    for sp in splits:
+        cells = [v for (_, s2), v in agg.items() if s2 == sp]
+        print(
+            f"{sp:9s} {_mean(cells, 'sim_topk_mean'):6.3f} "
+            f"{_mean(cells, 'frac_nn_close_mean'):6.2f} "
+            f"{_mean(cells, 'sum_f_prime_mean'):7.1f} {_mean(cells, 'sum_g_mean'):6.1f} "
+            f"{-_mean(cells, 'sum_s_prime_mean'):+7.1f}"
+        )
+    c = simpd_counts(rows)
+    print(
+        f"\nSIMPD time-split reference (G-F' in {SIMPD_GF_WINDOW}, sumG >= {SIMPD_SUM_G_MIN:g}): "
+        f"{c['n_window']}/{c['n_folds']} folds in the window "
+        f"({', '.join(c['window_splits']) or 'none'}), {c['n_sum_g']}/{c['n_folds']} clear the "
+        f"sumG floor, {c['n_both']}/{c['n_folds']} do both."
+    )
+    return 0
+
+
 def _cmd_smoke(args) -> int:
     """A full train -> calibrate -> measure cycle on the synthetic endpoint."""
     from .auxtasks import registry
@@ -618,6 +677,28 @@ def main(argv=None) -> int:
         help="fetch the missing files that have a direct URL (TDC exports have none)",
     )
     s.set_defaults(fn=_cmd_fetch_data)
+
+    s = sub.add_parser(
+        "split-stats", help="measure train/test chemical-space distance for every pinned fold"
+    )
+    s.add_argument(
+        "--out", default=None, help="JSONL to append to (default results/split_stats.jsonl)"
+    )
+    s.add_argument("--endpoints", nargs="+", default=None, help="default: the nine paper endpoints")
+    s.add_argument("--splits", nargs="+", default=None, help="default: random scaffold umap")
+    s.add_argument("--seeds", nargs="+", type=int, default=None, help="default: 0 1 2 3 4")
+    s.add_argument("--curation", default=None, help="default: the paper's curation setting")
+    s.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="write to <out>.rebuild instead of appending, for when the pins have moved",
+    )
+    s.add_argument(
+        "--no-pin-check",
+        action="store_true",
+        help="skip the fold-sha check against paper_folds.json (for non-paper folds)",
+    )
+    s.set_defaults(fn=_cmd_split_stats)
 
     s = sub.add_parser("smoke", help="offline end-to-end health check")
     s.set_defaults(fn=_cmd_smoke)
