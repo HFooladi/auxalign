@@ -289,6 +289,90 @@ def test_grouped_assign_never_starves_a_fold():
             )
 
 
+@pytest.mark.unit
+def test_scaffold_split_never_lets_a_scaffold_span_two_folds():
+    """The one property a scaffold split exists for, asserted on real molecules.
+
+    `test_grouped_assign_never_starves_a_fold` covers the assignment helper, but it feeds it
+    synthetic size lists — so nothing pinned the composition of `scaffold_split` itself: Murcko
+    grouping, then whole-group assignment. A regression in `murcko_scaffold` (an exception swallowed
+    into `""`, a chirality flag flipped so two enantiomers get different keys) would leave both the
+    helper's test and every fold-size pin green while putting a congeneric series on both sides of
+    the split, which is the leakage the split is meant to prevent.
+
+    The group COUNT is asserted as well as the spanning property, because the spanning check alone
+    passes vacuously in the opposite failure: if `murcko_scaffold` swallowed every molecule into
+    `""` there would be one group, nothing could span two folds, and the whole dataset would go to
+    train with an empty test fold. Verified by mutation -- an identity key is caught by the spanning
+    assertion, an all-empty key only by the count and the non-empty folds.
+
+    Also pins the two consequences that are deliberate rather than incidental, so that changing
+    either one has to be a decision:
+    - acyclic molecules share the empty scaffold key and so form ONE group (DeepChem/Chemprop
+      convention, `docs/08_curation.md`);
+    - fold SIZES are identical across seeds, because the seed only breaks ties between groups of
+      equal size and the assignment loop reads nothing but the sequence of sizes. (Fold *membership*
+      does move with the seed on a real endpoint -- AqSolDB's test folds overlap at Jaccard 0.20
+      across seed pairs -- but not on a fixture this small, so it is not asserted here.)
+    """
+
+    from auxalign.data.splits import murcko_scaffold, scaffold_split
+
+    smiles = [
+        # benzene scaffold, five ways -- one group, must never be split
+        "c1ccccc1",
+        "Cc1ccccc1",
+        "CCc1ccccc1",
+        "Oc1ccccc1",
+        "Nc1ccccc1",
+        # naphthalene, three ways
+        "c1ccc2ccccc2c1",
+        "Cc1ccc2ccccc2c1",
+        "Oc1ccc2ccccc2c1",
+        # biphenyl, two ways
+        "c1ccc(-c2ccccc2)cc1",
+        "Cc1ccc(-c2ccccc2)cc1",
+        # pyridine, two ways
+        "c1ccncc1",
+        "Cc1ccncc1",
+        # acyclic: no ring system, so no scaffold -- all of these share the "" key
+        "CCCCO",
+        "CC(C)CO",
+        "CCCC(=O)O",
+        "CCOCC",
+        "CCCCCCCC",
+        "CC(C)=CCCC(C)=CCO",
+        # singletons
+        "c1ccc2[nH]ccc2c1",
+        "C1CCNCC1",
+    ]
+    scaffolds = [murcko_scaffold(s) for s in smiles]
+    assert scaffolds[:5] == ["c1ccccc1"] * 5, "substituents must not change the scaffold"
+    assert [s for s in scaffolds if s == ""] == [""] * 6, "acyclic molecules share the empty key"
+    # 7 groups: benzene(5), acyclic(6), naphthalene(3), biphenyl(2), pyridine(2), indole, piperidine.
+    assert len(set(scaffolds)) == 7, f"grouping is too coarse or too fine: {sorted(set(scaffolds))}"
+
+    sizes = set()
+    for seed in range(5):
+        folds = scaffold_split(smiles, seed=seed)
+        tr, va, te = (set(f.tolist()) for f in folds)
+
+        assert tr | va | te == set(range(len(smiles))), f"seed {seed}: molecules lost"
+        assert not (tr & va) and not (tr & te) and not (va & te), f"seed {seed}: folds overlap"
+        assert tr and va and te, f"seed {seed}: empty fold {(len(tr), len(va), len(te))}"
+
+        where = {i: name for name, f in (("tr", tr), ("va", va), ("te", te)) for i in f}
+        by_scaffold: dict[str, set[str]] = {}
+        for i, s in enumerate(scaffolds):
+            by_scaffold.setdefault(s, set()).add(where[i])
+        spanning = {s: f for s, f in by_scaffold.items() if len(f) > 1}
+        assert not spanning, f"seed {seed}: scaffold(s) on both sides of the split: {spanning}"
+
+        sizes.add((len(tr), len(va), len(te)))
+
+    assert len(sizes) == 1, f"scaffold fold sizes must not move with the seed, got {sizes}"
+
+
 @pytest.mark.integration
 def test_invalidate_drops_the_intersection_and_backs_up(tmp_path):
     """`invalidate` must drop rows matching ALL filters, keep the rest, and leave a backup.
