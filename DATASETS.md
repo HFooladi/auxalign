@@ -64,7 +64,8 @@ results.
 
 All nine endpoints go through one function, `endpoint_from_arrays` in `src/auxalign/data/loaders.py`.
 
-1. **Curation (`v1`, `src/auxalign/data/curate.py`):**
+1. **Curation** (`src/auxalign/data/curate.py`; the code selects it with `curation="v1"`, which is
+   the only setting used anywhere in the paper):
    - Parse each SMILES and drop non-finite labels.
    - Require an organic parent fragment. Every discarded fragment must be an acceptable counterion
      (Li, Na, K, Mg, Ca).
