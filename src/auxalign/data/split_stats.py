@@ -8,16 +8,15 @@ space*): the mean top-5 Tanimoto from each test molecule to the training fold, a
 test molecules with a nearest neighbour at or above `NN_CLOSE_T`. This is the axis the repo already
 reports alignment on (`endpoint.annotate_shift`, `SIM_EDGES`).
 
-**Spatial statistics**, Morgan radius 3 on a 101-point grid (`data.spatial`): ΣF′, ΣG and ΣG−ΣF′,
-the quantities the benchmark literature characterises splits with, and the only ones with published
-reference values to compare against.
-
-The two families are not independent and the table should not pretend otherwise: over the 135 pinned
-folds Spearman(ΣF′, mean top-5) = +0.97. **ΣG is the one genuinely new number** — Spearman(ΣG, mean
-top-5) = −0.25, and it is non-monotone in split severity: a scaffold split *lowers* ΣG below the
-random split's on 5 of 9 endpoints, because removing whole scaffold families leaves a test set whose
-members are mutually dissimilar, while a UMAP split holds out whole neighbourhoods and leaves one
-that is internally clumped. A table carrying only ΣG−ΣF′ would hide that.
+**Spatial statistics**, Morgan radius 3 on a 101-point grid (`data.spatial`): ΣF′, ΣG and ΣS′, the
+quantities the benchmark literature characterises splits with, and the only ones with published
+reference values. **These are recorded but deliberately not reported in the paper** (`docs/16` §4a
+has the decision and the counts): ΣF′ is the same measurement as the similarity above (Spearman
++0.972 over the 135 folds), and ΣG, while independent of it (−0.246), measures how clumped the test
+fold is *internally* — which cannot affect a per-molecule TTT result that resets parameters between
+molecules. They are kept because they answer "how do your splits compare to a simulated time
+split?" on demand: SIMPD asks for ΣG−ΣF′ in [10, 30] and ΣG ≥ 70, and of the 135 folds 16 fall in
+the window, 1 clears the floor and 0 meet both. See `simpd_counts`.
 
 These are properties of the **data**, not of any sweep: no model is trained and no result file is
 read. They still go to an append-only JSONL through `harness.Checkpoint` rather than an npz, because

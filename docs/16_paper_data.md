@@ -118,64 +118,90 @@ widens their clustered intervals. That is the split working, not a defect.
 ### 4a. How far the test fold sits from the training fold
 
 Measured by `auxalign split-stats` over all 135 pinned folds (~43 s); rows in
-`results/split_stats.jsonl`, each carrying the fold shas it was measured on. Two families:
-mean top-5 Tanimoto to train at Morgan r=2 (the model's input space) and the Rohrer-Baumann /
-SIMPD spatial statistics at r=3 on a 101-point grid, no bootstrap. Mean ± SD over the 5 seeds.
+`results/split_stats.jsonl`, each carrying the fold shas it was measured on, so a row that
+describes a fold the splitter no longer produces is refused rather than reused. The reported
+quantity is the mean Tanimoto to the five nearest training molecules on the **model's own input
+fingerprints** (Morgan r=2, 2048 bits) — `mean_topk_tanimoto`, the same function behind every
+result row's `test_mean_sim`. Mean ± SD over the 5 seeds. This is `tab:si:splits`.
 
-| endpoint | split | mean top-5 | frac NN ≥ 0.4 | ΣF′ | ΣG | ΣG−ΣF′ |
-|---|---|---|---|---|---|---|
-| `aqsoldb` | random | 0.511 ± 0.002 | 0.89 ± 0.00 | 53.6 ± 0.3 | 38.0 ± 0.4 | -15.6 ± 0.5 |
-| `aqsoldb` | scaffold | 0.384 ± 0.002 | 0.59 ± 0.01 | 38.9 ± 0.4 | 41.9 ± 1.0 | +3.0 ± 0.7 |
-| `aqsoldb` | umap | 0.311 ± 0.022 | 0.28 ± 0.10 | 29.6 ± 2.8 | 55.6 ± 1.0 | +26.0 ± 2.2 |
-| `lipophilicity` | random | 0.523 ± 0.011 | 0.81 ± 0.02 | 56.8 ± 1.2 | 38.7 ± 1.4 | -18.0 ± 1.0 |
-| `lipophilicity` | scaffold | 0.448 ± 0.004 | 0.65 ± 0.01 | 47.2 ± 0.7 | 32.8 ± 0.9 | -14.4 ± 0.6 |
-| `lipophilicity` | umap | 0.270 ± 0.005 | 0.08 ± 0.02 | 24.6 ± 0.6 | 68.2 ± 1.6 | +43.5 ± 1.8 |
-| `caco2_wang` | random | 0.467 ± 0.014 | 0.76 ± 0.03 | 55.6 ± 1.3 | 31.6 ± 2.6 | -23.9 ± 2.5 |
-| `caco2_wang` | scaffold | 0.349 ± 0.011 | 0.48 ± 0.03 | 38.7 ± 0.8 | 26.1 ± 2.4 | -12.6 ± 1.7 |
-| `caco2_wang` | umap | 0.209 ± 0.007 | 0.02 ± 0.01 | 18.6 ± 0.7 | 62.7 ± 3.0 | +44.1 ± 3.4 |
-| `ld50_zhu` | random | 0.476 ± 0.005 | 0.85 ± 0.01 | 51.0 ± 0.5 | 35.3 ± 0.8 | -15.7 ± 0.8 |
-| `ld50_zhu` | scaffold | 0.360 ± 0.002 | 0.52 ± 0.01 | 36.6 ± 0.2 | 39.4 ± 0.9 | +2.8 ± 0.7 |
-| `ld50_zhu` | umap | 0.302 ± 0.043 | 0.31 ± 0.15 | 29.8 ± 4.6 | 50.7 ± 4.4 | +20.9 ± 2.4 |
-| `clearance_microsome` | random | 0.478 ± 0.026 | 0.68 ± 0.05 | 52.0 ± 2.6 | 35.6 ± 2.3 | -16.4 ± 1.1 |
-| `clearance_microsome` | scaffold | 0.379 ± 0.015 | 0.49 ± 0.04 | 40.7 ± 1.6 | 27.5 ± 1.5 | -13.2 ± 1.6 |
-| `clearance_microsome` | umap | 0.248 ± 0.026 | 0.08 ± 0.08 | 22.8 ± 2.7 | 57.3 ± 10.2 | +34.5 ± 12.8 |
-| `hlm_fang` | random | 0.356 ± 0.004 | 0.58 ± 0.02 | 39.2 ± 0.7 | 25.5 ± 0.6 | -13.7 ± 0.6 |
-| `hlm_fang` | scaffold | 0.346 ± 0.003 | 0.52 ± 0.03 | 36.7 ± 0.5 | 25.4 ± 0.8 | -11.3 ± 0.4 |
-| `hlm_fang` | umap | 0.292 ± 0.009 | 0.19 ± 0.04 | 28.4 ± 1.0 | 35.4 ± 2.9 | +7.0 ± 3.2 |
-| `rlm_fang` | random | 0.352 ± 0.003 | 0.55 ± 0.01 | 38.3 ± 0.6 | 25.0 ± 0.4 | -13.3 ± 0.2 |
-| `rlm_fang` | scaffold | 0.345 ± 0.003 | 0.52 ± 0.01 | 36.6 ± 0.3 | 25.7 ± 0.6 | -10.9 ± 0.9 |
-| `rlm_fang` | umap | 0.307 ± 0.011 | 0.26 ± 0.04 | 29.8 ± 1.2 | 35.3 ± 3.1 | +5.5 ± 2.1 |
-| `solubility_fang` | random | 0.347 ± 0.008 | 0.51 ± 0.05 | 37.5 ± 1.4 | 25.2 ± 0.8 | -12.3 ± 1.3 |
-| `solubility_fang` | scaffold | 0.339 ± 0.005 | 0.49 ± 0.03 | 35.2 ± 0.7 | 24.5 ± 0.9 | -10.7 ± 0.9 |
-| `solubility_fang` | umap | 0.298 ± 0.018 | 0.22 ± 0.09 | 28.8 ± 1.9 | 38.2 ± 3.1 | +9.3 ± 2.3 |
-| `mdr1_er_fang` | random | 0.344 ± 0.004 | 0.52 ± 0.03 | 38.0 ± 1.1 | 24.7 ± 0.5 | -13.4 ± 1.1 |
-| `mdr1_er_fang` | scaffold | 0.338 ± 0.002 | 0.49 ± 0.01 | 36.1 ± 0.5 | 24.8 ± 0.6 | -11.3 ± 1.0 |
-| `mdr1_er_fang` | umap | 0.307 ± 0.002 | 0.24 ± 0.01 | 29.8 ± 0.5 | 36.8 ± 2.1 | +7.0 ± 2.5 |
+| endpoint | split | test top-5 | val top-5 | frac NN ≥ 0.4 | drop vs random |
+|---|---|---|---|---|---|
+| `aqsoldb` | random | 0.511 ± 0.002 | 0.513 | 0.89 ± 0.00 | — |
+| `aqsoldb` | scaffold | 0.384 ± 0.002 | 0.391 | 0.59 ± 0.01 | +0.128 |
+| `aqsoldb` | umap | 0.311 ± 0.022 | 0.327 | 0.28 ± 0.10 | +0.201 |
+| `lipophilicity` | random | 0.523 ± 0.011 | 0.527 | 0.81 ± 0.02 | — |
+| `lipophilicity` | scaffold | 0.448 ± 0.004 | 0.448 | 0.65 ± 0.01 | +0.075 |
+| `lipophilicity` | umap | 0.270 ± 0.005 | 0.282 | 0.08 ± 0.02 | +0.253 |
+| `caco2_wang` | random | 0.467 ± 0.014 | 0.456 | 0.76 ± 0.03 | — |
+| `caco2_wang` | scaffold | 0.349 ± 0.011 | 0.340 | 0.48 ± 0.03 | +0.118 |
+| `caco2_wang` | umap | 0.209 ± 0.007 | 0.221 | 0.02 ± 0.01 | +0.258 |
+| `ld50_zhu` | random | 0.476 ± 0.005 | 0.480 | 0.85 ± 0.01 | — |
+| `ld50_zhu` | scaffold | 0.360 ± 0.002 | 0.354 | 0.52 ± 0.01 | +0.116 |
+| `ld50_zhu` | umap | 0.302 ± 0.043 | 0.315 | 0.31 ± 0.15 | +0.174 |
+| `clearance_microsome` | random | 0.478 ± 0.026 | 0.467 | 0.68 ± 0.05 | — |
+| `clearance_microsome` | scaffold | 0.379 ± 0.015 | 0.369 | 0.49 ± 0.04 | +0.099 |
+| `clearance_microsome` | umap | 0.248 ± 0.026 | 0.244 | 0.08 ± 0.08 | +0.231 |
+| `hlm_fang` | random | 0.356 ± 0.004 | 0.354 | 0.58 ± 0.02 | — |
+| `hlm_fang` | scaffold | 0.346 ± 0.003 | 0.346 | 0.52 ± 0.03 | +0.010 |
+| `hlm_fang` | umap | 0.292 ± 0.009 | 0.311 | 0.19 ± 0.04 | +0.064 |
+| `rlm_fang` | random | 0.352 ± 0.003 | 0.354 | 0.55 ± 0.01 | — |
+| `rlm_fang` | scaffold | 0.345 ± 0.003 | 0.346 | 0.52 ± 0.01 | +0.007 |
+| `rlm_fang` | umap | 0.307 ± 0.011 | 0.303 | 0.26 ± 0.04 | +0.045 |
+| `solubility_fang` | random | 0.347 ± 0.008 | 0.349 | 0.51 ± 0.05 | — |
+| `solubility_fang` | scaffold | 0.339 ± 0.005 | 0.334 | 0.49 ± 0.03 | +0.008 |
+| `solubility_fang` | umap | 0.298 ± 0.018 | 0.293 | 0.22 ± 0.09 | +0.048 |
+| `mdr1_er_fang` | random | 0.344 ± 0.004 | 0.343 | 0.52 ± 0.03 | — |
+| `mdr1_er_fang` | scaffold | 0.338 ± 0.002 | 0.334 | 0.49 ± 0.01 | +0.005 |
+| `mdr1_er_fang` | umap | 0.307 ± 0.002 | 0.294 | 0.24 ± 0.01 | +0.037 |
 
-**Four findings, each a count rather than an impression.**
+**Three findings, each counted rather than asserted.**
 
-1. **ΣG is not monotone in split severity.** A scaffold split *lowers* ΣG below the random split's
-   on 24 of 45 endpoint-seed cells, and on 5 of 9 endpoints on the seed mean (`lipophilicity`,
-   `caco2_wang`, `clearance_microsome`, `hlm_fang`, `solubility_fang`). Removing whole scaffold
-   families leaves a mutually dissimilar test set; a UMAP split holds out whole neighbourhoods and
-   leaves an internally clumped one. This is why ΣG is reported rather than folded into ΣG−ΣF′.
-2. **ΣF′ duplicates the axis the repo already had**: Spearman(ΣF′, mean top-5) = +0.972 over the
-   135 folds, against −0.246 for ΣG. ΣF′ is carried as the published, comparable quantity, not as
-   new information — and it is the column dropped from `tab:si:splits` for width.
-3. **The three-way ordering is not universal.** random > scaffold > umap on mean top-5 holds on all
-   9 endpoint means but fails on 2 of 45 cells: `mdr1_er_fang` s4, `solubility_fang` s3. What does
-   hold on 45/45 is that UMAP is both the least similar and the most shifted.
-   `tests/test_split_stats.py` pins the exception set itself rather than a count, so a *different*
-   fold violating it fails the test.
-4. **No fold is time-split-like by SIMPD's joint criterion.** ΣG−ΣF′ lands in SIMPD's [10, 30]
-   window on 16/135 folds (all UMAP), ΣG clears its ≥70 floor on 1/135,
-   and 0/135 meet both. Our test folds are far more internally diverse than the
-   lead-optimisation series those targets were fitted to, so the criterion does not transfer.
+1. **UMAP is the least similar split on 45/45 endpoint-seed cells.** The full three-way ordering
+   random > scaffold > umap holds on all 9 endpoint means but on only 43 of 45 folds;
+   the exceptions are `mdr1_er_fang` s4, `solubility_fang` s3.
+   `tests/test_split_stats.py` pins that exception set itself rather than a count, so a
+   *different* fold starting to violate it fails the test.
+2. **The UMAP split is 4-5x weaker on the Biogen endpoints.** The drop it buys over the random
+   control is +0.174 to +0.258 on the five TDC endpoints against
+   +0.037 to +0.064 on the four Biogen ones. The *absolute* level
+   overlaps (umap 0.21-0.31 vs 0.29-0.31), so the difference only shows against the control:
+   the Biogen vendor library is already sparse under a random split (top-5 0.344-0.356, against
+   0.467-0.523 for TDC), leaving UMAP little room to make it sparser. **Do not describe UMAP as
+   uniformly "strong OOD" in the paper.**
+3. **Validation is not an easier distribution than test.** The two folds' mean top-5 agree to
+   within 0.019 on every endpoint and split (worst case the UMAP split), so
+   selecting on validation does not select on an easier regime than the one reported.
 
-**And one that constrains the prose:** the UMAP split is much weaker on the four Biogen endpoints
-(ΣG−ΣF′ +7.0, +5.5, +9.3, +7.0) than on the five TDC ones (+26.0, +43.5, +44.1, +20.9, +34.5),
-because all four share one 3,521-compound set. Calling UMAP uniformly "strong OOD" is not
-supportable; it is strongly OOD on TDC and mildly so on Biogen.
+#### Measured, and deliberately not in the paper: the SIMPD spatial statistics
+
+`split_stats` also records ΣF′, ΣG and ΣS′ — Rohrer & Baumann (JCIM 2008) as adapted by Landrum
+et al. (SIMPD, *J. Cheminform.* 2023, 15, 119) — at Morgan r=3 on a 101-point distance grid, with
+no bootstrap (the calibration is in `data/spatial.py`). They were built, tested and then kept out
+of the manuscript on purpose. The reasons, in order:
+
+- **ΣF′ is the same measurement as the column above**: Spearman +0.972 over the 135 folds.
+- **ΣG is independent (−0.246) but cannot affect any result we report.** It measures how clumped
+  the test fold is *internally*, and the headline arm is per-molecule instance TTT that resets
+  parameters between molecules, so the composition of the test set is causally irrelevant to it.
+  It would matter to the batch-TTT arm, which is an appendix.
+- **ΣG is also not monotone in split severity**, which makes it a third thing to explain rather
+  than a summary: a scaffold split *lowers* ΣG below the random split's on 24 of 45 cells and 5
+  of 9 endpoints (`lipophilicity`, `caco2_wang`, `clearance_microsome`, `hlm_fang`,
+  `solubility_fang`), because removing whole scaffold families leaves a mutually dissimilar test
+  set while UMAP holds out whole neighbourhoods and leaves a clumped one.
+- **SIMPD's time-split criterion does not transfer to these data and reporting it invites the
+  wrong inference.** Its targets ask for ΣG−ΣF′ in [10, 30] *and* ΣG ≥ 70, fitted to >130
+  lead-optimisation bioactivity projects. Of our 135 folds, 16 fall in the window
+  (all UMAP), 1 clears the ΣG floor and 0 meet both. Quoting that in the
+  paper hands a reviewer "your splits are not realistic" while the honest answer is simply that
+  no source here carries dates (checked: the TDC exports are `ID/X/Y` only, and the Biogen file's
+  `CollectionName` is the vendor catalogue — emolecules for 3,452 of 3,521 — not a project).
+
+The numbers stay available (`auxalign split-stats` records them; the fields are on every row), so
+if a reviewer asks how our splits compare to a simulated time split the answer is one query away.
+Adding a SIMPD *split* was considered and rejected: its first objective needs binary actives,
+its ΣG ≥ 70 target is unreachable here (1/135 folds, max 70.4), and a fourth split would mean
+re-running every headline number for realism we cannot claim on a vendor library.
 
 ## 5. How each claim above is checked
 
