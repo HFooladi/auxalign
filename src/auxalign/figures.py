@@ -2193,25 +2193,28 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
 
     with style_context(context):
         fig = plt.figure(figsize=figure_size(context, width="text", height=3.9))
-        gs = GridSpec(
+        outer = GridSpec(
             2,
-            3,
+            1,
             figure=fig,
             height_ratios=[1.3, 1.0],
-            hspace=0.26,
-            wspace=0.14,
+            hspace=0.30,
             left=0.085,
             right=0.985,
             top=0.90,
-            bottom=0.095,
+            bottom=0.105,
         )
+        gs_top = outer[0].subgridspec(1, 3, wspace=0.10)
+        # The wide gutter is load-bearing: (e)'s y tick labels are endpoint names and they grow
+        # leftwards out of its axes, over (d) unless the gap is reserved for them.
+        gs_bot = outer[1].subgridspec(1, 2, width_ratios=[1.0, 1.5], wspace=0.52)
 
         # (a)-(c) one map per split, identical coordinates.
         lo, hi = emb[finite].min(axis=0), emb[finite].max(axis=0)
         pad = 0.04 * (hi - lo)
         map_axes = []
         for i, sp in enumerate(splits):
-            ax = fig.add_subplot(gs[0, i])
+            ax = fig.add_subplot(gs_top[0, i])
             test = space[f"test_{sp}"] & finite
             # Rasterized: three panels of ~9k points would otherwise put 27k vector circles in
             # the PDF. The raster resolution is the context's savefig.dpi, raised to 600 for this
@@ -2247,10 +2250,14 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
                 sp_.set_visible(False)
             ax.set_title(SPLIT_LABEL[sp], fontsize=7.5, pad=2.5, color=SPLIT_COLOR[sp])
             map_axes.append(ax)
-        map_axes[0].set_ylabel("Chemical space\n(UMAP of Morgan bits)", fontsize=6.0, labelpad=2)
+        map_axes[0].set_ylabel(
+            f"{PRETTY_SHORT.get(endpoint, endpoint)} chemical space\n(UMAP of Morgan bits)",
+            fontsize=6.0,
+            labelpad=2,
+        )
 
         # (d) the distribution behind those pictures, pooled over the five seeds.
-        axd = fig.add_subplot(gs[1, 0:1])
+        axd = fig.add_subplot(gs_bot[0, 0])
         bins = np.linspace(0.0, 1.0, 46)
         centers = 0.5 * (bins[1:] + bins[:-1])
         for sp in splits:
@@ -2288,6 +2295,9 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
             )
         axd.set_xlim(0.08, 0.88)
         axd.margins(y=0.14)
+        axd.set_title(
+            f"{PRETTY_SHORT.get(endpoint, endpoint)}, five seeds pooled", fontsize=6.4, pad=3
+        )
         axd.set_xlabel("Similarity of a test molecule\nto its training fold", fontsize=6.2)
         axd.set_ylabel("Test molecules (density)", fontsize=6.2)
         axd.tick_params(labelsize=5.8)
@@ -2296,7 +2306,7 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
         axd.spines[["top", "right", "left"]].set_visible(False)
 
         # (e) the same summary for every endpoint, so the picture is not one endpoint's accident.
-        axe = fig.add_subplot(gs[1, 1:3])
+        axe = fig.add_subplot(gs_bot[0, 1])
         by = {(r["endpoint"], r["split"]): r for r in stats_rows}
         # Grouped by source, then by |r| inside each group -- the same row order as tab:endpoints
         # and tab:si:splits, so a reader moving between them finds the endpoints in one place.
@@ -2332,6 +2342,7 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
         axe.set_yticks(ys)
         axe.set_yticklabels([PRETTY_SHORT.get(e, e) for e in order], fontsize=5.8)
         axe.set_ylim(-0.8, len(order) - 0.2)
+        axe.set_title("All nine endpoints", fontsize=6.4, pad=3)
         axe.set_xlabel("Mean similarity to the training fold", fontsize=6.2)
         axe.tick_params(axis="x", labelsize=5.8)
         axe.tick_params(axis="y", which="both", length=0)
@@ -2353,6 +2364,11 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
                 linestyle=(0, (2, 2)),
             )
 
+        # Draw once before reading the panel boxes: set_aspect("equal", adjustable="box")
+        # shrinks the map axes to the data's shape, and that only happens at draw time. Querying
+        # get_position() first returns the pre-shrink box and leaves the letters floating left of
+        # the panels they label.
+        fig.canvas.draw()
         for ax, letter in zip([*map_axes, axd, axe], ["a", "b", "c", "d", "e"], strict=True):
             bb = ax.get_position()
             fig.text(
