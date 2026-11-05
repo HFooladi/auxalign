@@ -11,7 +11,7 @@ in the repository and in the data deposit. The internal record it condenses is
 | `aqsoldb` | aqueous solubility | log S, log10(mol/L) | TDC `Solubility_AqSolDB` (Sorkun et al. 2019) | 9,982 → 8,808 |
 | `lipophilicity` | octanol/water distribution | log D at pH 7.4 | TDC `Lipophilicity_AstraZeneca` (AstraZeneca ChEMBL deposition) | 4,200 → 4,100 |
 | `caco2_wang` | Caco-2 permeability | log10 Papp (cm/s) | TDC `Caco2_Wang` (Wang et al. 2016) | 910 → 820 |
-| `ld50_zhu` | rat acute oral toxicity | log10(1/(mol/kg)) | TDC `LD50_Zhu` (Zhu et al. 2009) | 7,385 → 7,338 |
+| `ld50_zhu` | rat acute oral toxicity | −log10 LD50 (mol/kg)† | TDC `LD50_Zhu` (Zhu et al. 2009) | 7,385 → 7,338 |
 | `clearance_microsome` | human liver microsomal CLint | log10(µL/min/mg)\* | TDC `Clearance_Microsome_AZ` (AstraZeneca ChEMBL deposition) | 1,102 → 1,088 |
 | `hlm_fang` | human liver microsomal CLint | log10(mL/min/kg) | Biogen ADME (Fang et al. 2023) | 3,087 → 3,087 |
 | `rlm_fang` | rat liver microsomal CLint | log10(mL/min/kg) | Biogen ADME (Fang et al. 2023) | 3,054 → 3,054 |
@@ -28,6 +28,13 @@ Two details about this endpoint that no transform changes. The raw labels are **
 assay bounds**: 287 of the 1,102 values are exactly 3.0 and 84 are exactly 150.0. And the loader
 clips at 10⁻³ before taking the log, but that guard never binds — the smallest distributed value is
 3.0 — so it changes no molecule.
+
+† A pLD50: the label is the negative log of the lethal dose, so a **higher** value means a
+**more** toxic compound. Equivalently log10(1/(mol/kg)), which is how TDC states the unit. The sign
+convention was checked against published oral-rat LD50 values for compounds in the file — ethanol
+0.815 (lit. 0.81), glucose 0.844 (0.84), acetone 1.001 (1.00), urea 0.851 (0.85), caffeine 3.005
+(3.00), nicotine 3.511 (3.51) — which agree with −log10(mol/kg) and have the opposite sign from
+log10(mol/kg). The label is used exactly as distributed.
 
 For the Biogen endpoints, "raw" counts the compounds with a measurement for that assay, out of
 3,521 in the file.

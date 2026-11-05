@@ -260,7 +260,14 @@ def lipophilicity(**kw) -> Endpoint:
 
 
 def ld50_zhu(**kw) -> Endpoint:
-    """Zhu acute oral toxicity, LD50 (log(1/(mol/kg))) via TDC, n=7338 curated (7385 raw).
+    """Zhu rat acute oral toxicity, pLD50 = -log10(LD50 in mol/kg), n=7338 curated (7385 raw).
+
+    **The sign is the easy thing to get backwards, so it is checked rather than assumed.** A
+    higher label means a MORE toxic compound. Matching molecules in the file against published
+    oral-rat LD50 values: ethanol 0.815 (-log10 of 7060 mg/kg = 0.81), glucose 0.844 (0.84),
+    acetone 1.001 (1.00), urea 0.851 (0.85), caffeine 3.005 (3.00), nicotine 3.511 (3.51). All
+    six agree with -log10(mol/kg) to <=0.03 and have the OPPOSITE sign from log10(mol/kg). TDC
+    writes the same unit as log(1/(mol/kg)); the paper's table writes it as -log LD50 (mol/kg).
 
     The **third-endpoint confound control**. Phases 0-3 ran on AqSolDB and lipophilicity, which are
     the two datasets in the workspace where cLogP is *most* dominant — |corr(clogp, y)| of 0.72 and
