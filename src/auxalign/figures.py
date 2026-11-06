@@ -3294,3 +3294,246 @@ def fig_shift_response(within, between, outdir: str | Path, *, context: str = "j
         paths = save_publication_figure(fig, Path(outdir) / "fig_shift_response")
         plt.close(fig)
     return {"paths": paths, "n_septiles": len(within), "n_cells": len(between)}
+
+
+# --------------------------------------------------------------------------- #
+# fig:splits -- the benefit per dataset and per split, with the aggregate
+# --------------------------------------------------------------------------- #
+
+ALL_SPLITS = ("random", "scaffold", "umap")
+#: Matches `scripts/paper_results.py` and `slides/build_data.py`, so an interval quoted in the
+#: paper, the SI and the talk is the same interval.
+BREAKDOWN_N_BOOT = 4000
+
+
+def split_breakdown_rows(records, *, encoder: str = "mlp", splits=ALL_SPLITS) -> dict:
+    """Gain per (endpoint, split), and the aggregate per split, in one pass.
+
+    The figure this feeds exists because every other result figure pools the shifted splits and
+    reports one number per endpoint, which leaves a reader unable to tell a property of the
+    chemistry from an artefact of one splitting choice.
+
+    Two levels, both as a percentage reduction in test MAE against the *same* model unadapted
+    (G_self), which is the quantity the paper's `\\gain` macros use and the only one defined
+    within a single split:
+
+    - `cells`: one row per (endpoint, split), mean over the five seeds with a 95% interval that
+      resamples **trunks**. Five seeds are five trunks, which `cluster_bootstrap_ci` allows; the
+      widths vary honestly, from [+14.6, +16.7] on AqSolDB/random to [-2.1, +3.8] on Caco-2/UMAP.
+    - `pooled`: one row per split, from `stats.pooled.pool`, which already clusters by trunk.
+      Reported for the auxiliary task and for the random-target floor, because the floor is not
+      equally tight on every split -- the UMAP interval is 1.8x wider than the random one -- and a
+      single floor number would hide that.
+
+    `random` is included and is the in-distribution control. It is not a third shifted condition,
+    and it carries the result that the benefit does not require shift at all.
+    """
+    live = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("encoder") == encoder
+        and r.get("split") in splits
+        and all(r.get(k) == v for k, v in HEADLINE_FROZEN.items())
+        and not divergent(r)
+    ]
+    for r in live:
+        r["gain_pct"] = -100.0 * r["delta_mae"] / r["base_mae"]
+
+    cells = []
+    for e in CLOGP_DOMINANCE:
+        for sp in splits:
+            rows = [
+                r
+                for r in live
+                if r["endpoint"] == e and r["split"] == sp and r["aux"] == HEADLINE_AUX
+            ]
+            if not rows:
+                continue
+            v = [r["gain_pct"] for r in rows]
+            lo, hi = cluster_bootstrap_ci(v, [_trunk_key(r) for r in rows], n_boot=BREAKDOWN_N_BOOT)
+            cells.append(
+                {
+                    "endpoint": e,
+                    "split": sp,
+                    "dom": CLOGP_DOMINANCE[e],
+                    "gain": float(np.mean(v)),
+                    "lo": lo,
+                    "hi": hi,
+                    "n_seeds": len(rows),
+                }
+            )
+
+    pooled = []
+    for sp in splits:
+        got = {}
+        for aux, key in ((HEADLINE_AUX, "gain"), (HEADLINE_FLOOR, "floor")):
+            p = pool(
+                [r for r in live if r["split"] == sp and r["aux"] == aux],
+                value_key="gain_pct",
+                n_boot=BREAKDOWN_N_BOOT,
+            )
+            got[key] = p
+        pooled.append(
+            {
+                "split": sp,
+                "gain": got["gain"]["mean"],
+                "lo": got["gain"]["ci_lo"],
+                "hi": got["gain"]["ci_hi"],
+                "n_cells": got["gain"]["n_cells"],
+                "n_trunks": got["gain"]["n_trunks"],
+                "floor": got["floor"]["mean"],
+                "floor_lo": got["floor"]["ci_lo"],
+                "floor_hi": got["floor"]["ci_hi"],
+            }
+        )
+    return {"cells": cells, "pooled": pooled, "splits": list(splits), "encoder": encoder}
+
+
+def fig_split_breakdown(data: dict, outdir: str | Path, *, context: str = "journal"):
+    """fig:splits -- the gain for every endpoint under every split, and the aggregate.
+
+    One panel, because the aggregate IS a row of it: a separate summary panel would print the same
+    three numbers twice, which is the redundancy fig:headline and fig:response each had to have cut
+    out of them.
+
+    The layout follows the result. Across splits the pooled gain moves 1.7 points; across endpoints
+    it moves 13 to 16. Putting the three splits on one row per endpoint makes that comparison a
+    glance rather than a journey between panels, and three markers sitting on top of one another is
+    what the reader is meant to take away.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    cells, pooled, splits = data["cells"], data["pooled"], data["splits"]
+    order = [e for e in CLOGP_DOMINANCE if any(c["endpoint"] == e for c in cells)]
+    by = {(c["endpoint"], c["split"]): c for c in cells}
+    pby = {p["split"]: p for p in pooled}
+    # Row 0 is the pooled summary, below a rule; the endpoints run upwards from row 1.
+    ys = {e: len(order) - i for i, e in enumerate(order)}
+    offs = dict(zip(splits, np.linspace(0.24, -0.24, len(splits)), strict=True))
+
+    with style_context(context):
+        fig, ax = plt.subplots(figsize=figure_size(context, width="text", height=3.5))
+        fig.subplots_adjust(left=0.175, right=0.985, top=0.88, bottom=0.135)
+
+        # The floor, as the span the three per-split intervals cover. It sits wholly on the
+        # negative side, so "above the band" and "positive" coincide and need no second encoding.
+        f_lo = min(p["floor_lo"] for p in pooled)
+        f_hi = max(p["floor_hi"] for p in pooled)
+        ax.axvspan(f_lo, f_hi, color=STAGE_COLOR["floor"], alpha=0.12, linewidth=0, zorder=1)
+        ax.axvline(0.0, color="#9A9A9A", linewidth=0.9, zorder=3)
+
+        for e in order:
+            for sp in splits:
+                c = by.get((e, sp))
+                if c is None:
+                    continue
+                y = ys[e] + offs[sp]
+                ax.plot(
+                    [c["lo"], c["hi"]],
+                    [y, y],
+                    color=SPLIT_COLOR[sp],
+                    linewidth=0.9,
+                    solid_capstyle="round",
+                    zorder=4,
+                )
+                ax.plot(
+                    c["gain"],
+                    y,
+                    marker="o",
+                    ms=3.0,
+                    mfc=SPLIT_COLOR[sp],
+                    mec="white",
+                    mew=0.5,
+                    linestyle="none",
+                    zorder=5,
+                )
+
+        # The aggregate: a meta-analysis diamond per split, plus its floor as a small open marker.
+        ax.axhline(0.62, color="#C8C8C8", linewidth=0.7, zorder=2)
+        for sp in splits:
+            p = pby[sp]
+            y = offs[sp] * 0.85
+            ax.fill(
+                [p["lo"], p["gain"], p["hi"], p["gain"]],
+                [y, y + 0.11, y, y - 0.11],
+                color=SPLIT_COLOR[sp],
+                zorder=5,
+            )
+            ax.plot(
+                p["floor"],
+                y,
+                marker="D",
+                ms=2.8,
+                mfc="white",
+                mec=SPLIT_COLOR[sp],
+                mew=0.9,
+                linestyle="none",
+                zorder=5,
+            )
+
+        ax.set_yticks([0] + [ys[e] for e in order])
+        ax.set_yticklabels(
+            ["All nine (pooled)"] + [PRETTY_SHORT.get(e, e) for e in order], fontsize=5.9
+        )
+        # The summary row is set bold: CMU Serif Bold is installed (weight 700) and embeds in the
+        # PDF. The findfont warning this path prints is about weight *normal* -- CMU Serif Roman
+        # registers at 500, so a request for 400 rounds to it -- and every figure here emits it.
+        for lab in ax.get_yticklabels()[:1]:
+            lab.set_fontweight("bold")
+        ax.set_ylim(-0.55, len(order) + 0.6)
+        ax.set_xlabel("MAE improvement from test-time training (%)", fontsize=6.3)
+        ax.tick_params(axis="x", labelsize=5.8)
+        ax.tick_params(axis="y", which="both", length=0)
+        ax.grid(False)
+        ax.grid(axis="x", linewidth=0.4, color="#E4E4E4", zorder=0)
+        ax.set_axisbelow(True)
+        ax.spines[["top", "right", "left"]].set_visible(False)
+        # The open markers are a different encoding from the band (a per-split point estimate, not
+        # a pooled span), so they get their own word rather than borrowing the band's.
+        ax.annotate(
+            "floor",
+            xy=(f_lo - 0.25, 0.0),
+            fontsize=5.6,
+            color=NEUTRAL,
+            ha="right",
+            va="center",
+        )
+        ax.annotate(
+            "random-target floor",
+            xy=((f_lo + f_hi) / 2, len(order) + 0.45),
+            fontsize=5.6,
+            color=NEUTRAL,
+            ha="center",
+            va="center",
+        )
+
+        handles = [
+            Line2D(
+                [],
+                [],
+                marker="o",
+                ms=3.0,
+                mfc=SPLIT_COLOR[sp],
+                mec="white",
+                mew=0.5,
+                linestyle="none",
+                label=SPLIT_LABEL[sp] + (" (control)" if sp == "random" else ""),
+            )
+            for sp in splits
+        ]
+        fig.legend(
+            handles=handles,
+            loc="upper left",
+            bbox_to_anchor=(0.175, 0.995),
+            ncol=3,
+            frameon=False,
+            fontsize=5.9,
+            handletextpad=0.3,
+            columnspacing=1.6,
+        )
+
+        paths = save_publication_figure(fig, Path(outdir) / "fig_split_breakdown")
+        plt.close(fig)
+    return {"paths": paths, "n_cells": len(cells), "n_pooled": len(pooled)}
