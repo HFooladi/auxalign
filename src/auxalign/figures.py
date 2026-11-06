@@ -2735,3 +2735,448 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
         paths = save_publication_figure(fig, Path(outdir) / "fig_headline_compare")
         plt.close(fig)
     return {"paths": paths, "encoders": encoders, "n_endpoints": len(order)}
+
+
+# --------------------------------------------------------------------------- #
+# fig:alignment -- does gradient alignment predict the benefit? (cf. Sun et al. 2020, Fig. 4)
+# --------------------------------------------------------------------------- #
+
+
+def alignment_rows(records, *, encoder: str = "mlp", splits=HEADLINE_SPLITS) -> list[dict]:
+    """One row per frozen-recipe cell, carrying alignment and realized benefit together.
+
+    Sun et al. (2020, Fig. 4) correlate the gradient inner product with the improvement from TTT
+    over 75 test sets and report r = 0.93. Every quantity that figure needs is already on our rows,
+    at three levels that the original could not separate:
+
+    - `mean_cosine` / `mean_inner` against the realized improvement, one point per cell -- their
+      plot, on our data;
+    - `spearman_cos_delta`, the per-molecule rank correlation *inside* a cell -- whether alignment
+      says WHICH molecule benefits, not just which test set;
+    - `gate_auc`, the same question for the label-free `gate = sign(r_aux) * h`, which is the only
+      version computable at test time.
+
+    The sign convention is the one trap here. `per_mol = |adapted - true| - |base - true|`
+    (`ttt/adapt.py`), so a negative delta is help and a NEGATIVE rank correlation with alignment
+    means higher alignment goes with more help. `improvement` below is flipped to the intuitive
+    direction (higher is better) so panel (a) reads like Sun et al.'s.
+    """
+    live = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("encoder") == encoder
+        and r.get("split") in splits
+        and r.get("aux") == HEADLINE_AUX
+        and all(r.get(k) == v for k, v in HEADLINE_FROZEN.items())
+        and not divergent(r)
+    ]
+    out = []
+    for r in live:
+        out.append(
+            {
+                "endpoint": r["endpoint"],
+                "split": r["split"],
+                "seed": r["seed"],
+                "dom": CLOGP_DOMINANCE[r["endpoint"]],
+                "improvement": -100.0 * r["delta_mae"] / r["base_mae"],
+                "mean_cosine": r["mean_cosine"],
+                "mean_inner": r["mean_inner"],
+                "mean_gate": r["mean_gate"],
+                # Per-molecule, inside this cell. Negative = alignment identifies the molecules
+                # that benefit; see the docstring on the sign.
+                "rho_cos": r["spearman_cos_delta"],
+                "rho_inner": r["spearman_inner_delta"],
+                "rho_gate": r["spearman_gate_delta"],
+                "gate_auc": r.get("gate_auc", float("nan")),
+                "test_mean_sim": r["test_mean_sim"],
+                "n": r["n"],
+            }
+        )
+    return out
+
+
+def fig_alignment_predicts(rows, outdir: str | Path, *, context: str = "journal"):
+    """fig:alignment -- the Sun et al. (2020) correlation, reproduced and then taken further.
+
+    (a) is their Figure 4 on our data: one point per test set, gradient alignment against the
+    improvement test-time training realized, with a linear fit and a 99% band as they drew it.
+    (b) asks the question their unit of analysis could not: inside a single test set, does
+    alignment identify WHICH molecules benefit? (c) asks the only version that matters in
+    deployment -- the label-free gate -- against chance.
+
+    The three panels are deliberately in that order: the result gets weaker from left to right,
+    and the figure is honest only if the last panel is as prominent as the first.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec
+    from scipy import stats as _st
+
+    imp = np.array([r["improvement"] for r in rows])
+    with style_context(context):
+        fig = plt.figure(figsize=figure_size(context, width="text", height=2.25))
+        gs = GridSpec(
+            1,
+            3,
+            figure=fig,
+            width_ratios=[1.35, 1.0, 1.0],
+            wspace=0.44,
+            left=0.085,
+            right=0.975,
+            top=0.80,
+            bottom=0.215,
+        )
+        axa, axb, axc = (fig.add_subplot(gs[0, i]) for i in range(3))
+
+        # ---- (a) between test sets: their figure ------------------------------------------- #
+        x = np.array([r["mean_cosine"] for r in rows])
+        fit = _st.linregress(x, imp)
+        grid = np.linspace(x.min(), x.max(), 60)
+        # 99% band, as Sun et al. draw it. t-interval for the fitted mean, not a prediction band.
+        n = len(x)
+        tcrit = _st.t.ppf(0.995, n - 2)
+        resid_se = np.sqrt(np.sum((imp - (fit.intercept + fit.slope * x)) ** 2) / (n - 2))
+        half = (
+            tcrit
+            * resid_se
+            * np.sqrt(1.0 / n + (grid - x.mean()) ** 2 / np.sum((x - x.mean()) ** 2))
+        )
+        axa.fill_between(
+            grid,
+            fit.intercept + fit.slope * grid - half,
+            fit.intercept + fit.slope * grid + half,
+            color=STAGE_COLOR["ttt"],
+            alpha=0.15,
+            linewidth=0,
+            zorder=2,
+        )
+        axa.plot(
+            grid,
+            fit.intercept + fit.slope * grid,
+            color=STAGE_COLOR["ttt"],
+            linewidth=1.0,
+            zorder=3,
+        )
+        axa.plot(
+            x,
+            imp,
+            marker="o",
+            ms=2.8,
+            mfc=STAGE_COLOR["ttt"],
+            mec="white",
+            mew=0.4,
+            linestyle="none",
+            zorder=4,
+        )
+        axa.axhline(0.0, color="#9A9A9A", linewidth=0.8, zorder=1)
+        axa.set_xlabel(
+            "Gradient alignment, mean cos$(\\nabla L_{\\mathrm{main}}, \\nabla L_{\\mathrm{aux}})$",
+            fontsize=6.0,
+        )
+        axa.set_ylabel("MAE improvement from TTT (%)", fontsize=6.3)
+        r_inner = _st.pearsonr([r["mean_inner"] for r in rows], imp).statistic
+        axa.annotate(
+            f"$r = {fit.rvalue:+.2f}$\n" + rf"inner product: $r = {r_inner:+.2f}$",
+            xy=(0.04, 0.96),
+            xycoords="axes fraction",
+            fontsize=5.4,
+            color=STAGE_COLOR["ttt"],
+            ha="left",
+            va="top",
+        )
+        axa.set_title("Between test sets", fontsize=6.4, pad=3)
+
+        # ---- (b) within a test set, per molecule -------------------------------------------- #
+        # Plotted as -rho so that "higher is more predictive" holds in every panel; the sign
+        # convention is stated in the caption rather than left to the reader.
+        rho = -np.array([r["rho_cos"] for r in rows], dtype=float)
+        rho = rho[np.isfinite(rho)]
+        axb.hist(
+            rho, bins=np.linspace(0.0, 1.0, 22), color=STAGE_COLOR["ttt"], alpha=0.75, zorder=3
+        )
+        axb.axvline(0.0, color="#9A9A9A", linewidth=0.8, zorder=2)
+        axb.axvline(
+            float(np.median(rho)),
+            color=STAGE_COLOR["ttt"],
+            linewidth=0.9,
+            linestyle=(0, (2.5, 1.5)),
+            zorder=4,
+        )
+        axb.set_xlim(-0.05, 1.0)
+        axb.set_xlabel("Rank correlation within a test set", fontsize=6.0)
+        axb.set_ylabel("Test sets", fontsize=6.3)
+        axb.annotate(
+            f"median ${np.median(rho):.2f}$\n{int((rho > 0).sum())} of {len(rho)} positive",
+            xy=(0.04, 0.96),
+            xycoords="axes fraction",
+            fontsize=5.4,
+            color=STAGE_COLOR["ttt"],
+            ha="left",
+            va="top",
+        )
+        axb.set_title("Within a test set", fontsize=6.4, pad=3)
+
+        # ---- (c) the label-free version ----------------------------------------------------- #
+        auc = np.array([r["gate_auc"] for r in rows], dtype=float)
+        auc = auc[np.isfinite(auc)]
+        axc.hist(
+            auc, bins=np.linspace(0.35, 0.70, 22), color=STAGE_COLOR["floor"], alpha=0.65, zorder=3
+        )
+        axc.axvline(0.5, color="#9A9A9A", linewidth=0.9, zorder=4)
+        axc.axvline(
+            float(np.median(auc)),
+            color=STAGE_COLOR["floor"],
+            linewidth=0.9,
+            linestyle=(0, (2.5, 1.5)),
+            zorder=4,
+        )
+        # Shorter than "ROC AUC of the label-free gate": centred under the rightmost panel, that
+        # ran past the figure edge and lost its last word.
+        axc.set_xlabel("ROC AUC, label-free gate", fontsize=6.0)
+        axc.set_ylabel("Test sets", fontsize=6.3)
+        axc.annotate(
+            f"median ${np.median(auc):.3f}$\nchance $= 0.5$",
+            xy=(0.96, 0.96),
+            xycoords="axes fraction",
+            fontsize=5.4,
+            color=NEUTRAL,
+            ha="right",
+            va="top",
+        )
+        axc.set_title("Without the label", fontsize=6.4, pad=3)
+
+        for ax in (axa, axb, axc):
+            ax.tick_params(labelsize=5.7)
+            ax.grid(linewidth=0.4, color="#EFEFEF", zorder=0)
+            ax.set_axisbelow(True)
+            ax.spines[["top", "right"]].set_visible(False)
+
+        fig.canvas.draw()
+        for ax, letter in zip([axa, axb, axc], ["a", "b", "c"], strict=True):
+            bb = ax.get_position()
+            fig.text(
+                bb.x0 - 0.050,
+                bb.y1 + 0.045,
+                letter,
+                fontsize=7.5,
+                fontweight="bold",
+                va="bottom",
+                ha="left",
+            )
+
+        paths = save_publication_figure(fig, Path(outdir) / "fig_alignment")
+        plt.close(fig)
+    return {
+        "paths": paths,
+        "n_cells": len(rows),
+        "r_cosine": float(fit.rvalue),
+        "r_inner": float(r_inner),
+        "rho_median": float(np.median(rho)),
+        "rho_positive": int((rho > 0).sum()),
+        "auc_median": float(np.median(auc)),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# fig:response -- does the benefit follow the shift? (cf. Sun et al. 2020, Fig. 3)
+# --------------------------------------------------------------------------- #
+
+
+def shift_response_rows(bin_records, cell_records, *, encoder: str = "mlp", splits=HEADLINE_SPLITS):
+    """Benefit against shift at the two levels the data supports.
+
+    Sun et al. (2020, Fig. 3) increase the corruption severity along the x-axis and show TTT
+    degrading more gently than the baseline. We cannot manufacture severity, but we have two
+    things they did not: each molecule's own distance from the training fold, and an auxiliary-task
+    axis to compare it against.
+
+    Returns `(within, between)`:
+
+    - `within`: one row per distance septile, pooled over cells. `dist_bin` 0-6 are **within-fold
+      equal-count septiles** of distance-to-train (`phase3.py:88`), so the comparison is between
+      molecules of one fold scored by one model -- no trunk, fold or endpoint differences in it.
+      `mean_delta` is signed so negative is help.
+    - `between`: one row per cell, carrying both candidate predictors of the fold's gain -- its
+      own distance from train, and the endpoint's correlation with the auxiliary task.
+    """
+    want = dict(HEADLINE_FROZEN)
+    bins = [
+        r
+        for r in bin_records
+        if r.get("encoder") == encoder
+        and r.get("split") in splits
+        and r.get("aux") == HEADLINE_AUX
+        and all(r.get(k) == v for k, v in want.items())
+    ]
+    # Each septile is divided by ITS OWN cell's unadapted MAE, so panel (a) is in the same
+    # percentage units as the rest of the figure. Without this the septiles would be in z-scored
+    # label units and the three panels could not be read against one another.
+    base = {
+        (r["endpoint"], r["split"], r["seed"]): r["base_mae"]
+        for r in cell_records
+        if r.get("encoder") == encoder
+        and r.get("aux") == HEADLINE_AUX
+        and all(r.get(k) == v for k, v in want.items())
+    }
+    by_bin: dict[int, list] = defaultdict(list)
+    for r in bins:
+        b0 = base.get((r["endpoint"], r["split"], r["seed"]))
+        if b0:
+            by_bin[int(r["dist_bin"])].append((r, -100.0 * r["mean_delta"] / b0))
+
+    within = []
+    for b in sorted(by_bin):
+        g = by_bin[b]
+        within.append(
+            {
+                "dist_bin": b,
+                "mean_dist": float(np.mean([x["mean_dist"] for x, _ in g])),
+                "improvement": float(np.mean([v for _, v in g])),
+                "frac_helped": float(np.mean([x["frac_helped_bin"] for x, _ in g])),
+                "n_cells": len(g),
+                "per_endpoint": {
+                    e: float(np.mean([v for x, v in g if x["endpoint"] == e]))
+                    for e in {x["endpoint"] for x, _ in g}
+                },
+            }
+        )
+    between = alignment_rows(cell_records, encoder=encoder, splits=splits)
+    return within, between
+
+
+def fig_shift_response(within, between, outdir: str | Path, *, context: str = "journal"):
+    """fig:response -- the benefit does not follow the shift; it follows the auxiliary task.
+
+    (a) is the test the premise deserves and rarely gets: inside one fold, scored by one model,
+    are the molecules furthest from the training set the ones adaptation helps? (b) asks the same
+    question one level up, against the alternative explanation -- how related the auxiliary task
+    is to the label -- so the two candidates are judged on the same axis rather than separately.
+    """
+    import matplotlib.patheffects as pe
+    import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec
+    from scipy.stats import spearmanr
+
+    with style_context(context):
+        fig = plt.figure(figsize=figure_size(context, width="text", height=2.35))
+        gs = GridSpec(
+            1,
+            3,
+            figure=fig,
+            width_ratios=[1.15, 1.0, 1.0],
+            wspace=0.46,
+            left=0.095,
+            right=0.975,
+            top=0.80,
+            bottom=0.215,
+        )
+        axa, axb, axc = (fig.add_subplot(gs[0, i]) for i in range(3))
+
+        # ---- (a) within a fold --------------------------------------------------------------- #
+        d = np.array([w["mean_dist"] for w in within])
+        gain = np.array([w["improvement"] for w in within])
+        eps = sorted(
+            {e for w in within for e in w["per_endpoint"]}, key=lambda e: -CLOGP_DOMINANCE[e]
+        )
+        for e in eps:
+            y = np.array([w["per_endpoint"][e] for w in within])
+            axa.plot(d, y, color="#D5D5D5", linewidth=0.7, zorder=2)
+        axa.plot(
+            d,
+            gain,
+            color=STAGE_COLOR["ttt"],
+            linewidth=1.5,
+            marker="o",
+            ms=3.0,
+            mfc=STAGE_COLOR["ttt"],
+            mec="white",
+            mew=0.5,
+            zorder=4,
+        )
+        axa.axhline(0.0, color="#9A9A9A", linewidth=0.8, zorder=1)
+        axa.set_xlabel("Distance from the training fold\n(within-fold septiles)", fontsize=6.0)
+        axa.set_ylabel("MAE improvement from TTT (%)", fontsize=6.3)
+        axa.set_title("Within one fold", fontsize=6.4, pad=3)
+        axa.annotate(
+            f"nearest {gain[0]:.1f}% $\\to$ farthest {gain[-1]:.1f}%",
+            xy=(0.5, 0.04),
+            xycoords="axes fraction",
+            fontsize=5.3,
+            color=NEUTRAL,
+            ha="center",
+            path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
+        )
+
+        # ---- (b), (c) between folds: the two candidate explanations -------------------------- #
+        imp = np.array([r["improvement"] for r in between])
+        for ax, xs, xlab, title in (
+            (
+                axb,
+                np.array([1.0 - r["test_mean_sim"] for r in between]),
+                "Fold distance from train",
+                "Between folds: shift",
+            ),
+            (
+                axc,
+                np.array([r["dom"] for r in between]),
+                r"$|r_{\mathrm{cLogP}}|$ of the endpoint",
+                "Between folds: auxiliary task",
+            ),
+        ):
+            rho = spearmanr(xs, imp)
+            color = STAGE_COLOR["ttt"] if rho.pvalue < 0.05 else STAGE_COLOR["floor"]
+            if rho.pvalue < 0.05:
+                sl, ic = np.polyfit(xs, imp, 1)
+                grid = np.linspace(xs.min(), xs.max(), 40)
+                ax.plot(grid, sl * grid + ic, color=color, linewidth=0.9, alpha=0.6, zorder=3)
+            ax.plot(
+                xs,
+                imp,
+                marker="o",
+                ms=2.8,
+                mfc=color,
+                mec="white",
+                mew=0.4,
+                linestyle="none",
+                zorder=4,
+            )
+            ax.axhline(0.0, color="#9A9A9A", linewidth=0.8, zorder=1)
+            ax.set_xlabel(xlab, fontsize=6.0)
+            ax.set_title(title, fontsize=6.4, pad=3)
+            ax.annotate(
+                rf"$\rho = {rho.statistic:+.2f}$" + ("" if rho.pvalue < 0.05 else ", n.s."),
+                xy=(0.04, 0.96),
+                xycoords="axes fraction",
+                fontsize=5.4,
+                color=color,
+                ha="left",
+                va="top",
+                path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
+                zorder=6,
+            )
+        axb.set_ylabel("MAE improvement from TTT (%)", fontsize=6.3)
+        axc.set_yticklabels([])
+        axc.set_ylim(axb.get_ylim())
+
+        for ax in (axa, axb, axc):
+            ax.tick_params(labelsize=5.7)
+            ax.grid(linewidth=0.4, color="#EFEFEF", zorder=0)
+            ax.set_axisbelow(True)
+            ax.spines[["top", "right"]].set_visible(False)
+
+        fig.canvas.draw()
+        for ax, letter in zip([axa, axb, axc], ["a", "b", "c"], strict=True):
+            bb = ax.get_position()
+            fig.text(
+                bb.x0 - 0.052,
+                bb.y1 + 0.045,
+                letter,
+                fontsize=7.5,
+                fontweight="bold",
+                va="bottom",
+                ha="left",
+            )
+
+        paths = save_publication_figure(fig, Path(outdir) / "fig_shift_response")
+        plt.close(fig)
+    return {"paths": paths, "n_septiles": len(within), "n_cells": len(between)}
