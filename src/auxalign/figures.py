@@ -2515,49 +2515,56 @@ def headline_compare_rows(records, *, encoder: str = "mlp", splits=HEADLINE_SPLI
 
 
 def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: str = "journal"):
-    """fig:headline -- no joint training, joint training, and test-time training on top.
+    """fig:headline -- joint training, what TTT adds, and what predicts it.
 
-    Panel (a) puts all three on one axis in one denominator: the percentage by which test MAE
-    falls relative to the anchor model a practitioner would otherwise ship. Zero is that model, so
-    the green marker is what training differently buys and the distance from green to blue is what
-    adapting at test time adds. The open marker is the same pipeline driven by a random auxiliary
-    target, which is what the gain has to clear to mean anything.
+    Panel (a) puts the three conditions on one axis in one denominator: the percentage by which
+    test MAE falls relative to the anchor model a practitioner would otherwise ship. Zero is that
+    model, the diamond is joint training, the circle is joint training plus adaptation, and the
+    light bar between them is what adaptation contributes.
 
-    Panel (b) is the half of the result a mean hides. A method that helps 50% of molecules and
-    hurts the other 50% has the same mean as one that helps everything a little, and the two are
-    not the same claim, so the fraction of molecules improved is plotted beside the gain.
+    Panels (b) and (c) are the reason the endpoints are ordered the way they are. The auxiliary
+    task's correlation with the label predicts what adaptation buys and does **not** predict what
+    joint training buys, and showing both series on one pair of axes makes that a contrast the
+    reader can see rather than a pair of numbers to take on trust. (c) repeats it for the fraction
+    of individual molecules improved, which is the half a mean hides: where the mean has collapsed
+    the method is a coin flip per molecule.
 
-    `rows_by_encoder` maps an architecture name to `headline_compare_rows` output. One encoder
-    draws one marker per endpoint; a second one draws a second, offset row in the same colours --
-    which is the intended way to add an architecture without redesigning the figure.
+    `rows_by_encoder` maps an architecture to `headline_compare_rows` output. One encoder draws one
+    marker per endpoint; a second draws an offset row in the same colours, which is the intended
+    way to add an architecture without redesigning the figure.
     """
     import matplotlib.pyplot as plt
     from matplotlib.gridspec import GridSpec
     from matplotlib.lines import Line2D
+    from scipy.stats import spearmanr
 
     encoders = list(rows_by_encoder)
     base = next(iter(rows_by_encoder.values()))
     order = [r["endpoint"] for r in base]
     ys = np.arange(len(order))[::-1]
-    # Several architectures share an endpoint row, offset so their markers do not collide.
-    offs = np.linspace(0.22, -0.22, len(encoders)) if len(encoders) > 1 else [0.0]
+    offs = np.linspace(0.2, -0.2, len(encoders)) if len(encoders) > 1 else [0.0]
+    M_JOINT, M_TTT = "D", "o"  # shape as well as colour: the two sit close together on some rows
 
     with style_context(context):
-        fig = plt.figure(figsize=figure_size(context, width="text", height=3.15))
+        fig = plt.figure(figsize=figure_size(context, width="text", height=3.45))
         gs = GridSpec(
-            1,
+            2,
             2,
             figure=fig,
-            width_ratios=[1.95, 1.0],
-            wspace=0.08,
-            left=0.175,
+            width_ratios=[1.45, 1.0],
+            height_ratios=[1.0, 0.78],
+            wspace=0.42,
+            hspace=0.46,
+            left=0.155,
             right=0.985,
             top=0.86,
-            bottom=0.145,
+            bottom=0.115,
         )
-        axa, axb = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
+        axa = fig.add_subplot(gs[:, 0])
+        axb, axc = fig.add_subplot(gs[0, 1]), fig.add_subplot(gs[1, 1])
 
-        axa.axvline(0.0, color=NEUTRAL, linewidth=0.9, zorder=2)
+        # ---- (a) the three conditions, one row per endpoint -------------------------------- #
+        axa.axvline(0.0, color="#9A9A9A", linewidth=0.9, zorder=2)
         for enc, off in zip(encoders, offs, strict=True):
             by = {r["endpoint"]: r for r in rows_by_encoder[enc]}
             for y, e in zip(ys, order, strict=True):
@@ -2565,30 +2572,31 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
                 if r is None:
                     continue
                 yy = y + off
-                # The segment from joint to joint+TTT is the test-time step, drawn as the thing
-                # that carries the reader's eye rather than left to be inferred from two dots.
+                # A wide, pale bar BEHIND both markers rather than a line through them: at
+                # Clearance and MDR1 the two conditions are 0.2 points apart and a stroked
+                # connector was crossing the markers it was meant to join.
                 axa.plot(
                     [r["joint"], r["ttt"]],
                     [yy, yy],
                     color=STAGE_COLOR["ttt"],
-                    linewidth=1.6,
-                    solid_capstyle="round",
-                    zorder=3,
+                    alpha=0.25,
+                    linewidth=4.0,
+                    solid_capstyle="butt",
+                    zorder=2,
                 )
-                axa.plot([0.0, r["joint"]], [yy, yy], color="#D7D7D7", linewidth=1.0, zorder=2)
-                for key, lo, hi, color in (
-                    ("joint", "joint_lo", "joint_hi", STAGE_COLOR["joint"]),
-                    ("ttt", "ttt_lo", "ttt_hi", STAGE_COLOR["ttt"]),
+                for key, lo, hi, color, marker in (
+                    ("joint", "joint_lo", "joint_hi", STAGE_COLOR["joint"], M_JOINT),
+                    ("ttt", "ttt_lo", "ttt_hi", STAGE_COLOR["ttt"], M_TTT),
                 ):
                     axa.errorbar(
                         r[key],
                         yy,
                         xerr=[[r[key] - r[lo]], [r[hi] - r[key]]] if np.isfinite(r[lo]) else None,
-                        fmt="o",
-                        ms=3.4,
+                        fmt=marker,
+                        ms=3.6 if marker == M_TTT else 3.2,
                         mfc=color,
                         mec="white",
-                        mew=0.5,
+                        mew=0.6,
                         ecolor=color,
                         elinewidth=0.7,
                         capsize=0,
@@ -2597,110 +2605,106 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
                 axa.plot(
                     r["floor"],
                     yy,
-                    marker="o",
+                    marker="x",
                     ms=3.0,
-                    mfc="white",
-                    mec=STAGE_COLOR["floor"],
-                    mew=0.8,
-                    linestyle="none",
-                    zorder=4,
-                )
-                axb.plot(
-                    r["frac_helped"],
-                    yy,
-                    marker="o",
-                    ms=3.4,
-                    mfc=STAGE_COLOR["ttt"],
-                    mec="white",
-                    mew=0.5,
+                    color=STAGE_COLOR["floor"],
+                    mew=0.9,
                     linestyle="none",
                     zorder=3,
                 )
 
         axa.set_yticks(ys)
-        axa.set_yticklabels([f"{PRETTY_SHORT.get(e, e)}" for e in order], fontsize=5.9)
-        axa.set_ylim(-0.7, len(order) - 0.3)
-        axa.set_xlabel("Test MAE reduction vs. the model without joint training (%)", fontsize=6.3)
+        axa.set_yticklabels([PRETTY_SHORT.get(e, e) for e in order], fontsize=5.9)
+        axa.set_ylim(-0.75, len(order) - 0.25)
+        axa.set_xlabel("Test MAE reduction vs. no joint training (%)", fontsize=6.3)
         axa.tick_params(axis="x", labelsize=5.8)
         axa.tick_params(axis="y", which="both", length=0)
-        axa.grid(axis="x", linewidth=0.4, color="#ECECEC", zorder=0)
+        axa.grid(axis="x", linewidth=0.4, color="#EFEFEF", zorder=0)
         axa.set_axisbelow(True)
         axa.spines[["top", "right", "left"]].set_visible(False)
-        axa.annotate(
-            "worse",
-            xy=(0.0, len(order) - 0.45),
-            xytext=(-3, 0),
-            textcoords="offset points",
-            fontsize=5.0,
-            color=NEUTRAL,
-            ha="right",
-            va="center",
-        )
-        axa.annotate(
-            "better",
-            xy=(0.0, len(order) - 0.45),
-            xytext=(3, 0),
-            textcoords="offset points",
-            fontsize=5.0,
-            color=NEUTRAL,
-            ha="left",
-            va="center",
-        )
 
-        axb.axvline(0.5, color=NEUTRAL, linewidth=0.9, zorder=2)
-        axb.set_yticks(ys)
-        axb.set_yticklabels([])
-        axb.set_ylim(-0.7, len(order) - 0.3)
-        axb.set_xlim(0.44, 0.66)
-        axb.set_xticks([0.45, 0.5, 0.55, 0.6, 0.65])
-        axb.set_xlabel("Molecules improved\nby adaptation", fontsize=6.3)
-        axb.tick_params(axis="x", labelsize=5.8)
-        axb.tick_params(axis="y", which="both", length=0)
-        axb.grid(axis="x", linewidth=0.4, color="#ECECEC", zorder=0)
-        axb.set_axisbelow(True)
-        axb.spines[["top", "right", "left"]].set_visible(False)
-        axb.annotate(
-            "coin flip",
-            xy=(0.5, len(order) - 0.45),
-            xytext=(0, 0),
-            textcoords="offset points",
-            fontsize=5.0,
-            color=NEUTRAL,
-            ha="center",
-            va="center",
-        )
+        # ---- (b), (c) what predicts the effect ---------------------------------------------- #
+        dom = np.array([r["dom"] for r in base])
+        grid = np.linspace(dom.min() - 0.02, dom.max() + 0.02, 50)
+        for ax, keys, ylab in (
+            (
+                axb,
+                (("joint", STAGE_COLOR["joint"], M_JOINT), ("ttt", STAGE_COLOR["ttt"], M_TTT)),
+                "MAE reduction (%)",
+            ),
+            (axc, (("frac_helped", STAGE_COLOR["ttt"], M_TTT),), "Molecules improved"),
+        ):
+            for key, color, marker in keys:
+                v = np.array([r[key] for r in base])
+                rho = spearmanr(dom, v)
+                # Only the series that actually trends gets a line; drawing one through a null
+                # would assert a relationship the rank correlation denies.
+                if rho.pvalue < 0.05:
+                    sl, ic = np.polyfit(dom, v, 1)
+                    ax.plot(grid, sl * grid + ic, color=color, linewidth=0.9, alpha=0.55, zorder=2)
+                ax.plot(
+                    dom,
+                    v,
+                    marker=marker,
+                    ms=3.4 if marker == M_TTT else 3.0,
+                    mfc=color,
+                    mec="white",
+                    mew=0.6,
+                    linestyle="none",
+                    zorder=4,
+                )
+                ax.annotate(
+                    rf"$\rho = {rho.statistic:+.2f}$" + ("" if rho.pvalue < 0.05 else ", n.s."),
+                    xy=(0.03, 0.97) if key != "joint" else (0.97, 0.03),
+                    xycoords="axes fraction",
+                    fontsize=5.3,
+                    color=color,
+                    ha="left" if key != "joint" else "right",
+                    va="top" if key != "joint" else "bottom",
+                )
+            ax.set_ylabel(ylab, fontsize=6.3)
+            # Headroom top and bottom: without it the lowest joint-training points sit on the
+            # spine and the topmost markers touch the frame.
+            ax.margins(x=0.06, y=0.20)
+            ax.tick_params(labelsize=5.8)
+            ax.grid(linewidth=0.4, color="#EFEFEF", zorder=0)
+            ax.set_axisbelow(True)
+            ax.spines[["top", "right"]].set_visible(False)
+        axb.axhline(0.0, color="#9A9A9A", linewidth=0.8, zorder=1)
+        axc.axhline(0.5, color="#9A9A9A", linewidth=0.8, zorder=1)
+        axc.set_xlabel(r"$|r_{\mathrm{cLogP}}|$, auxiliary task vs. label", fontsize=6.3)
+        axb.set_xticklabels([])
 
         handles = [
             Line2D(
                 [],
                 [],
-                marker="o",
-                ms=3.4,
+                marker=M_JOINT,
+                ms=3.2,
                 mfc=STAGE_COLOR["joint"],
                 mec="white",
-                mew=0.5,
+                mew=0.6,
                 linestyle="none",
                 label="Joint training",
             ),
             Line2D(
                 [],
                 [],
-                marker="o",
-                ms=3.4,
+                marker=M_TTT,
+                ms=3.6,
                 mfc=STAGE_COLOR["ttt"],
                 mec="white",
-                mew=0.5,
+                mew=0.6,
                 linestyle="none",
                 label="Joint training + TTT",
             ),
             Line2D(
                 [],
                 [],
-                marker="o",
+                marker="x",
                 ms=3.0,
-                mfc="white",
-                mec=STAGE_COLOR["floor"],
-                mew=0.8,
+                color=STAGE_COLOR["floor"],
+                mew=0.9,
                 linestyle="none",
                 label="Random-target floor",
             ),
@@ -2708,19 +2712,19 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
         fig.legend(
             handles=handles,
             loc="upper left",
-            bbox_to_anchor=(0.175, 0.995),
+            bbox_to_anchor=(0.135, 0.995),
             ncol=3,
             frameon=False,
             fontsize=5.9,
             handletextpad=0.3,
-            columnspacing=1.4,
+            columnspacing=1.5,
         )
         fig.canvas.draw()
-        for ax, letter in zip([axa, axb], ["a", "b"], strict=True):
+        for ax, letter in zip([axa, axb, axc], ["a", "b", "c"], strict=True):
             bb = ax.get_position()
             fig.text(
-                bb.x0 - 0.035,
-                bb.y1 + 0.035,
+                bb.x0 - 0.045,
+                bb.y1 + 0.022,
                 letter,
                 fontsize=7.5,
                 fontweight="bold",
