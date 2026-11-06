@@ -39,7 +39,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .stats.pooled import divergent, exclusion_bound, pool
+from .stats.clustered import cluster_bootstrap_ci
+from .stats.pooled import _trunk_key, divergent, exclusion_bound, pool
 from .viz import (
     CATEGORICAL_COLORS,
     NEUTRAL,
@@ -2388,3 +2389,345 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
             paths = save_publication_figure(fig, Path(outdir) / "fig_split_separation")
         plt.close(fig)
     return {"paths": paths, "endpoint": endpoint, "purity": float(space["cluster_purity"])}
+
+
+# --------------------------------------------------------------------------- #
+# fig:headline -- what joint training buys, and what test-time training adds on top
+# --------------------------------------------------------------------------- #
+
+# The frozen recipe and the anchor, both from `docs/13_paper_protocol.md` §2 and mirrored in
+# `paper_journal/slides/build_data.py`. Repeated here rather than imported because that file is a
+# script, not a module; `test_headline_recipe_matches_the_protocol` holds the two together.
+HEADLINE_FROZEN = {
+    "depth": 2,
+    "branch_depth": 2,
+    "regime": "joint",
+    "aux_weight": 1.0,
+    "arm": "instance",
+    "steps": 30,
+    "lr": 1e-3,
+    "ttt_adapt": "trunk",
+}
+#: The model a practitioner would otherwise ship: one trunk, no split, no auxiliary objective in
+#: the training loss. "Not joint training" in the figure is this, not a crippled variant.
+HEADLINE_ANCHOR = {"regime": "probe", "depth": 2, "branch_depth": 0}
+#: The paper is about chemical-space shift, so the in-distribution fold is a control rather than a
+#: third of the headline (`figures.SHIFTED`, the convention since 2026-08-10).
+HEADLINE_SPLITS = ("scaffold", "umap")
+HEADLINE_AUX, HEADLINE_FLOOR = "clogp", "null_random"
+
+STAGE_COLOR = {
+    "joint": CATEGORICAL_COLORS[2],  # green: what training differently buys
+    "ttt": CATEGORICAL_COLORS[0],  # blue: what adapting at test time adds
+    "floor": NEUTRAL,
+}
+
+
+def headline_compare_rows(records, *, encoder: str = "mlp", splits=HEADLINE_SPLITS) -> list[dict]:
+    """Per endpoint: joint training against no joint training, and TTT on top of joint training.
+
+    Everything is expressed as a percentage reduction in test MAE **relative to the same fold's
+    anchor model**, so the three conditions share a denominator and the two steps add up:
+
+        joint      = 100 * (MAE_anchor - MAE_joint)      / MAE_anchor
+        joint+TTT  = 100 * (MAE_anchor - MAE_joint,TTT)  / MAE_anchor
+
+    Matching is per `(split, seed)` fold, not per endpoint mean: the anchor and the joint model are
+    different trunks scored on identical folds, and averaging each side separately would let a
+    fold present in one arm and missing from the other move the difference.
+
+    The floor repeats the whole construction with the random auxiliary target, which is what
+    separates "TTT helps" from "this much movement is what the machinery produces on noise".
+
+    `encoder` is a parameter rather than a constant because a second architecture is expected; the
+    figure draws one marker row per encoder it is given.
+    """
+    live = [
+        r
+        for r in records
+        if not r.get("skip_reason") and r.get("encoder") == encoder and r.get("split") in splits
+    ]
+    ok = [r for r in live if not divergent(r)]
+
+    def sel(rows, **kw):
+        return [r for r in rows if all(r.get(k) == v for k, v in kw.items())]
+
+    out = []
+    for ep in CLOGP_DOMINANCE:
+        anchor = {
+            (r["split"], r["seed"]): r["base_mae"]
+            for r in sel(live, endpoint=ep, aux=HEADLINE_AUX, **HEADLINE_ANCHOR)
+        }
+        cells = sel(ok, endpoint=ep, aux=HEADLINE_AUX, **HEADLINE_FROZEN)
+        floor = sel(ok, endpoint=ep, aux=HEADLINE_FLOOR, **HEADLINE_FROZEN)
+        if not anchor or not cells:
+            continue
+
+        def pct(rows, key, anchor=anchor):
+            vals, clusters = [], []
+            for r in rows:
+                a = anchor.get((r["split"], r["seed"]))
+                if a:
+                    vals.append(100.0 * (a - r[key]) / a)
+                    clusters.append(_trunk_key(r))
+            return np.asarray(vals), clusters
+
+        g_joint, cl_joint = pct(cells, "base_mae")
+        g_ttt, cl_ttt = pct(cells, "ttt_mae")
+        g_floor, _ = pct(floor, "ttt_mae")
+        if not len(g_joint):
+            continue
+        lo_j, hi_j = cluster_bootstrap_ci(g_joint, cl_joint)
+        lo_t, hi_t = cluster_bootstrap_ci(g_ttt, cl_ttt)
+        out.append(
+            {
+                "endpoint": ep,
+                "encoder": encoder,
+                "dom": CLOGP_DOMINANCE[ep],
+                "n_folds": len(g_joint),
+                "joint": float(np.mean(g_joint)),
+                "joint_lo": lo_j,
+                "joint_hi": hi_j,
+                "ttt": float(np.mean(g_ttt)),
+                "ttt_lo": lo_t,
+                "ttt_hi": hi_t,
+                "floor": float(np.mean(g_floor)) if len(g_floor) else float("nan"),
+                # The TTT step on its own, in its own denominator -- the number the per-molecule
+                # tails below describe, and the one the SI table reports as G_self.
+                "ttt_step": float(
+                    np.mean([-100.0 * r["delta_mae"] / r["base_mae"] for r in cells])
+                ),
+                # The floor as the paper's macros define it: the same TTT step on the random
+                # target, in its OWN denominator. Kept distinct from "floor" above, which is
+                # anchor-relative like everything else in panel (a), so one figure never shows two
+                # different numbers under one word.
+                "floor_step": (
+                    float(np.mean([-100.0 * r["delta_mae"] / r["base_mae"] for r in floor]))
+                    if floor
+                    else float("nan")
+                ),
+                "frac_helped": float(np.mean([r["frac_helped"] for r in cells])),
+                "benefit_tail": float(np.mean([r["benefit_tail"] for r in cells])),
+                "harm_tail": float(np.mean([r["harm_tail"] for r in cells])),
+            }
+        )
+    return out
+
+
+def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: str = "journal"):
+    """fig:headline -- no joint training, joint training, and test-time training on top.
+
+    Panel (a) puts all three on one axis in one denominator: the percentage by which test MAE
+    falls relative to the anchor model a practitioner would otherwise ship. Zero is that model, so
+    the green marker is what training differently buys and the distance from green to blue is what
+    adapting at test time adds. The open marker is the same pipeline driven by a random auxiliary
+    target, which is what the gain has to clear to mean anything.
+
+    Panel (b) is the half of the result a mean hides. A method that helps 50% of molecules and
+    hurts the other 50% has the same mean as one that helps everything a little, and the two are
+    not the same claim, so the fraction of molecules improved is plotted beside the gain.
+
+    `rows_by_encoder` maps an architecture name to `headline_compare_rows` output. One encoder
+    draws one marker per endpoint; a second one draws a second, offset row in the same colours --
+    which is the intended way to add an architecture without redesigning the figure.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.gridspec import GridSpec
+    from matplotlib.lines import Line2D
+
+    encoders = list(rows_by_encoder)
+    base = next(iter(rows_by_encoder.values()))
+    order = [r["endpoint"] for r in base]
+    ys = np.arange(len(order))[::-1]
+    # Several architectures share an endpoint row, offset so their markers do not collide.
+    offs = np.linspace(0.22, -0.22, len(encoders)) if len(encoders) > 1 else [0.0]
+
+    with style_context(context):
+        fig = plt.figure(figsize=figure_size(context, width="text", height=3.15))
+        gs = GridSpec(
+            1,
+            2,
+            figure=fig,
+            width_ratios=[1.95, 1.0],
+            wspace=0.08,
+            left=0.175,
+            right=0.985,
+            top=0.86,
+            bottom=0.145,
+        )
+        axa, axb = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[0, 1])
+
+        axa.axvline(0.0, color=NEUTRAL, linewidth=0.9, zorder=2)
+        for enc, off in zip(encoders, offs, strict=True):
+            by = {r["endpoint"]: r for r in rows_by_encoder[enc]}
+            for y, e in zip(ys, order, strict=True):
+                r = by.get(e)
+                if r is None:
+                    continue
+                yy = y + off
+                # The segment from joint to joint+TTT is the test-time step, drawn as the thing
+                # that carries the reader's eye rather than left to be inferred from two dots.
+                axa.plot(
+                    [r["joint"], r["ttt"]],
+                    [yy, yy],
+                    color=STAGE_COLOR["ttt"],
+                    linewidth=1.6,
+                    solid_capstyle="round",
+                    zorder=3,
+                )
+                axa.plot([0.0, r["joint"]], [yy, yy], color="#D7D7D7", linewidth=1.0, zorder=2)
+                for key, lo, hi, color in (
+                    ("joint", "joint_lo", "joint_hi", STAGE_COLOR["joint"]),
+                    ("ttt", "ttt_lo", "ttt_hi", STAGE_COLOR["ttt"]),
+                ):
+                    axa.errorbar(
+                        r[key],
+                        yy,
+                        xerr=[[r[key] - r[lo]], [r[hi] - r[key]]] if np.isfinite(r[lo]) else None,
+                        fmt="o",
+                        ms=3.4,
+                        mfc=color,
+                        mec="white",
+                        mew=0.5,
+                        ecolor=color,
+                        elinewidth=0.7,
+                        capsize=0,
+                        zorder=4,
+                    )
+                axa.plot(
+                    r["floor"],
+                    yy,
+                    marker="o",
+                    ms=3.0,
+                    mfc="white",
+                    mec=STAGE_COLOR["floor"],
+                    mew=0.8,
+                    linestyle="none",
+                    zorder=4,
+                )
+                axb.plot(
+                    r["frac_helped"],
+                    yy,
+                    marker="o",
+                    ms=3.4,
+                    mfc=STAGE_COLOR["ttt"],
+                    mec="white",
+                    mew=0.5,
+                    linestyle="none",
+                    zorder=3,
+                )
+
+        axa.set_yticks(ys)
+        axa.set_yticklabels([f"{PRETTY_SHORT.get(e, e)}" for e in order], fontsize=5.9)
+        axa.set_ylim(-0.7, len(order) - 0.3)
+        axa.set_xlabel("Test MAE reduction vs. the model without joint training (%)", fontsize=6.3)
+        axa.tick_params(axis="x", labelsize=5.8)
+        axa.tick_params(axis="y", which="both", length=0)
+        axa.grid(axis="x", linewidth=0.4, color="#ECECEC", zorder=0)
+        axa.set_axisbelow(True)
+        axa.spines[["top", "right", "left"]].set_visible(False)
+        axa.annotate(
+            "worse",
+            xy=(0.0, len(order) - 0.45),
+            xytext=(-3, 0),
+            textcoords="offset points",
+            fontsize=5.0,
+            color=NEUTRAL,
+            ha="right",
+            va="center",
+        )
+        axa.annotate(
+            "better",
+            xy=(0.0, len(order) - 0.45),
+            xytext=(3, 0),
+            textcoords="offset points",
+            fontsize=5.0,
+            color=NEUTRAL,
+            ha="left",
+            va="center",
+        )
+
+        axb.axvline(0.5, color=NEUTRAL, linewidth=0.9, zorder=2)
+        axb.set_yticks(ys)
+        axb.set_yticklabels([])
+        axb.set_ylim(-0.7, len(order) - 0.3)
+        axb.set_xlim(0.44, 0.66)
+        axb.set_xticks([0.45, 0.5, 0.55, 0.6, 0.65])
+        axb.set_xlabel("Molecules improved\nby adaptation", fontsize=6.3)
+        axb.tick_params(axis="x", labelsize=5.8)
+        axb.tick_params(axis="y", which="both", length=0)
+        axb.grid(axis="x", linewidth=0.4, color="#ECECEC", zorder=0)
+        axb.set_axisbelow(True)
+        axb.spines[["top", "right", "left"]].set_visible(False)
+        axb.annotate(
+            "coin flip",
+            xy=(0.5, len(order) - 0.45),
+            xytext=(0, 0),
+            textcoords="offset points",
+            fontsize=5.0,
+            color=NEUTRAL,
+            ha="center",
+            va="center",
+        )
+
+        handles = [
+            Line2D(
+                [],
+                [],
+                marker="o",
+                ms=3.4,
+                mfc=STAGE_COLOR["joint"],
+                mec="white",
+                mew=0.5,
+                linestyle="none",
+                label="Joint training",
+            ),
+            Line2D(
+                [],
+                [],
+                marker="o",
+                ms=3.4,
+                mfc=STAGE_COLOR["ttt"],
+                mec="white",
+                mew=0.5,
+                linestyle="none",
+                label="Joint training + TTT",
+            ),
+            Line2D(
+                [],
+                [],
+                marker="o",
+                ms=3.0,
+                mfc="white",
+                mec=STAGE_COLOR["floor"],
+                mew=0.8,
+                linestyle="none",
+                label="Random-target floor",
+            ),
+        ]
+        fig.legend(
+            handles=handles,
+            loc="upper left",
+            bbox_to_anchor=(0.175, 0.995),
+            ncol=3,
+            frameon=False,
+            fontsize=5.9,
+            handletextpad=0.3,
+            columnspacing=1.4,
+        )
+        fig.canvas.draw()
+        for ax, letter in zip([axa, axb], ["a", "b"], strict=True):
+            bb = ax.get_position()
+            fig.text(
+                bb.x0 - 0.035,
+                bb.y1 + 0.035,
+                letter,
+                fontsize=7.5,
+                fontweight="bold",
+                va="bottom",
+                ha="left",
+            )
+
+        paths = save_publication_figure(fig, Path(outdir) / "fig_headline_compare")
+        plt.close(fig)
+    return {"paths": paths, "encoders": encoders, "n_endpoints": len(order)}

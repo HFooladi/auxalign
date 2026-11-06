@@ -243,6 +243,13 @@ STYLE_CONTEXTS: dict[str, StyleContext] = {
             "ytick.major.size": 3.5,
             "lines.linewidth": 1.2,
             "savefig.bbox": "standard",
+            # A negative tick label used to print as a currency sign. CMU Serif carries no
+            # U+2212 MINUS SIGN, and BOTH of these are needed to avoid it: `unicode_minus` stops
+            # matplotlib emitting U+2212, and `use_mathtext` stops the formatter wrapping the
+            # label in `$\mathdefault{...}$`, which turns the ASCII hyphen back into U+2212 on
+            # the way to the renderer. With either one alone the label is a dummy glyph.
+            "axes.unicode_minus": False,
+            "axes.formatter.use_mathtext": False,
         },
     ),
     # NeurIPS workshop: 5.5in x 9in text block, 10pt Times body, ~9pt captions.
