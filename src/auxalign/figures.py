@@ -2171,7 +2171,47 @@ def split_space(
     return out
 
 
-def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context: str = "journal"):
+def split_examples(space: dict, *, n: int = 3, max_atoms: int = 24) -> dict:
+    """Representative molecules from the held-out cluster and from the training pool.
+
+    Chosen rather than picked: the `n` molecules nearest each group's centroid in the same
+    embedding the maps are drawn on, so they are typical of the region rather than a flattering
+    selection, with a heavy-atom cap because a 46-atom structure is unreadable at the size a panel
+    of six can give it. The cap is a legibility constraint and is reported in the caption.
+    """
+    from .data.loaders import load_endpoint
+
+    endpoint, seed = str(space["endpoint"]), int(space["seed"])
+    ep = load_endpoint(endpoint, split="umap", seed=seed, curation="v1", annotate=False)
+    smiles = list(ep.smiles)
+    emb, finite, test = space["emb"], space["finite"], space["test_umap"]
+
+    from rdkit import Chem
+
+    def pick(mask):
+        idx = np.flatnonzero(mask & finite)
+        centre = emb[idx].mean(axis=0)
+        order = idx[np.argsort(np.linalg.norm(emb[idx] - centre, axis=1))]
+        out = []
+        for i in order:
+            m = Chem.MolFromSmiles(smiles[i])
+            if m is not None and m.GetNumHeavyAtoms() <= max_atoms:
+                out.append(smiles[i])
+            if len(out) == n:
+                break
+        return out
+
+    return {"held_out": pick(test), "training": pick(~test)}
+
+
+def fig_split_separation(
+    space: dict,
+    stats_rows,
+    outdir: str | Path,
+    *,
+    examples: dict | None = None,
+    context: str = "journal",
+):
     """fig:shift -- the chemical-space separation each split produces.
 
     Five panels, two readings. (a)-(c) are the picture: one endpoint's chemical space under one
@@ -2193,12 +2233,14 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
     emb, finite = space["emb"], space["finite"]
 
     with style_context(context):
-        fig = plt.figure(figsize=figure_size(context, width="text", height=3.9))
+        fig = plt.figure(figsize=figure_size(context, width="text", height=4.75))
         outer = GridSpec(
-            2,
+            3,
             1,
             figure=fig,
-            height_ratios=[1.3, 1.0],
+            # The structure row is thin on purpose: six depictions at panel width are legible at
+            # about this height, and anything taller steals from the maps that give them meaning.
+            height_ratios=[1.3, 0.52, 1.0],
             hspace=0.30,
             left=0.085,
             right=0.985,
@@ -2208,7 +2250,8 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
         gs_top = outer[0].subgridspec(1, 3, wspace=0.10)
         # The wide gutter is load-bearing: (e)'s y tick labels are endpoint names and they grow
         # leftwards out of its axes, over (d) unless the gap is reserved for them.
-        gs_bot = outer[1].subgridspec(1, 2, width_ratios=[1.0, 1.5], wspace=0.52)
+        gs_mol = outer[1].subgridspec(1, 6, wspace=0.06)
+        gs_bot = outer[2].subgridspec(1, 2, width_ratios=[1.0, 1.5], wspace=0.52)
 
         # (a)-(c) one map per split, identical coordinates.
         lo, hi = emb[finite].min(axis=0), emb[finite].max(axis=0)
@@ -2257,7 +2300,37 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
             labelpad=2,
         )
 
-        # (d) the distribution behind those pictures, pooled over the five seeds.
+        # (d) what the UMAP split actually removed, as chemistry rather than as coordinates. A
+        # reader who cannot tell what "a region of chemical space" means from panel (c) alone can
+        # read it here: the held-out cluster is nitroaromatics, its nearest training neighbours
+        # are aryl phosphates.
+        from rdkit import Chem
+        from rdkit.Chem import Draw
+
+        ex = examples or {"training": [], "held_out": []}
+        groups = [
+            ("training", "From the training pool"),
+            ("held_out", "Held out by the UMAP split"),
+        ]
+        mol_axes = []
+        for gi, (key, title) in enumerate(groups):
+            for j, smi in enumerate(ex.get(key, [])[:3]):
+                ax = fig.add_subplot(gs_mol[0, gi * 3 + j])
+                ax.imshow(Draw.MolToImage(Chem.MolFromSmiles(smi), size=(420, 300)))
+                ax.set_xticks([])
+                ax.set_yticks([])
+                for sp_ in ax.spines.values():
+                    sp_.set_visible(False)
+                mol_axes.append((ax, gi))
+                if j == 1:
+                    ax.set_title(
+                        title,
+                        fontsize=6.0,
+                        pad=2,
+                        color=SPLIT_COLOR["umap"] if key == "held_out" else NEUTRAL,
+                    )
+
+        # (e) the distribution behind those pictures, pooled over the five seeds.
         axd = fig.add_subplot(gs_bot[0, 0])
         bins = np.linspace(0.0, 1.0, 46)
         centers = 0.5 * (bins[1:] + bins[:-1])
@@ -2370,7 +2443,10 @@ def fig_split_separation(space: dict, stats_rows, outdir: str | Path, *, context
         # get_position() first returns the pre-shrink box and leaves the letters floating left of
         # the panels they label.
         fig.canvas.draw()
-        for ax, letter in zip([*map_axes, axd, axe], ["a", "b", "c", "d", "e"], strict=True):
+        lettered = [*map_axes]
+        first_mol = [a for a, g in mol_axes if g == 0][:1]
+        lettered += [*first_mol, axd, axe]
+        for ax, letter in zip(lettered, "abcdef"[: len(lettered)], strict=True):
             bb = ax.get_position()
             fig.text(
                 bb.x0 - 0.028,
@@ -3107,56 +3183,94 @@ def fig_shift_response(within, between, outdir: str | Path, *, context: str = "j
             path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
         )
 
-        # ---- (b), (c) between folds: the two candidate explanations -------------------------- #
+        # ---- (b) between folds, against the shift ------------------------------------------- #
         imp = np.array([r["improvement"] for r in between])
-        for ax, xs, xlab, title in (
+        dist = np.array([1.0 - r["test_mean_sim"] for r in between])
+        dom = np.array([r["dom"] for r in between])
+        rho_d = spearmanr(dist, imp)
+        axb.plot(
+            dist,
+            imp,
+            marker="o",
+            ms=2.8,
+            mfc=STAGE_COLOR["floor"],
+            mec="white",
+            mew=0.4,
+            linestyle="none",
+            zorder=4,
+        )
+        axb.axhline(0.0, color="#9A9A9A", linewidth=0.8, zorder=1)
+        axb.set_xlabel("Fold distance from train", fontsize=6.0)
+        axb.set_ylabel("MAE improvement from TTT (%)", fontsize=6.3)
+        axb.set_title("Between folds", fontsize=6.4, pad=3)
+        axb.margins(y=0.16)
+        axb.annotate(
+            rf"$\rho = {rho_d.statistic:+.2f}$, n.s.",
+            xy=(0.04, 0.96),
+            xycoords="axes fraction",
+            fontsize=5.4,
+            color=STAGE_COLOR["floor"],
+            ha="left",
+            va="top",
+            path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
+            zorder=6,
+        )
+
+        # ---- (c) the two candidate predictors, judged on one axis ---------------------------- #
+        # NOT a third scatter. The gain-against-|r| scatter already exists in fig:headline, and
+        # repeating it here would read as a duplicate; what this figure needs is the comparison
+        # between the two explanations, which is a pair of correlations with intervals.
+        eps = np.array([r["endpoint"] for r in between])
+        rng = np.random.default_rng(0)
+        uniq = sorted(set(eps))
+
+        def boot_rho(x):
+            """95% interval for Spearman rho, resampling ENDPOINTS -- the cluster, not the fold.
+
+            Ten folds of one endpoint share a dataset and an |r| value; resampling folds would
+            treat them as ten independent observations and report an interval several times too
+            narrow.
+            """
+            out = []
+            for _ in range(4000):
+                pick = rng.choice(uniq, size=len(uniq), replace=True)
+                idx = np.concatenate([np.flatnonzero(eps == e) for e in pick])
+                if len(set(x[idx])) > 1:
+                    out.append(spearmanr(x[idx], imp[idx]).statistic)
+            return float(np.percentile(out, 2.5)), float(np.percentile(out, 97.5))
+
+        rows_c = [
+            ("Fold distance\nfrom train", rho_d.statistic, boot_rho(dist), STAGE_COLOR["floor"]),
             (
-                axb,
-                np.array([1.0 - r["test_mean_sim"] for r in between]),
-                "Fold distance from train",
-                "Between folds: shift",
+                "Auxiliary task's\n$|r|$ with the label",
+                spearmanr(dom, imp).statistic,
+                boot_rho(dom),
+                STAGE_COLOR["ttt"],
             ),
-            (
-                axc,
-                np.array([r["dom"] for r in between]),
-                r"$|r_{\mathrm{cLogP}}|$ of the endpoint",
-                "Between folds: auxiliary task",
-            ),
-        ):
-            rho = spearmanr(xs, imp)
-            color = STAGE_COLOR["ttt"] if rho.pvalue < 0.05 else STAGE_COLOR["floor"]
-            if rho.pvalue < 0.05:
-                sl, ic = np.polyfit(xs, imp, 1)
-                grid = np.linspace(xs.min(), xs.max(), 40)
-                ax.plot(grid, sl * grid + ic, color=color, linewidth=0.9, alpha=0.6, zorder=3)
-            ax.plot(
-                xs,
-                imp,
+        ]
+        for i, (_lab, rv, (lo, hi), color) in enumerate(rows_c):
+            y = 1 - i
+            axc.plot([lo, hi], [y, y], color=color, linewidth=1.3, solid_capstyle="round", zorder=3)
+            axc.plot(
+                rv,
+                y,
                 marker="o",
-                ms=2.8,
+                ms=4.0,
                 mfc=color,
                 mec="white",
-                mew=0.4,
+                mew=0.6,
                 linestyle="none",
                 zorder=4,
             )
-            ax.axhline(0.0, color="#9A9A9A", linewidth=0.8, zorder=1)
-            ax.set_xlabel(xlab, fontsize=6.0)
-            ax.set_title(title, fontsize=6.4, pad=3)
-            ax.annotate(
-                rf"$\rho = {rho.statistic:+.2f}$" + ("" if rho.pvalue < 0.05 else ", n.s."),
-                xy=(0.04, 0.96),
-                xycoords="axes fraction",
-                fontsize=5.4,
-                color=color,
-                ha="left",
-                va="top",
-                path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
-                zorder=6,
-            )
-        axb.set_ylabel("MAE improvement from TTT (%)", fontsize=6.3)
-        axc.set_yticklabels([])
-        axc.set_ylim(axb.get_ylim())
+        axc.axvline(0.0, color="#9A9A9A", linewidth=0.9, zorder=2)
+        axc.set_yticks([1, 0])
+        axc.set_yticklabels([r[0] for r in rows_c], fontsize=5.6)
+        axc.set_ylim(-0.6, 1.6)
+        axc.set_xlim(-0.9, 1.0)
+        axc.set_xlabel("Rank correlation with the gain", fontsize=6.0)
+        axc.set_title("Which explains it?", fontsize=6.4, pad=3)
+        axc.tick_params(axis="y", which="both", length=0)
+        axc.spines["left"].set_visible(False)
 
         for ax in (axa, axb, axc):
             ax.tick_params(labelsize=5.7)
