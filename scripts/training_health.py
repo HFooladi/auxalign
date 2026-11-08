@@ -45,9 +45,13 @@ import numpy as np
 
 from auxalign.train import RIDGE_GRID
 
-STEM = sys.argv[1] if len(sys.argv) > 1 else "results/sun_aqsoldb_max"
-STEM = STEM[: -len(".jsonl")] if STEM.endswith(".jsonl") else STEM
-CURVES, CELLS = f"{STEM}_curves.jsonl", f"{STEM}.jsonl"
+DEFAULT_STEM = "results/sun_aqsoldb_max"
+
+
+def _paths(stem: str) -> tuple[str, str, str]:
+    stem = stem[: -len(".jsonl")] if stem.endswith(".jsonl") else stem
+    return stem, f"{stem}_curves.jsonl", f"{stem}.jsonl"
+
 
 # The curve's trunk identity. Deliberately NOT the cell key: one trunk serves every (arm, K, lr,
 # ttt_adapt) measured on it, so joining on those would multiply every curve by 24.
@@ -85,10 +89,16 @@ def _fell(series):
     return float(s[-1] < s[0])
 
 
-def main() -> int:
-    curves, cells = _rows(CURVES), _rows(CELLS)
+def gate_rows(stem: str = DEFAULT_STEM) -> dict:
+    """The gate, as data: one entry per (architecture, regime, lambda, aux) setting.
+
+    Extracted from `main` so the SI table and the console report are the SAME computation. A table
+    that recomputed these checks could disagree with the gate the sweep was actually judged by,
+    which would make the SI a second opinion rather than a record.
+    """
+    stem, curves_path, cells_path = _paths(stem)
+    curves, cells = _rows(curves_path), _rows(cells_path)
     live = [c for c in cells if not c.get("skip_reason")]
-    print(f"{len(curves)} curve rows, {len(cells)} cells ({len(live)} live) from {STEM}*.jsonl\n")
 
     # One trunk's curve, in epoch order. Keyed WITHOUT the real aux name: under probe the curve
     # writer records `aux: ""` because the trunk never saw an aux loss, and one such trunk serves
@@ -159,8 +169,6 @@ def main() -> int:
                 a0, a_keep, a_end = aux[0], aux[min(best, len(aux) - 1)], aux[-1]
                 span = a0 - a_end
                 acc["pct_aux_left"].append(100.0 * (a_keep - a_end) / span if span > 1e-12 else 0.0)
-    if n_no_curve:
-        print(f"WARNING: {n_no_curve} (trunk, aux) pairs had no curve rows to read\n")
 
     def m(v):
         v = np.asarray(v, dtype=float)
@@ -175,13 +183,7 @@ def main() -> int:
         "aux_generalizes",
         "ridge_interior",
     )
-    hdr = ("arch", "regime", "lam", "aux", "n", *[c[:11] for c in checks], "ep/run", "auxleft%")
-    print(
-        f"{hdr[0]:>5s} {hdr[1]:>6s} {hdr[2]:>5s} {hdr[3]:>12s} {hdr[4]:>3s} "
-        + " ".join(f"{h:>11s}" for h in hdr[5:11])
-        + f" {'ep/run':>9s} {'auxleft%':>8s}  verdict"
-    )
-    n_fail = 0
+    out = []
     for setting in sorted(per_setting, key=lambda s: (s[4], s[2], s[3], -s[0])):
         d, bd, regime, lam, aux = setting
         acc = per_setting[setting]
@@ -189,24 +191,63 @@ def main() -> int:
         # A check is FAILED only when it was measurable and did not hold in every trunk. NaN means
         # "not defined in this regime", which is not a failure -- and must not read as one.
         bad = [c for c, v in vals.items() if np.isfinite(v) and v < 1.0]
-        n_fail += bool(bad)
-        left = m(acc["pct_aux_left"]) if acc["pct_aux_left"] else np.nan
+        out.append(
+            {
+                "depth": d,
+                "branch_depth": bd,
+                "regime": regime,
+                "aux_weight": lam,
+                "aux": aux,
+                "n": len(acc["best_epoch"]),
+                "checks": vals,
+                "bad": bad,
+                "best_epoch": m(acc["best_epoch"]),
+                "n_epochs": m(acc["n_epochs"]),
+                "pct_aux_left": m(acc["pct_aux_left"]) if acc["pct_aux_left"] else np.nan,
+            }
+        )
+    return {
+        "rows": out,
+        "checks": list(checks),
+        "stem": stem,
+        "n_curves": len(curves),
+        "n_cells": len(cells),
+        "n_live": len(live),
+        "n_no_curve": n_no_curve,
+    }
+
+
+def main() -> int:
+    stem = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_STEM
+    g = gate_rows(stem)
+    print(
+        f"{g['n_curves']} curve rows, {g['n_cells']} cells ({g['n_live']} live) "
+        f"from {g['stem']}*.jsonl\n"
+    )
+    if g["n_no_curve"]:
+        print(f"WARNING: {g['n_no_curve']} (trunk, aux) pairs had no curve rows to read\n")
+    checks = g["checks"]
+    hdr = ("arch", "regime", "lam", "aux", "n", *[c[:11] for c in checks], "ep/run", "auxleft%")
+    print(
+        f"{hdr[0]:>5s} {hdr[1]:>6s} {hdr[2]:>5s} {hdr[3]:>12s} {hdr[4]:>3s} "
+        + " ".join(f"{h:>11s}" for h in hdr[5:11])
+        + f" {'ep/run':>9s} {'auxleft%':>8s}  verdict"
+    )
+    for r in g["rows"]:
         cells_txt = " ".join(
-            ("     -     " if not np.isfinite(v) else f"{100 * v:10.0f}%") for v in vals.values()
+            ("     -     " if not np.isfinite(v) else f"{100 * v:10.0f}%")
+            for v in r["checks"].values()
         )
         print(
-            f"{d},{bd:<3d} {regime:>6s} {lam:>5g} {aux:>12s} {len(acc['best_epoch']):>3d} "
-            f"{cells_txt} {m(acc['best_epoch']):>4.0f}/{m(acc['n_epochs']):<4.0f} "
-            f"{left:>8.0f}  " + ("FAIL: " + ",".join(bad) if bad else "pass")
+            f"{r['depth']},{r['branch_depth']:<3d} {r['regime']:>6s} {r['aux_weight']:>5g} "
+            f"{r['aux']:>12s} {r['n']:>3d} {cells_txt} "
+            f"{r['best_epoch']:>4.0f}/{r['n_epochs']:<4.0f} "
+            f"{r['pct_aux_left']:>8.0f}  " + ("FAIL: " + ",".join(r["bad"]) if r["bad"] else "pass")
         )
-    real = [s for s in per_setting if s[4] != "null_random"]
-    n_fail_real = sum(
-        bool(
-            [c for c in checks if np.isfinite(m(per_setting[s][c])) and m(per_setting[s][c]) < 1.0]
-        )
-        for s in real
-    )
-    print(f"\n{n_fail} of {len(per_setting)} settings failed at least one measurable check")
+    n_fail = sum(bool(r["bad"]) for r in g["rows"])
+    real = [r for r in g["rows"] if r["aux"] != "null_random"]
+    n_fail_real = sum(bool(r["bad"]) for r in real)
+    print(f"\n{n_fail} of {len(g['rows'])} settings failed at least one measurable check")
     print(f"{n_fail_real} of {len(real)} excluding `null_random`, which is MEANT to fail")
     print(
         "  aux_generalizes and ridge_interior -- a noise target that generalized would be a leak."

@@ -43,6 +43,7 @@ from .stats.clustered import cluster_bootstrap_ci
 from .stats.pooled import _trunk_key, divergent, exclusion_bound, pool
 from .viz import (
     CATEGORICAL_COLORS,
+    DIVERGING,
     NEUTRAL,
     apply_publication_style,
     figure_size,
@@ -3582,6 +3583,8 @@ AUX_SHORT = {
     "rotb": "RotB",
     "fcsp3": "Fsp$^3$",
     "aromprop": "Arom.",
+    # Present because the split-point sweep used it for LD50; not a descriptor-choice candidate.
+    "atom_count": "atom count",
 }
 
 
@@ -4297,5 +4300,247 @@ def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
             loc="lower left",
         )
         paths = save_publication_figure(fig, Path(outdir) / "fig_confound")
+        plt.close(fig)
+    return paths
+
+
+# ----------------------------------------------------------------------------- #
+# fig:si:grid -- the whole recipe grid, including the arms fig:recipe could not compare.
+# ----------------------------------------------------------------------------- #
+
+
+def si_grid_rows(records, *, endpoint: str = "aqsoldb", aux: str = "clogp", splits=None) -> dict:
+    """Mean gain for every (arm, adapted set, regime) x (K, learning rate) cell.
+
+    This is the figure that can show the adaptation arms honestly, because it shows K explicitly
+    instead of averaging over it. `fig:recipe` drops the arm axis for exactly that reason: the
+    sweep ran `instance` at K in {1,3,10,30} and the other two arms only at {10,30}, so any
+    comparison that marginalises over K reports the wrong winner. Here every arm is read at
+    matched K, which is the comparison `docs/12` makes.
+
+    Empty cells are combinations that were never run and are left empty rather than interpolated.
+    """
+    use = splits or tuple(s for s in SHIFTED if s in ("scaffold", "umap"))
+    live = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("endpoint") == endpoint
+        and r.get("aux") == aux
+        and r.get("split") in use
+        and not divergent(r)
+    ]
+    cells: dict = {}
+    for r in live:
+        row = (r["regime"], r["arm"], r["ttt_adapt"])
+        col = (r["steps"], r["lr"])
+        cells.setdefault((row, col), []).append(-100.0 * r["delta_mae"] / r["base_mae"])
+    rows = sorted({k[0] for k in cells})
+    cols = sorted({k[1] for k in cells})
+    return {
+        "rows": rows,
+        "cols": cols,
+        "mean": {k: float(np.mean(v)) for k, v in cells.items()},
+        "n": {k: len(v) for k, v in cells.items()},
+        "endpoint": endpoint,
+    }
+
+
+def fig_si_grid(data: dict, outdir: str | Path, *, context: str = "journal"):
+    """fig:si:grid -- the full grid as a heatmap, one row per (regime, arm, adapted set).
+
+    A diverging scale centred on zero, not a sequential one: the quantity is signed and the sign is
+    the whole question --- a cell below zero means adaptation made the model worse. A sequential
+    ramp would render "slightly harmful" and "slightly helpful" as neighbouring shades of the same
+    hue and hide the boundary that matters.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
+
+    rows, cols = data["rows"], data["cols"]
+    grid = np.full((len(rows), len(cols)), np.nan)
+    for (r, c), v in data["mean"].items():
+        grid[rows.index(r), cols.index(c)] = v
+
+    lim = float(np.nanmax(np.abs(grid)))
+    cmap = LinearSegmentedColormap.from_list(
+        "auxalign_div", [DIVERGING["positive"], DIVERGING["mid"], DIVERGING["negative"]]
+    )
+    # The sign convention: positive gain is an improvement, so it must take the "good" pole.
+    norm = TwoSlopeNorm(vmin=-lim, vcenter=0.0, vmax=lim)
+
+    with style_context(context):
+        fig, ax = plt.subplots(
+            figsize=figure_size(context, width="text", height=0.26 * len(rows) + 1.25)
+        )
+        # right= leaves room for the colourbar AND its tick labels; at 0.985 the labels fell off
+        # the page edge.
+        fig.subplots_adjust(left=0.295, right=0.865, top=0.9, bottom=0.175)
+        im = ax.imshow(grid, cmap=cmap.reversed(), norm=norm, aspect="auto")
+        for i in range(len(rows)):
+            for j in range(len(cols)):
+                if np.isfinite(grid[i, j]):
+                    ax.text(
+                        j,
+                        i,
+                        f"{grid[i, j]:+.1f}",
+                        ha="center",
+                        va="center",
+                        fontsize=5.6,
+                        color="#111111" if abs(grid[i, j]) < 0.62 * lim else "white",
+                    )
+        ax.set_xticks(range(len(cols)))
+        ax.set_xticklabels([f"$K$={k}\n{lr:g}" for k, lr in cols], fontsize=6.4, linespacing=1.2)
+        ax.set_yticks(range(len(rows)))
+        ax.set_yticklabels(
+            [f"{rg}, {arm}, {ad.replace('_', ' ')}" for rg, arm, ad in rows], fontsize=6.4
+        )
+        ax.set_xlabel("TTT steps and learning rate", fontsize=7.6)
+        cb = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02)
+        cb.set_label("Mean reduction in test MAE (%)", fontsize=7.0)
+        cb.ax.tick_params(labelsize=6.4)
+        ax.set_title("Every adaptation setting on the development endpoint", fontsize=8.2, pad=5.0)
+        paths = save_publication_figure(fig, Path(outdir) / "fig_si_grid")
+        plt.close(fig)
+    return paths
+
+
+# ----------------------------------------------------------------------------- #
+# fig:si:splitpoint -- where to cut the network, under both regimes.
+# ----------------------------------------------------------------------------- #
+
+
+def si_splitpoint_rows(records, *, aux: str | None = None, splits=None) -> dict:
+    """Gain per (endpoint, architecture, regime) for the split-point sweep.
+
+    The diagonal architectures (4,0), (3,1), (2,2) and (1,3) hold TOTAL depth at four and move only
+    the boundary between shared and task-private layers, so under `probe` --- where the auxiliary
+    loss never reaches the trunk --- they are the same main network to within ~1e-4 MAE and differ
+    only in what adaptation is allowed to move. The (k,0) rows are the control that separates
+    "shorter trunk" from "deeper branch", which moving the split point does at once.
+    """
+    use = splits or tuple(s for s in SHIFTED if s in ("scaffold", "umap"))
+    base = [
+        r
+        for r in records
+        if not r.get("skip_reason") and r.get("split") in use and not divergent(r)
+    ]
+    # The split-point sweep overrode the auxiliary task PER ENDPOINT -- each endpoint ran its own
+    # rank-1 task, so `tpsa` stands in for Caco-2 and `atom_count` for LD50. Filtering the whole
+    # file on `clogp` silently drops those two endpoints (it did). The figure is about where to cut
+    # the network, not about which auxiliary is best, so each endpoint keeps its own task and the
+    # panel says which one it was.
+    controls = {"null_random", "oracle_label"}
+    chosen: dict[str, str] = {}
+    for r in base:
+        ep, a = r["endpoint"], r.get("aux")
+        if a in controls:
+            continue
+        if aux is not None and a != aux:
+            continue
+        if ep not in chosen or (a == "clogp" and chosen[ep] != "clogp"):
+            chosen[ep] = a
+    live = [r for r in base if chosen.get(r["endpoint"]) == r.get("aux")]
+    out: dict = {}
+    for r in live:
+        key = (r["endpoint"], f"({r['depth']},{r['branch_depth']})", r["regime"])
+        out.setdefault(key, []).append(-100.0 * r["delta_mae"] / r["base_mae"])
+    cells = {}
+    for key, v in out.items():
+        cells[key] = {"gain": float(np.mean(v)), "n": len(v)}
+    return {
+        "cells": cells,
+        "archs": ["(4,0)", "(3,1)", "(2,2)", "(1,3)", "(3,0)", "(2,0)", "(1,0)"],
+        "endpoints": [e for e in CLOGP_DOMINANCE if any(k[0] == e for k in cells)],
+        "aux_by_endpoint": chosen,
+    }
+
+
+def fig_si_splitpoint(data: dict, outdir: str | Path, *, context: str = "journal"):
+    """fig:si:splitpoint -- the architecture grid, both regimes, one panel per endpoint.
+
+    The diagonal (total depth four) is drawn first and separated from the `(k,0)` control block by
+    a rule, because the two answer different questions: within the diagonal only the split moves,
+    while the control block also shortens the network.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    cells, archs, eps = data["cells"], data["archs"], data["endpoints"]
+    C_JOINT, C_PROBE = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+    ncol = min(3, len(eps))
+    nrow = int(np.ceil(len(eps) / ncol))
+
+    with style_context(context):
+        fig, axes = plt.subplots(
+            nrow,
+            ncol,
+            figsize=figure_size(context, width="text", height=1.9 * nrow + 0.9),
+            sharex=True,
+        )
+        axes = np.atleast_1d(axes).ravel()
+        fig.subplots_adjust(
+            left=0.105, right=0.985, top=0.86, bottom=0.145, wspace=0.28, hspace=0.33
+        )
+        xs = np.arange(len(archs))
+        for ax, ep in zip(axes, eps, strict=False):
+            ax.axhline(0.0, color=NEUTRAL, linewidth=0.9, zorder=1)
+            # The diagonal ends after (1,3); everything after it is the shorter-network control.
+            ax.axvline(3.5, color=NEUTRAL, linewidth=0.9, linestyle=(0, (2, 2)), zorder=1)
+            for regime, color, marker in (
+                ("joint", C_JOINT, "o"),
+                ("probe", C_PROBE, "D"),
+            ):
+                ys = [cells.get((ep, a, regime), {}).get("gain", np.nan) for a in archs]
+                ax.plot(
+                    xs,
+                    ys,
+                    marker=marker,
+                    ms=4.6,
+                    color=color,
+                    linewidth=1.4,
+                    zorder=3,
+                    label=regime,
+                )
+            task = data.get("aux_by_endpoint", {}).get(ep)
+            name = EP_SHORT.get(ep, ep)
+            ax.set_title(
+                f"{name}\n({AUX_SHORT.get(task, task)})" if task else name,
+                fontsize=7.4,
+                pad=2.5,
+                linespacing=1.2,
+            )
+            ax.set_xticks(xs)
+            ax.set_xticklabels(archs, fontsize=6.0, rotation=60)
+            ax.tick_params(axis="y", labelsize=6.6)
+            ax.margins(y=0.18)
+        for ax in axes[len(eps) :]:
+            ax.set_visible(False)
+        # `sharex` hides tick labels on every row but the last. When the last row is partly empty,
+        # the bottom-most VISIBLE panel of each column is the one that needs them, or that column
+        # ends with no x axis at all (Caco-2 did).
+        for col in range(ncol):
+            idx = [i for i in range(col, len(eps), ncol)]
+            if idx:
+                axes[idx[-1]].tick_params(axis="x", labelbottom=True)
+        fig.supylabel("TTT gain (% of test MAE)", fontsize=7.6, x=0.016)
+        fig.supxlabel(
+            "Split point (trunk depth, branch depth) --- diagonal left of the rule, "
+            "shorter-network control right",
+            fontsize=7.2,
+            y=0.022,
+        )
+        fig.legend(
+            handles=[
+                Line2D([], [], marker="o", color=C_JOINT, lw=1.4, ms=4.6, label="joint"),
+                Line2D([], [], marker="D", color=C_PROBE, lw=1.4, ms=4.6, label="probe"),
+            ],
+            frameon=False,
+            ncol=2,
+            fontsize=7.2,
+            loc="upper center",
+            bbox_to_anchor=(0.54, 1.0),
+        )
+        paths = save_publication_figure(fig, Path(outdir) / "fig_si_splitpoint")
         plt.close(fig)
     return paths
