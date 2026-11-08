@@ -59,11 +59,33 @@ RECORDS = [
     # The same trained models scored on at most 256 test molecules per fold: the SI agreement check.
     ("results/paper_main.jsonl", "SI: the docs/13 run scored on <=256 test molecules per fold"),
     ("results/paper_adme.jsonl", "SI: the docs/14 run scored on <=256 test molecules per fold"),
-    ("results/sun_aqsoldb_max.jsonl", "recipe screen on the development endpoint (docs/12)"),
-    ("results/sun_aqsoldb_max_curves.jsonl", "...its per-epoch curves"),
-    ("results/sun_aqsoldb_confirm.jsonl", "recipe confirmation at fresh seeds (docs/12)"),
-    ("results/sun_aqsoldb_confirm_curves.jsonl", "...its per-epoch curves"),
-    ("results/sun_split_mlp.jsonl", "split-point study across endpoints"),
+    # The recipe sensitivity on the WHOLE test fold -- what fig:recipe and fig:si:grid report.
+    ("results/sun_aqsoldb_recipe_full.jsonl", "recipe sensitivity, whole test fold (fig:recipe)"),
+    ("results/sun_aqsoldb_recipe_full_curves.jsonl", "...its per-epoch curves"),
+    # The frozen recipe at held-out seeds 5-9, whole test fold -- the replication the text quotes.
+    (
+        "results/sun_aqsoldb_freshseeds_full.jsonl",
+        "frozen recipe at held-out seeds 5-9, whole test fold",
+    ),
+    ("results/sun_aqsoldb_freshseeds_full_curves.jsonl", "...its per-epoch curves"),
+    # The three screens below also ran at instance_cap 256, and the deposit says so on each line:
+    # they are the exploratory record of how the recipe was CHOSEN (docs/12), not the source of any
+    # number the paper reports. Their per-epoch curves are measured on the train and validation
+    # folds, which the cap never touches, and those do feed fig:health and tab:si:health.
+    (
+        "results/sun_aqsoldb_max.jsonl",
+        "recipe screen, development endpoint, <=256 test molecules per fold (docs/12)",
+    ),
+    ("results/sun_aqsoldb_max_curves.jsonl", "...its per-epoch curves (train/val, uncapped)"),
+    (
+        "results/sun_aqsoldb_confirm.jsonl",
+        "recipe confirmation at fresh seeds, <=256 test molecules per fold (docs/12)",
+    ),
+    ("results/sun_aqsoldb_confirm_curves.jsonl", "...its per-epoch curves (train/val, uncapped)"),
+    (
+        "results/sun_split_mlp.jsonl",
+        "split-point study across endpoints, <=256 test molecules per fold",
+    ),
 ]
 
 from auxalign.data.paper_folds import (  # noqa: E402  (after the sys.path insert)

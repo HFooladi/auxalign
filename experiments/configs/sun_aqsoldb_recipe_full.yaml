@@ -1,0 +1,72 @@
+# The recipe sensitivity, re-measured on the WHOLE TEST FOLD.
+#
+# WHY THIS FILE EXISTS. `sun_aqsoldb_max` and `sun_aqsoldb_confirm` both ran with
+# `instance_cap: 256`: every TTT measurement in them scored at most 256 of aqsoldb's 882 test
+# molecules, so their `base_mae`, `ttt_mae` and `delta_mae` -- and therefore every G_self the
+# figures built from them printed -- are whole-fold estimates on a subsample, not whole-fold
+# numbers. The paper reports whole-fold numbers only (the user's decision, 2026-11-08), so the
+# cells `fig:recipe` and `fig:si:grid` display have to be measured again with no cap.
+#
+# The cap does NOT move the trunk, and that is what makes this run small. Verified over 1,008
+# overlapping joint cells of `paper_main_full` (cap null) against `sun_aqsoldb_max` (cap 256):
+# `val_mae` agrees to EXACTLY 0.0 and `best_epoch` in 1008/1008, while `base_mae` differs by a
+# median 3.04% -- the scored subset differs, the model does not. `clearance_microsome` is the
+# natural control: its 110-molecule fold is under the cap, so there the two agree bitwise.
+#
+# So this config covers ONLY the axes `paper_main_full` does not already hold uncapped:
+#   arms          `online` and `batch`     (paper_main_full ran `instance` alone)
+#   ttt_adapt     `trunk+aux_head`         (paper_main_full ran `trunk` alone)
+#   steps         K = 1 and K = 3          (paper_main_full ran {10, 30})
+#   ttt_lrs       1e-4                     (paper_main_full ran {1e-3, 1e-2})
+#   aux_weights   lambda = 0.1             (paper_main_full ran {0.3, 1, 3, 10})
+# The architecture axis is NOT here: all seven split points are already in `paper_main_full` at
+# cap null, and re-running them would cost 7x the trunks for numbers already on disk. Hence the
+# single frozen architecture (2,2) below.
+#
+# Everything else is deliberately IDENTICAL to `paper_main_full.yaml` -- `aux_tasks:
+# [clogp, null_random]` in particular -- so the two files' trunks are the same models and may be
+# read together:
+#   * `aux_tasks` matters because `sun.py` builds aux heads in ALPHABETICAL order and under `joint`
+#     the trunk trains THROUGH that head, so a differing task list trains a different trunk
+#     (CLAUDE.md; docs/17 3.1). `[clogp, null_random]` here = `[clogp, null_random]` there.
+#   * seeds 0-4 and splits random/scaffold/umap match, so lambda=1.0 x (2,2) x instance x K=30 x
+#     lr=1e-3 x trunk is measured in BOTH files and is a free reproduction check. It must agree to
+#     float noise on the MLP path, and it is asserted where the two files are pooled:
+#     `stats/record_gates.py::dedup_cells`, called by `build_artifacts.py::build_figures`, raises
+#     if any shared cell disagrees. So `make -C paper_journal artifacts` IS the check -- there is
+#     no separate script to remember to run.
+#
+# COST. 15 folds x 432 cells = 6,480 cells over 75 trunks (3 splits x 5 seeds x [2 lambda x 2
+# objectives joint + 1 probe]). ~2.4 GPU-h of trunk training plus ~7 GPU-h of uncapped TTT
+# measurement -- against ~104 GPU-h to re-run `sun_aqsoldb_max` and `sun_aqsoldb_confirm` whole.
+
+name: sun_aqsoldb_recipe_full
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+regimes: [probe, joint]
+# 0.1 is the new point; 1.0 is the frozen recipe and the overlap with paper_main_full.
+aux_weights: [0.1, 1.0]
+aux_tasks: [clogp, null_random]
+
+# The frozen split point only -- the architecture axis is already uncapped in paper_main_full.
+architectures:
+  mlp: [[2, 2]]
+
+hidden: {mlp: 512}
+arms: [instance, online, batch]
+steps: [1, 3, 10, 30]
+ttt_lrs: [0.0001, 0.001, 0.01]
+ttt_adapt: [trunk, trunk+aux_head]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+# THE POINT OF THIS FILE. Every measurement scores the whole test fold.
+instance_cap: null
+record_curves: true

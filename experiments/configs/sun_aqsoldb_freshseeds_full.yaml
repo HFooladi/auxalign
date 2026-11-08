@@ -1,0 +1,58 @@
+# The frozen recipe at HELD-OUT seeds, on the whole test fold.
+#
+# WHY THIS FILE EXISTS. The paper's "the result replicates at fresh seeds" claim had exactly one
+# source, `sun_aqsoldb_confirm.jsonl`, and that run scored at most 256 of aqsoldb's 882 test
+# molecules per fold (`instance_cap: 256`). The paper reports whole-fold numbers only (the user's
+# decision, 2026-11-08), so the claim needed evidence that satisfies the same rule. A capped
+# percentage cannot be rescaled into a whole-fold one -- the cap changes which molecules were
+# scored, not the model -- so the cells have to be measured again.
+#
+# SEEDS 5-9. Not 0-4, and that is the entire point of this file, exactly as it was of
+# `sun_aqsoldb_confirm`: the recipe was frozen on seeds 0-4, so every trunk here is one the
+# selection never saw. Reporting a replication on the seeds that chose the setting is not a
+# replication.
+#
+# ONE GRID POINT, the frozen recipe of docs/13 section 2. `sun_aqsoldb_confirm` swept five
+# architectures, two lambdas, three arms, two step budgets, two learning rates and both adapted
+# sets, because it was answering "did the Stage-A ranking survive?". That question is answered and
+# its answer stands; this run answers only "does the frozen setting hold at seeds it never saw?",
+# which is one cell. 60 rows over 45 trunks, ~1.5 GPU-h.
+#
+# `aux_tasks: [clogp, null_random]` is identical to `paper_main_full.yaml` and
+# `sun_aqsoldb_recipe_full.yaml`, so `clogp`'s aux head is built first in all three and the trunks
+# are the same models -- the prefix rule in CLAUDE.md. There is no seed overlap with either, so
+# there is no reproduction check to run here and none is claimed; the floor (`null_random`) is
+# in-file at the same setting, which is what makes the gain readable on its own.
+#
+# NOT a confirmation of the recipe SCREEN. docs/12's Stage A/B history is unchanged and is not
+# being redone: it selected the recipe, capped, and that selection is a historical fact rather than
+# a reported number. This file re-measures the selected point where the paper quotes it.
+
+name: sun_aqsoldb_freshseeds_full
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [5, 6, 7, 8, 9]
+featurizer: morgan
+
+regimes: [probe, joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[2, 2]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [30]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+# THE POINT OF THIS FILE, with the seeds. Every measurement scores the whole test fold.
+instance_cap: null
+record_curves: true

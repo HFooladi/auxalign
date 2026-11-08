@@ -3954,17 +3954,23 @@ RECIPE_FROZEN = {
     "ttt_adapt": "trunk",
 }
 
-# (field, label, extra fields to free). `arm` is deliberately ABSENT: online and batch were never
-# run at the frozen architecture, so there is no one-factor comparison to draw, and their marginal
-# means invert the documented ordering because instance alone was run at K=1 and K=3. The arm
-# comparison at matched K belongs in the SI, where it can be stated as the controlled contrast it
-# is (docs/12: instance 7.51, online 6.44, batch 3.25 at K=30).
+# (field, label, extra fields to free).
+#
+# `arm` was ABSENT here until 2026-11-08, and the reason is worth keeping because it is the whole
+# argument of this function: `online` and `batch` had never been run at the frozen architecture, so
+# no one-factor comparison existed, and their marginal means over the unbalanced grid INVERT the
+# documented ordering (instance alone was run at K=1 and K=3, which drags its average down). The
+# axis is back because `sun_aqsoldb_recipe_full` ran all three arms at the frozen architecture, the
+# frozen lambda and matched K and lr, on the whole test fold -- so the controlled contrast now
+# exists and is read here rather than only in the SI. docs/12 measured instance 7.51, online 6.44,
+# batch 3.25 at K=30 on the capped screen; this axis is the same comparison, uncapped.
 RECIPE_AXES = (
     ("steps", "TTT steps $K$", ()),
     ("lr", "TTT learning rate", ()),
     ("regime", "Training regime", ("aux_weight",)),
     ("aux_weight", "Auxiliary weight $\\lambda$", ()),
     ("arch", "Split point (trunk, branch)", ("depth", "branch_depth")),
+    ("arm", "Adaptation arm", ()),
     ("ttt_adapt", "Adapted parameters", ()),
 )
 
@@ -4319,8 +4325,17 @@ def si_grid_rows(records, *, endpoint: str = "aqsoldb", aux: str = "clogp", spli
     matched K, which is the comparison `docs/12` makes.
 
     Empty cells are combinations that were never run and are left empty rather than interpolated.
+
+    The ARCHITECTURE and lambda are held at the frozen values, and that is not cosmetic. The pool
+    this reads is `paper_main_full` (seven split points, but `instance`/`trunk` only) plus
+    `sun_aqsoldb_recipe_full` (all three arms and both adapted sets, at the frozen split point
+    alone). Without the hold, the `instance`/`trunk` row would average over seven architectures
+    while every other row averaged over one, and the arm comparison this figure exists to make
+    would be an architecture comparison wearing its label --- the same unbalance that makes
+    `recipe_rows` refuse marginal means. With it, every cell in the heatmap is the same network.
     """
     use = splits or tuple(s for s in SHIFTED if s in ("scaffold", "umap"))
+    hold = {k: v for k, v in RECIPE_FROZEN.items() if k in ("depth", "branch_depth")}
     live = [
         r
         for r in records
@@ -4329,6 +4344,10 @@ def si_grid_rows(records, *, endpoint: str = "aqsoldb", aux: str = "clogp", spli
         and r.get("aux") == aux
         and r.get("split") in use
         and not divergent(r)
+        and all(r.get(k) == v for k, v in hold.items())
+        # lambda does not exist under probe (it is 0.0 by construction), so it is held only where
+        # it means something -- the treatment `recipe_rows` gives its own regime axis.
+        and (r.get("regime") != "joint" or r.get("aux_weight") == RECIPE_FROZEN["aux_weight"])
     ]
     cells: dict = {}
     for r in live:
@@ -4375,7 +4394,8 @@ def fig_si_grid(data: dict, outdir: str | Path, *, context: str = "journal"):
         )
         # right= leaves room for the colourbar AND its tick labels; at 0.985 the labels fell off
         # the page edge.
-        fig.subplots_adjust(left=0.295, right=0.865, top=0.9, bottom=0.175)
+        # bottom= leaves room for the two label tiers (learning rate, then the K group labels).
+        fig.subplots_adjust(left=0.295, right=0.865, top=0.9, bottom=0.20)
         im = ax.imshow(grid, cmap=cmap.reversed(), norm=norm, aspect="auto")
         for i in range(len(rows)):
             for j in range(len(cols)):
@@ -4389,13 +4409,37 @@ def fig_si_grid(data: dict, outdir: str | Path, *, context: str = "journal"):
                         fontsize=5.6,
                         color="#111111" if abs(grid[i, j]) < 0.62 * lim else "white",
                     )
+        # Twelve two-line "$K$=k / lr" labels collide at text width -- they did, illegibly. The
+        # columns are a nested factor, so they are labelled as one: the learning rate on each
+        # column, and K once per group of three with a rule between groups.
         ax.set_xticks(range(len(cols)))
-        ax.set_xticklabels([f"$K$={k}\n{lr:g}" for k, lr in cols], fontsize=6.4, linespacing=1.2)
+        ax.set_xticklabels([f"{lr:g}" for _, lr in cols], fontsize=6.0)
+        ax.tick_params(axis="x", length=2.0, pad=1.5)
+        groups: dict = {}
+        for j, (k, _) in enumerate(cols):
+            groups.setdefault(k, []).append(j)
+        for k, js in groups.items():
+            # x in DATA coords, y in axes fraction: `get_xaxis_transform` is the only way to sit
+            # a label below the tick labels without guessing a data coordinate for it. Placing it
+            # at `len(rows) - 0.32` in data coords put it inside the heatmap, on top of them.
+            ax.text(
+                float(np.mean(js)),
+                -0.048,
+                f"$K$={k}",
+                ha="center",
+                va="top",
+                fontsize=6.8,
+                transform=ax.get_xaxis_transform(),
+                clip_on=False,
+            )
+            left = min(js) - 0.5
+            if left > 0:
+                ax.axvline(left, color="white", linewidth=1.6, zorder=3)
         ax.set_yticks(range(len(rows)))
         ax.set_yticklabels(
             [f"{rg}, {arm}, {ad.replace('_', ' ')}" for rg, arm, ad in rows], fontsize=6.4
         )
-        ax.set_xlabel("TTT steps and learning rate", fontsize=7.6)
+        ax.set_xlabel("TTT learning rate, grouped by step budget $K$", fontsize=7.6, labelpad=10.0)
         cb = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02)
         cb.set_label("Mean reduction in test MAE (%)", fontsize=7.0)
         cb.ax.tick_params(labelsize=6.4)
@@ -4410,26 +4454,46 @@ def fig_si_grid(data: dict, outdir: str | Path, *, context: str = "journal"):
 # ----------------------------------------------------------------------------- #
 
 
-def si_splitpoint_rows(records, *, aux: str | None = None, splits=None) -> dict:
-    """Gain per (endpoint, architecture, regime) for the split-point sweep.
+# The TTT measurement point `si_splitpoint_rows` holds fixed. It exists because the figure's source
+# changed: it was built from `sun_split_mlp.jsonl`, which ran ONE (arm, K, lr, adapt) cell, so no
+# hold was needed -- and which scored at most 256 test molecules per fold (`instance_cap: 256`).
+# The paper reports whole-fold numbers only, so the figure now reads `paper_main_full` +
+# `paper_adme_full`, which are uncapped but carry a 2 x 2 x 4 TTT/lambda grid per trunk. Averaging
+# over that grid would be a marginal mean on an unbalanced sweep, which is the error `fig:recipe`
+# documents at length. So one point, the frozen recipe, and the architecture axis varies alone.
+SPLITPOINT_HOLD = {"arm": "instance", "steps": 30, "lr": 1e-3, "ttt_adapt": "trunk"}
+
+
+def si_splitpoint_rows(records, *, aux: str | None = None, splits=None, hold=None) -> dict:
+    """Gain per (endpoint, architecture, regime) at one TTT point, architecture varying alone.
 
     The diagonal architectures (4,0), (3,1), (2,2) and (1,3) hold TOTAL depth at four and move only
     the boundary between shared and task-private layers, so under `probe` --- where the auxiliary
     loss never reaches the trunk --- they are the same main network to within ~1e-4 MAE and differ
     only in what adaptation is allowed to move. The (k,0) rows are the control that separates
     "shorter trunk" from "deeper branch", which moving the split point does at once.
+
+    `hold` pins the TTT measurement (see `SPLITPOINT_HOLD`). `aux_weight` is held at the frozen
+    lambda under `joint` and left free under `probe`, where it is 0.0 by construction and means
+    nothing --- the same treatment `recipe_rows` gives its regime axis.
     """
     use = splits or tuple(s for s in SHIFTED if s in ("scaffold", "umap"))
+    hold = SPLITPOINT_HOLD if hold is None else hold
     base = [
         r
         for r in records
-        if not r.get("skip_reason") and r.get("split") in use and not divergent(r)
+        if not r.get("skip_reason")
+        and r.get("split") in use
+        and not divergent(r)
+        and all(r.get(k) == v for k, v in hold.items())
+        and (r.get("regime") != "joint" or r.get("aux_weight") == RECIPE_FROZEN["aux_weight"])
     ]
-    # The split-point sweep overrode the auxiliary task PER ENDPOINT -- each endpoint ran its own
-    # rank-1 task, so `tpsa` stands in for Caco-2 and `atom_count` for LD50. Filtering the whole
-    # file on `clogp` silently drops those two endpoints (it did). The figure is about where to cut
-    # the network, not about which auxiliary is best, so each endpoint keeps its own task and the
-    # panel says which one it was.
+    # Each endpoint keeps whichever non-control task it ran, and the panel names it. With
+    # `aux="clogp"` -- how the paper reads it -- that is cLogP everywhere and the branch is inert.
+    # It is kept because the figure is about where to cut the network rather than about which
+    # auxiliary is best, and because the sweep this figure used to read overrode the task per
+    # endpoint (`tpsa` for Caco-2, `atom_count` for LD50): filtering that file on `clogp` dropped
+    # those two endpoints without a word, which is the bug this branch was written to stop.
     controls = {"null_random", "oracle_label"}
     chosen: dict[str, str] = {}
     for r in base:
@@ -4502,10 +4566,17 @@ def fig_si_splitpoint(data: dict, outdir: str | Path, *, context: str = "journal
                     zorder=3,
                     label=regime,
                 )
-            task = data.get("aux_by_endpoint", {}).get(ep)
+            # The task goes in the title only when the panels DISAGREE about it. Read against
+            # `paper_main_full` + `paper_adme_full` every panel is cLogP, and nine identical
+            # subtitles are noise the caption already carries; read against a sweep that overrode
+            # the task per endpoint, naming it is the whole point -- that is what stops a silent
+            # drop from looking like a missing endpoint.
+            by_ep = data.get("aux_by_endpoint", {})
+            task = by_ep.get(ep)
+            mixed = len({by_ep.get(e) for e in eps}) > 1
             name = EP_SHORT.get(ep, ep)
             ax.set_title(
-                f"{name}\n({AUX_SHORT.get(task, task)})" if task else name,
+                f"{name}\n({AUX_SHORT.get(task, task)})" if task and mixed else name,
                 fontsize=7.4,
                 pad=2.5,
                 linespacing=1.2,

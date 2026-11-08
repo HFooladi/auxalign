@@ -160,12 +160,62 @@ different, and every provenance field (`featurizer`, `epochs`, `patience`, `inst
 `device_kind`, `n_trunk_params`, `n_branch_params`, `test_fold_sha`) matches. The trunk and main
 head checksums are identical across the two lists; only the `clogp` head's differ.
 
-So: **never compare a `joint` cell across two result files whose configs list different aux tasks.**
-It is not expressible in `KEY_FIELDS` — the offending quantity is the whole task list, not the row's
-own `aux` — so it cannot be guarded and must be remembered. A new run that needs a `clogp` baseline
-re-runs `clogp` inside its own config rather than borrowing one (`experiments/configs/
-paper_descriptors.yaml` does, and `docs/17` §3.1 is the full diagnosis). Under `probe` the question
-does not arise: the trunk never sees an aux loss, so one trunk serves every task.
+So: **never pool or pair `joint` cells from two result files that build a different head prefix.**
+The quantity is not the whole task list — that wording was stricter than the invariant, and the
+difference is useful. Only the heads built *before* the objective's head consume RNG ahead of it;
+heads built after it are inert, and the main head precedes all of them. What must match is
+
+```
+prefix(objective) = sorted(h for h in head_names if h <= objective)
+```
+
+Measured, with `val_mae`/`best_epoch` as the witness (they are cap-free, unlike `base_mae`):
+
+| objective | file A | file B | prefix equal? | trunks |
+|---|---|---|---|---|
+| `clogp` | `[clogp, null_random]` | `[clogp, null_random, oracle_label]` | yes | **identical**, 0.0 over 63 cells |
+| `clogp` | `[clogp, null_random]` | the nine of `paper_descriptors` | no | differ, `val_mae` to 6.4e-2 |
+| `null_random` | `[clogp, null_random]` | — ditto — | no | differ |
+
+So `sun_split_mlp`'s **three**-task list is usable beside the two-task runs, while
+`paper_descriptors` is not. **It is now checked rather than remembered:**
+`stats/record_gates.py::assert_joint_comparable`, called from
+`scripts/paper_journal/build_artifacts.py::check_inputs`, so `make artifacts` fails if two pooled
+files disagree. It still does not belong in `KEY_FIELDS` — the offending quantity is not the row's
+own `aux` — but "cannot be guarded" was wrong about the build. A new run that needs a `clogp`
+baseline re-runs `clogp` inside its own config rather than borrowing one (`experiments/configs/
+paper_descriptors.yaml` does, and `docs/17` §3.1 is the full diagnosis); the cheapest way to
+satisfy the prefix rule is to copy the `aux_tasks` of the file you will read beside
+(`sun_aqsoldb_recipe_full.yaml` does exactly that). Under `probe` the question does not arise: the
+trunk never sees an aux loss, so one trunk serves every task.
+
+### `instance_cap` moves every MAE and does not move the model — and the paper reports whole folds
+
+The sibling trap, and it reads identically in the numbers. `instance_cap` caps how many test
+molecules each TTT cell scores. Over the 1,008 `joint` cells `paper_main_full` (cap `null`) and
+`sun_aqsoldb_max` (cap 256) share at the same key:
+
+- `val_mae` agrees to **exactly 0.0** and `best_epoch` in **1008/1008** — the same trained model;
+- `base_mae` differs by a **median 3.04%, max 8.69%** — a different scored subset;
+- `clearance_microsome` is the natural control: its 110-molecule fold is *under* the cap, so there
+  `sun_split_mlp` and `paper_main_full` agree **bitwise**.
+
+Two consequences. A capped row can never be rescaled into a whole-fold one, and a capped-vs-full
+disagreement is **not** evidence of a trunk difference — which is exactly how it misleads, because
+the first instinct on seeing an 8% `base_mae` gap is to go looking for a model bug. Diagnose with
+`val_mae`, never `base_mae`.
+
+**The paper reports whole-fold measurements only** (the user's decision, 2026-11-08). Capped:
+`sun_aqsoldb_max`, `sun_aqsoldb_confirm`, `sun_split_mlp`. Uncapped: `paper_main_full`,
+`paper_adme_full`, `paper_descriptors`, `paper_clogp_rawbits_full`, `sun_aqsoldb_recipe_full`.
+`*_curves` and `split_stats` carry no test-fold quantity at all, so the cap cannot reach them and
+`fig:health`/`tab:si:health` are legitimate from the capped screens — that exemption is *declared*,
+in `build_artifacts.TRAINING_ONLY`, with its reason, and echoed on every build.
+`record_gates.assert_whole_fold` enforces the rest. When an artifact needs a cell that exists only
+in a capped sweep, write a small uncapped config covering **just those cells** rather than
+re-running the screen: `sun_aqsoldb_recipe_full` cost ~10 GPU-h for everything `fig:recipe` and
+`fig:si:grid` display, against ~104 GPU-h to re-run both screens whole. The screens' *selection*
+history (`docs/12`) stands as it is and does not need redoing.
 
 **Settings outside the dedup key are recorded and guarded.** `featurizer`, `epochs`, `patience`,
 `instance_cap` and the device kind change the numbers and are not key fields, so a resume would

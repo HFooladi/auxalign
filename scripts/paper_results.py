@@ -583,11 +583,16 @@ def section_adme(adme_rows, main_rows):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--main", default="results/paper_main.jsonl")
+    # The `_full` files, scored on the WHOLE test fold. The capped files (`paper_main.jsonl`,
+    # `paper_adme.jsonl`, instance_cap 256) are the SI agreement check and are passed via
+    # `--capped`; they were the defaults here until 2026-11-08, which paired a capped recipe
+    # against the uncapped feature baseline below -- `section_baselines` raises on that mix, so it
+    # was loud rather than wrong, but the default should be the number the paper reports.
+    ap.add_argument("--main", default="results/paper_main_full.jsonl")
     # nargs: the baseline is two files on the full-fold run, five docs/13 endpoints and the four
     # Biogen ones (docs/14 §12). `section_baselines` filters by endpoint, so concatenating is sound.
     ap.add_argument("--feature", nargs="+", default=["results/paper_clogp_rawbits_full.jsonl"])
-    ap.add_argument("--adme", default="results/paper_adme.jsonl")
+    ap.add_argument("--adme", default="results/paper_adme_full.jsonl")
     ap.add_argument(
         "--capped",
         nargs="*",
