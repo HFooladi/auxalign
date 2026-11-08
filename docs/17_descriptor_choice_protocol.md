@@ -1,0 +1,221 @@
+# Protocol for the descriptor-choice run, frozen before it is launched
+
+**This file is the pre-registration**, the same device as `docs/09`, `docs/13` and `docs/14`:
+`scripts/run_paper_descriptors.sh` refuses to launch until it is committed and clean, so "the
+candidate set and the predictions were fixed before the numbers existed" is checkable from the
+commit timestamp rather than asserted afterwards. Nothing in the recipe is re-chosen; this is a
+**substitution test** of the recipe frozen in `docs/13` §2.
+
+This run is **not part of the paper's Results**. The Results report cLogP and only cLogP. It exists
+for the Discussion, where the obvious follow-up question has to be either answered or conceded.
+
+## 1. The question this run exists to answer
+
+`docs/13` and `docs/14` establish that TTT on cLogP lowers error, and that the gain tracks
+`|corr(cLogP, y)|` across nine endpoints. Every one of those results is about **cLogP**. So:
+
+> Is cLogP special, or is it one instance of a rule — *train jointly on, and adapt to, whatever
+> cheap computable property correlates with your label*?
+
+The distinction matters for anyone who would use this. If cLogP is special, the method applies to
+endpoints that happen to be lipophilicity-driven. If correlation is what matters, the method applies
+wherever a correlated descriptor exists, and the practitioner's job is to find it — which they can
+do with train-fold labels they already have.
+
+Two of the nine endpoints make the question sharp, because they are precisely where cLogP fails
+**and** where another, equally cheap, already-registered descriptor is far better correlated:
+
+| endpoint | cLogP gain, shifted splits (`docs/13`/`docs/14`) | `\|r(cLogP, y)\|` | best other Tier-A |
+|---|---|---|---|
+| `caco2_wang` | **+1.00%** `[−0.87, +2.99]` — CI spans zero | 0.333 | `hbd` 0.675 |
+| `mdr1_er_fang` | **+0.14%** `[−0.16, +0.44]` — CI spans zero | 0.036 | `mw` 0.484 |
+
+If the rule is correlation, those two nulls are not "TTT does not work on permeability and efflux".
+They are "cLogP was the wrong auxiliary for permeability and efflux", and the right one was sitting
+in the registry the whole time.
+
+### 1.1 The second deliverable: the learnability confound, killed
+
+`docs/14` §1 is explicit that `|r|` and *learnability* are collinear across the five endpoints of
+`docs/13` (Spearman +0.90), and that no re-analysis of those records can separate them — it needs
+endpoints where the two come apart. The Biogen four provide that, and partial Spearman over all nine
+(`\spearPartial`) is the paper's current answer.
+
+A within-endpoint sweep is a **stronger** answer and a different kind of evidence. Sweeping seven
+descriptors on a *fixed* endpoint holds dataset, size, assay provenance, chemical space, curation,
+splits and learnability **exactly** constant — they are properties of the endpoint, and the endpoint
+does not change. Whatever is left when gain still tracks `|r|` cannot be learnability, because
+learnability did not vary. Nine endpoints × eight candidates turns a 9-point between-endpoint
+correlation into a fixed-effects regression.
+
+## 2. The candidate set — fixed here, and not by the correlation scan
+
+The candidates are the **registered Tier-A scalars** of `auxtasks/tier_a_computable.py::_SCALARS`,
+as that module already defined them:
+
+`clogp`, `tpsa`, `mw`, `hbd`, `hba`, `rotb`, `fcsp3`, `aromprop`
+
+plus `null_random` as the floor. All eight are deterministic RDKit functions of the molecule, so all
+eight are available for an unlabeled test molecule; all eight are `scalar_mse`, so the `h`
+decomposition is exact for each; and `morgan` is a permitted featurizer for all of them
+(`forbidden_featurizers` bars them from `rdkit2d`, where the target would be an input column).
+
+**A wider scan was run, and is deliberately not used to choose candidates.** Correlating all ~210
+`Descriptors.descList` entries against each endpoint finds slightly better options than the
+registered set — `NHOHCount` on Caco-2 (0.678 against `hbd`'s 0.675), `Chi0n` on MDR1 (0.517 against
+`mw`'s 0.484), `NumAromaticRings` on kinetic solubility (0.368 against `clogp`'s 0.346). **None of
+them is added.** Choosing candidates after seeing which correlate best would put the selection
+inside the result, and the gain would then be conditional on a search this protocol cannot bound.
+The registered set is the one the repo had before the question was asked, it costs nothing in
+implementation, and it already contains both of §1's alternatives. The scan is reported in the
+Discussion as a statement about *headroom*, never as a result.
+
+### 2.1 The descriptive axis, generated
+
+`|r(descriptor, y)|` over every molecule in the curated endpoint, from
+`scripts/descriptor_axis.py` (`results/descriptor_dominance.json`) — **descriptive, and it
+selects nothing** (§5). Endpoints in the paper's order; the largest value in each row is bold,
+and the last column is what the blind rule of §6 picks from *train-fold* labels alone, over the
+15 folds.
+
+| endpoint | `clogp` | `tpsa` | `mw` | `hbd` | `hba` | `rotb` | `fcsp3` | `aromprop` | blind pick (15 folds) |
+|---|---|---|---|---|---|---|---|---|---|
+| `aqsoldb` | **0.720** | 0.129 | 0.440 | 0.223 | 0.037 | 0.226 | 0.226 | 0.298 | `clogp`×15 |
+| `hlm_fang` | **0.476** | 0.081 | 0.320 | 0.116 | 0.048 | 0.205 | 0.100 | 0.104 | `clogp`×15 |
+| `rlm_fang` | **0.424** | 0.196 | 0.224 | 0.180 | 0.027 | 0.186 | 0.003 | 0.055 | `clogp`×15 |
+| `lipophilicity` | **0.416** | 0.156 | 0.157 | 0.198 | 0.038 | 0.030 | 0.060 | 0.171 | `clogp`×15 |
+| `solubility_fang` | **0.346** | 0.131 | 0.213 | 0.086 | 0.113 | 0.035 | 0.333 | 0.287 | `clogp`×9, `fcsp3`×6 |
+| `caco2_wang` | 0.333 | 0.644 | 0.353 | **0.675** | 0.417 | 0.298 | 0.069 | 0.137 | `hbd`×15 |
+| `ld50_zhu` | 0.221 | 0.114 | **0.323** | 0.031 | 0.249 | 0.056 | 0.056 | 0.056 | `mw`×15 |
+| `clearance_microsome` | 0.092 | 0.005 | 0.100 | 0.022 | **0.172** | 0.149 | 0.073 | 0.038 | `hba`×13, `rotb`×2 |
+| `mdr1_er_fang` | 0.036 | 0.448 | **0.484** | 0.303 | 0.255 | 0.310 | 0.187 | 0.206 | `mw`×15 |
+
+Read against the cLogP column, this is the whole experiment in one table. On the four
+endpoints where `clogp` is already the row maximum, the blind rule picks it on all 15 folds —
+so on those endpoints the rule *is* the paper's recipe, and §4's prediction 4 is the
+statement that it should stay that way. On `caco2_wang` and `mdr1_er_fang` the maximum is
+somewhere else by a factor of 2 and 13, and the rule moves with it on all 15 folds.
+`clearance_microsome` is the row where every candidate is weak (max 0.172), so it is where a
+rescue should NOT be expected — the descriptor is not there to be found.
+
+## 3. The frozen recipe — unchanged from `docs/13` §2
+
+`joint`, architecture `(2,2)`, `aux_weight` 1.0, `instance`, K=30, lr 1e-3, `ttt_adapt=trunk`,
+`morgan`, `hidden` 512, 60 epochs, patience 12, `curation=v1`, `instance_cap: null` (the whole test
+fold), splits `random`/`scaffold`/`umap`, seeds 0–4. `slides/build_data.py::FROZEN` is the
+authority; `experiments/configs/paper_descriptors.yaml` restates it as single-element lists.
+
+Every axis that is a grid in `paper_main_full` is a **single value** here. That is the point: a
+descriptor that would win only at some other K, λ or split point is not a result this run claims.
+The sensitivity around the frozen point is already measured for cLogP and is not re-measured per
+descriptor.
+
+`clogp` and `null_random` are re-run although the existing files already hold them at this exact
+setting. Same `(encoder, capacity, seed)` and the same joint objective give a bitwise-identical
+trunk (`tests/test_init_independence.py`), so this buys a free reproduction check on the MLP path
+and keeps every comparison inside one file.
+`scripts/paper_descriptor_results.py` §1 performs that check; a mismatch above 1e-6 means a
+provenance field drifted and the run is not comparable.
+
+## 4. What I expect, stated so it can be wrong
+
+1. **Within an endpoint, gain rises with the auxiliary's train-fold `|r|`.** The fixed-effects slope
+   is positive, and the mean within-endpoint Spearman is positive with a CI excluding zero.
+2. **Caco-2 is rescued.** `hbd` (and probably `tpsa`) beats `clogp` there by a margin whose paired
+   CI excludes zero, and clears the `null_random` floor.
+3. **MDR1 is rescued.** `mw` (and probably `tpsa`) beats `clogp` there on the same terms. This is
+   the sharper of the two: cLogP's `|r|` is 0.036, essentially nothing, so there is no way to read a
+   gain here as cLogP's own effect leaking in.
+4. **The negative control holds.** On `aqsoldb`, `lipophilicity`, `hlm_fang` and `rlm_fang` — where
+   cLogP is already the best-correlated Tier-A descriptor — **no descriptor beats cLogP** at
+   q < 0.05. A sweep in which every descriptor wins on every endpoint would be measuring something
+   other than correlation (an extra objective of any kind, a regularization effect), and would
+   invalidate 1–3 rather than supporting them.
+5. **Weakly correlated descriptors sit at the floor.** `hba` and `rotb` are below `|r|` ≈ 0.25 on
+   most endpoints and should give gains indistinguishable from `null_random`.
+6. **The blind rule beats always-cLogP**, by less than the test-optimal ceiling. If it does not, the
+   honest conclusion is that the *rule* is not yet deployable even though the *mechanism* is real —
+   which is a result, and is reported as one.
+
+A clean failure of 2 and 3 is also publishable: it would say the gain needs cLogP specifically, which
+would narrow the paper's claim and is worth knowing.
+
+## 5. The two correlation axes, and which one may select
+
+This is the methodological crux, and the repo already has both quantities.
+
+- **Descriptive axis** — `|r(descriptor, y)|` over every molecule in the curated endpoint. This is
+  `figures.CLOGP_DOMINANCE`'s convention, and `figures.py` documents exactly why it may read test
+  labels: it *orders and labels*, and never fits, selects or gates. Used here for the same purpose,
+  for the figure's endpoint ordering and the tables above.
+- **Selection axis** — `measure.design.target_stats`'s `corr_train_pearson`, computed on the
+  **train fold alone**. Nothing from `y[test]` enters it. This is the only quantity permitted to
+  *choose* an auxiliary, and it is what §6's blind rule reads.
+
+Both are generated by `scripts/descriptor_axis.py` into `results/descriptor_dominance.json` — not
+typed into a module, because a hand-copied table is a second number waiting to disagree.
+
+**A caveat carried over from `figures.py`, stated in advance.** A *property* split strips the
+train-fold correlation of the property it splits on: Caco-2's train-fold `|r(cLogP, y)|` is 0.419 on
+the `mw` split and **0.012** on the `logp` split. This run uses only `random`, `scaffold` and `umap`,
+so no split is constructed on any candidate descriptor and the effect is mild — but the per-fold
+train `|r|` is reported, not just the dataset-level value, so any residual version of it stays
+visible.
+
+## 6. The deployable rule, specified before it is evaluated
+
+Per fold: compute `|corr_train_pearson|` for each of the eight candidates on the **train fold**,
+pick the argmax, and use that descriptor as the auxiliary. Three numbers are reported together:
+
+| quantity | what it is |
+|---|---|
+| **blind rule** | the realized gain of the argmax-train-`\|r\|` choice |
+| **always cLogP** | the paper's recipe, on the same folds, paired |
+| **test-optimal** | the best descriptor *per fold judged on the test outcome* — a **CEILING, not a result** |
+
+The third is reported only as an upper bound and is labelled as one everywhere it appears. This is
+the `docs/12` lesson restated: a setting chosen on test outcomes bounds what is reachable and claims
+nothing. How often the rule picks cLogP is reported too; on the four control endpoints it should.
+
+## 7. Gate, before any TTT number is read
+
+1. `scripts/training_health.py results/paper_descriptors` — the trunk must have learned its
+   auxiliary on the **validation** fold. A descending *train* aux loss is not evidence: a 1.3M-
+   parameter trunk drives `train_loss_aux` down for `null_random` exactly as readily as for `clogp`.
+2. `aux_informative_val` per cell. A descriptor sitting at its own trivial-predictor floor is
+   **uninterpretable**, not weakly aligned, and is excluded from the headline with a printed reason
+   (BindTTT's ambiguous null was exactly this). `hba` and `rotb` are the likely candidates.
+3. `floor_pass` for `null_random` must be ≈ 0. A noise head that generalized on the val fold means
+   the rig leaks.
+4. Multiplicity: 63 descriptor-vs-cLogP comparisons. Report the pooled effect and `bh_qvalues`
+   q-values; **never** a count of significant cells (CLAUDE.md).
+5. Clustering: trunk-clustered bootstrap CIs for levels, fold-paired differences for comparisons
+   (under `joint` each objective has its own trunk, so `_trunk_key` already separates them).
+
+## 8. What this run does not establish
+
+- **Not the transplant condition.** Every cell is `regime: joint` — the auxiliary was present during
+  training. MolTTT and BindTTT adapt an already-trained model, and `docs/12` measures the probe-only
+  gain at +5.71% against joint's +14.87%. Whether descriptor *choice* matters under `probe` is a
+  separate run and is not claimed here.
+- **Not the feature baseline.** `docs/14` §13 showed that for cLogP, feeding the descriptor in as an
+  input column matches joint+TTT, and that the "4×" claim had to be withdrawn. **That comparison
+  exists for cLogP only.** Whether `hbd`-as-a-column would do as well as `hbd`-as-an-auxiliary on
+  Caco-2 is untested, and the Discussion must say so rather than imply the TTT route is preferred.
+  Adding it later needs `featurize.UNSCALED_LEADING`'s `morgan_clogp_rawbits` generalized to an
+  arbitrary Tier-A column, plus `_EXTRA_FORBIDDEN` extended so each descriptor task is refused on
+  its own feature variant (the guard that keeps a self-prediction a recorded skip). One probe-only
+  config, ~135 models per descriptor. Deferred by the user's decision, 2026-11-08.
+- **One architecture, one K, one λ, one encoder** (MLP on Morgan). No claim about the D-MPNN.
+- **Eight candidates, not a search.** The headroom above the registered set (§2) is unmeasured.
+
+## 9. The run
+
+`experiments/configs/paper_descriptors.yaml`, launched by `scripts/run_paper_descriptors.sh` into
+tmux session `auxalign-descriptors`, sharded four ways by endpoint.
+9 endpoints × 3 splits × 5 seeds × 9 aux = **1,215 cells over 1,215 trunks** (under `joint` a cell
+*is* a trunk). Records: `results/paper_descriptors.jsonl` (+ `_bins`, `_curves`). Analysis:
+`scripts/paper_descriptor_results.py`.
+
+Judge progress by **row counts**, never `tmux ls`: a dead shard still looks alive because its window
+falls back to `exec bash` (CLAUDE.md).

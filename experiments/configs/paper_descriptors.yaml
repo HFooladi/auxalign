@@ -1,0 +1,86 @@
+# Does the gain follow cLogP, or does it follow CORRELATION? The descriptor-choice run.
+#
+# PROTOCOL IS PRE-REGISTERED in docs/17_descriptor_choice_protocol.md, committed before this runs.
+# scripts/run_paper_descriptors.sh refuses to launch until that file is committed and clean.
+#
+# WHY THIS RUN EXISTS. The paper's Results report cLogP and only cLogP, and that does not change.
+# But the headline claim -- gain tracks |corr(cLogP, y)| -- leaves one question unanswered: is cLogP
+# special, or is it one instance of "pick an auxiliary correlated with your label"? Two endpoints
+# make it sharp, because they are exactly where cLogP fails AND where another equally cheap
+# descriptor is far better correlated (whole-dataset |r|, the CLOGP_DOMINANCE convention):
+#
+#   caco2_wang      clogp 0.333, gain +1.00% [-0.87,+2.99]   <- hbd 0.675, tpsa 0.644
+#   mdr1_er_fang    clogp 0.036, gain +0.14% [-0.16,+0.44]   <- mw  0.484, tpsa 0.448
+#
+# and four endpoints where cLogP is already the best Tier-A descriptor there is (aqsoldb,
+# lipophilicity, hlm_fang, rlm_fang) and so serve as the NEGATIVE CONTROL: a sweep in which every
+# descriptor wins everywhere is measuring something other than correlation.
+#
+# The second deliverable is the confound. The headline dose-response has nine points, one per
+# endpoint, and |r| is collinear with learnability (+0.90 over the five of docs/13). Seven
+# descriptors swept WITHIN each endpoint hold dataset, size, assay, chemical space and splits fixed,
+# so gain can be regressed on |r| with endpoint fixed effects -- which separates the two for good.
+#
+# NOTHING IS RE-TUNED. The frozen point is docs/13's, inherited unchanged: joint, architecture
+# (2,2), aux_weight 1.0, instance, K=30, lr 1e-3, trunk-only. Every axis below that could have been
+# a grid is a SINGLE value for exactly that reason -- a descriptor that would win only at some other
+# K is not a result this run claims. The architecture / lambda / K x lr sensitivity already exists
+# in paper_main_full for cLogP; repeating it per descriptor would be 9x the compute to answer a
+# question nobody asked.
+#
+# THE CANDIDATE SET IS NOT CHOSEN HERE. It is `_SCALARS` in auxtasks/tier_a_computable.py, the
+# registered Tier-A scalars, as they stood before this experiment was conceived. NHOHCount (Caco-2
+# 0.678) and Chi0n (MDR1 0.517) correlate marginally better and are deliberately NOT added: picking
+# candidates after seeing the correlation scan would put the selection inside the result.
+#
+# clogp and null_random are RE-RUN although paper_main_full / paper_adme_full already hold them at
+# this exact setting. Same (encoder, capacity, seed) and the same joint objective give a
+# bitwise-identical trunk, so this costs 270 trunks and buys two things: every comparison stays
+# inside one file, and the overlap is a free reproduction check on the MLP path (scripts/
+# paper_descriptor_results.py --check-clogp). A mismatch means a provenance field drifted.
+#
+# record_curves because scripts/training_health.py is the gate before any TTT number is read, and
+# under `joint` the evidence that a descriptor was learned is val_loss_aux against aux_floor_val.
+# Two candidates (rotb, hba) may well sit at their trivial floor on some endpoints; that is a
+# recorded exclusion, not a silent one.
+#
+# 9 endpoints x 3 splits x 5 seeds x 9 aux = 1,215 cells over 1,215 trunks -- under `joint` each
+# objective trains its own trunk, so a cell IS a trunk and its own bootstrap cluster. About a
+# quarter of paper_main_full's trunk count at one grid point: order 6-9 GPU-h, ~2-3 h wall sharded
+# four ways.
+
+name: paper_descriptors
+endpoints: [aqsoldb, lipophilicity, caco2_wang, ld50_zhu, clearance_microsome,
+            hlm_fang, rlm_fang, solubility_fang, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+# `joint` only. The transplant condition (`probe`) is a separate question and a weaker effect
+# (docs/12: probe best +5.71% against joint +14.87%); mixing it in here would halve the resolution
+# on the question this run is for. docs/17 §6 states the limitation rather than hiding it.
+regimes: [joint]
+aux_weights: [1.0]
+
+# cLogP, the seven other registered Tier-A scalars, and the floor. The floor is not optional: it
+# runs the identical pipeline and is what separates "this descriptor's gradient helped" from "any
+# second objective would have".
+aux_tasks: [clogp, tpsa, mw, hbd, hba, rotb, fcsp3, aromprop, null_random]
+
+architectures:
+  mlp: [[2, 2]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [30]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+record_curves: true
