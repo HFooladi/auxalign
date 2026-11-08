@@ -264,3 +264,131 @@ tmux session `auxalign-descriptors`, sharded four ways by endpoint.
 
 Judge progress by **row counts**, never `tmux ls`: a dead shard still looks alive because its window
 falls back to `exec bash` (CLAUDE.md).
+
+# 10. What the run returned (completed 2026-11-08)
+
+1,215 cells, 1,215 trunks, **0 skips** and **0 divergent cells**. Merged to
+`results/paper_descriptors.jsonl` (+ `_bins`, `_curves`); the report is
+`results/paper_descriptors_report.txt` from `scripts/paper_descriptor_results.py`. Headline is the
+shifted splits (scaffold + umap), n = 10 folds per cell.
+
+## 10.1 The models are trained, and the floor is not a training failure
+
+`aux_informative_val` is **100%** for every (endpoint, descriptor) pair but one — `hba` on Caco-2 at
+90% — so no cell is excluded for sitting at its trivial floor. `null_random`'s val aux loss beats its
+floor in 0–13% of trunks by endpoint, i.e. the noise target does **not** generalize, which is the
+leak check passing.
+
+`training_health.py` prints `FAIL` for all nine settings, and that needs its calibration stated:
+**`paper_main_full`'s own cLogP row at this identical setting scores `main_val_falls` 93%,
+`aux_val_falls` 91%, `aux_generalizes` 99% and also reads `FAIL`.** This run scores 94–97% /
+89–98% / 99–100%. The gate demands 100% and nothing in this repo has ever met it; the run is at
+least as healthy as the headline it sits beside.
+
+## 10.2 Scoring §4's predictions
+
+| # | prediction | verdict |
+|---|---|---|
+| 1 | gain rises with train-fold `\|r\|` **within** an endpoint | **CONFIRMED** |
+| 2 | Caco-2 rescued by `hbd`/`tpsa`, paired CI excluding zero | **PARTIAL** — see §10.4 |
+| 3 | MDR1 rescued by `mw`/`tpsa` | **CONFIRMED**, emphatically |
+| 4 | no descriptor beats cLogP on the four control endpoints | **CONFIRMED** |
+| 5 | weakly correlated descriptors sit at the floor | **CONFIRMED**, with a correction |
+| 6 | the blind rule beats always-cLogP | **NOT ESTABLISHED** — see §10.6 |
+
+## 10.3 Prediction 1 — the axis, with the confound removed
+
+720 (fold, descriptor) points over nine endpoints. Spearman(train-fold `|r|`, gain) **within** each
+endpoint:
+
+| endpoint | ρ | | endpoint | ρ |
+|---|---|---|---|---|
+| `mdr1_er_fang` | **+0.78** | | `lipophilicity` | +0.40 |
+| `rlm_fang` | +0.55 | | `solubility_fang` | +0.35 |
+| `hlm_fang` | +0.51 | | `caco2_wang` | +0.30 |
+| `aqsoldb` | +0.48 | | `ld50_zhu` | −0.03 |
+| | | | `clearance_microsome` | −0.03 |
+
+**Mean within-endpoint Spearman +0.37 [+0.20, +0.53]**, positive in 7 of 9. Fixed-effects slope with
+endpoint dummies: **+12.27 [+7.86, +16.28] points of gain per unit `|r|`**, the CI resampling
+endpoints (the conservative choice, as `spearNineCI` is).
+
+This is the result that matters most, because the endpoint is **held fixed**. Its learnability,
+dataset size, assay provenance, chemical space, curation and splits are constants inside each ρ
+above, so none of them can be the explanation — which is exactly what the nine-point
+between-endpoint curve could not say, with `|r|` and learnability collinear at +0.90 there.
+
+The two null endpoints are the two where *no* candidate is correlated: `clearance_microsome`'s best
+candidate is `hba` at `|r|` 0.172 and `ld50_zhu`'s is `mw` at 0.323, and every descriptor there
+lands within ~1 point of zero. §2.1 predicted clearance would have nothing to find, and it did not.
+
+## 10.4 Predictions 2 and 3 — one emphatic rescue and one that does not survive correction
+
+**MDR1 efflux, the decisive cell of `docs/14`.** cLogP is at **−0.11% [−0.56, +0.30]** — the null
+that run reported. Five descriptors beat it at **q = 0.0033**:
+
+| aux | `\|r\|` | gain | 95% CI | paired vs cLogP | q |
+|---|---|---|---|---|---|
+| `tpsa` | 0.448 | **+8.52%** | [+6.78, +10.54] | **+8.64** [+6.76, +10.67] | 0.0033 |
+| `mw` | 0.484 | +6.56% | [+4.94, +8.19] | +6.67 [+5.04, +8.32] | 0.0033 |
+| `rotb` | 0.310 | +5.13% | [+3.52, +6.81] | +5.24 | 0.0033 |
+| `hba` | 0.255 | +4.08% | [+2.94, +5.43] | +4.19 | 0.0033 |
+| `hbd` | 0.303 | +3.01% | [+2.08, +4.07] | +3.12 | 0.0033 |
+
+Against a floor of −1.12%. So the endpoint that was **least** cLogP-related (0.036) and **most**
+learnable — the cell `docs/14` built its confound test around — carries the largest TTT gain in this
+run outside AqSolDB and lipophilicity, once the auxiliary is chosen for the endpoint. Its null was
+never evidence that TTT fails on efflux.
+
+**Caco-2 is suggestive and does not clear the bar.** `hbd` reaches +5.26% [+1.21, +8.24] against
+cLogP's +1.65% [−0.71, +3.93], a paired +3.61 whose own interval [+0.54, +6.62] excludes zero — but
+at **q = 0.0926** across the 63 comparisons it does **not** survive BH, and `tpsa` is +2.05
+[−3.59, +7.17], q = 0.59. Prediction 2 is therefore **not** confirmed. Caco-2 is the smallest
+endpoint here (820 molecules, an 82-molecule test fold), which is visible in every interval on that
+row. Reported as a direction consistent with the mechanism, not as a rescue.
+
+## 10.5 Prediction 4 — the control holds, and holds hard
+
+On `aqsoldb`, `lipophilicity`, `hlm_fang` and `rlm_fang`, **no descriptor beats cLogP at q < 0.05**.
+The stronger statement is what the BH list actually contains: of its 38 entries, **33 are other
+descriptors being significantly WORSE than cLogP** on those four endpoints — down to −11.54 points
+(`hba` on AqSolDB) and −10.34 (`hba` on lipophilicity).
+
+This is the control doing its job. Had every descriptor helped everywhere, the finding would have
+been "a second objective of any kind regularizes the trunk" and predictions 1–3 would have meant
+nothing. Instead the sign of the effect follows `|r|` in both directions: pick well and TTT gains,
+pick badly and it costs up to 11 points.
+
+## 10.6 Prediction 6 — the mechanism is real; the RULE is not yet established
+
+The deployable rule of §6, reading train-fold labels only, over all 90 shifted-split folds:
+
+| | gain | 95% CI |
+|---|---|---|
+| blind rule (argmax train-fold `\|r\|`) | **+5.02%** | [+2.70, +7.48] |
+| always cLogP | +4.08% | [+1.72, +6.71] |
+| test-optimal | +6.47% | [+4.47, +8.63] — **CEILING, not a result** |
+
+**blind rule − always cLogP = +0.94 points [−0.43, +2.69].** The interval spans zero, so **the rule
+is not shown to beat always-cLogP.** §4 said in advance that this outcome would be reported as "the
+rule is not yet deployable even though the mechanism is real", and that is the honest reading: the
+within-endpoint axis (§10.3) and the MDR1 rescue (§10.4) are solid, while the single prospective
+rule built on them is directionally right and underpowered at 90 folds.
+
+Why the averaging washes it out is visible in the picks: the rule chose cLogP on **47 of 90 folds**
+(`mw` ×20, `hbd` ×10, `hba` ×10, `fcsp3` ×3), so on more than half the folds the two arms are the
+*same model* and contribute only noise to the difference. The nine endpoints also weight the mean
+equally, and the rule's large win on MDR1 is diluted by the four endpoints where it correctly
+changes nothing and by Caco-2's wide intervals. A rule evaluated only where it actually switches
+would be a different and more favourable statistic — and selecting that subset after seeing these
+numbers is exactly the move this protocol exists to prevent, so it is not reported.
+
+## 10.7 What this run does not establish (restating §8 against the numbers)
+
+- **Not the transplant condition.** Every cell is `joint`. Whether descriptor choice matters under
+  `probe` is untested here.
+- **Not the feature baseline.** Whether `tpsa`-as-an-input-column would match `tpsa`-as-an-auxiliary
+  on MDR1 is **unknown**; `docs/14` §13 established that equivalence for cLogP only, and the
+  Discussion must say so rather than imply the TTT route is preferred.
+- **Not a rescue of Caco-2** (§10.4), and not a deployable selection rule (§10.6).
+- One architecture, one K, one λ, one encoder; eight candidates, not a search.

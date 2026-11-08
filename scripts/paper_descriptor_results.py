@@ -196,15 +196,23 @@ def main() -> int:
 
             return tot(m.trunk_params), tot(m.head_params(None)), tot(m.head_params("clogp"))
 
-        a = _ck(["clogp", "null_random"])
-        b = _ck(CANDIDATES + ["null_random"])
-        say(f"  trunk init      {a[0]:.8f} vs {b[0]:.8f}   {'SAME' if a[0] == b[0] else 'DIFFER'}")
-        say(f"  main head init  {a[1]:.8f} vs {b[1]:.8f}   {'SAME' if a[1] == b[1] else 'DIFFER'}")
+        # NOT `a`/`b`: `a` is the argparse namespace and shadowing it here cost a crash at the
+        # final write_text, after the whole report had been computed.
+        ck_paper = _ck(["clogp", "null_random"])
+        ck_mine = _ck(CANDIDATES + ["null_random"])
         say(
-            f"  clogp head init {a[2]:.8f} vs {b[2]:.8f}   "
-            f"{'SAME' if a[2] == b[2] else 'DIFFER (expected -- alphabetical head order)'}"
+            f"  trunk init      {ck_paper[0]:.8f} vs {ck_mine[0]:.8f}   "
+            f"{'SAME' if ck_paper[0] == ck_mine[0] else 'DIFFER'}"
         )
-        if a[0] != b[0] or a[1] != b[1]:
+        say(
+            f"  main head init  {ck_paper[1]:.8f} vs {ck_mine[1]:.8f}   "
+            f"{'SAME' if ck_paper[1] == ck_mine[1] else 'DIFFER'}"
+        )
+        say(
+            f"  clogp head init {ck_paper[2]:.8f} vs {ck_mine[2]:.8f}   "
+            f"{'SAME' if ck_paper[2] == ck_mine[2] else 'DIFFER (expected -- alphabetical order)'}"
+        )
+        if ck_paper[0] != ck_mine[0] or ck_paper[1] != ck_mine[1]:
             say("  *** the trunk/main-head invariant is BROKEN. Stop: every joint comparison in")
             say("  *** this repo rests on it (CLAUDE.md, tests/test_init_independence.py).")
     except Exception as exc:  # the report must still build without a loader or a GPU
