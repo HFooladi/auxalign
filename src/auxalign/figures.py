@@ -3537,3 +3537,277 @@ def fig_split_breakdown(data: dict, outdir: str | Path, *, context: str = "journ
         paths = save_publication_figure(fig, Path(outdir) / "fig_split_breakdown")
         plt.close(fig)
     return {"paths": paths, "n_cells": len(cells), "n_pooled": len(pooled)}
+
+
+# ----------------------------------------------------------------------------- #
+# fig:descriptor_choice -- the Discussion figure of docs/17.
+# ----------------------------------------------------------------------------- #
+
+# The frozen point of docs/13, as `paper_descriptors.yaml` pins it. Spelled out here rather than
+# imported from the slide builder so `figures.py` keeps no dependency on `paper_journal/`.
+DESCRIPTOR_FROZEN = {
+    "depth": 2,
+    "branch_depth": 2,
+    "regime": "joint",
+    "aux_weight": 1.0,
+    "arm": "instance",
+    "steps": 30,
+    "lr": 1e-3,
+    "ttt_adapt": "trunk",
+}
+DESCRIPTOR_CANDIDATES = ("clogp", "tpsa", "mw", "hbd", "hba", "rotb", "fcsp3", "aromprop")
+
+# Short forms for an in-panel annotation. `PRETTY_AUX` is prose for running text ("H-bond
+# donors") and overflows a one-third-width panel.
+# One-word endpoint names for a 3x3 grid. `PRETTY` is sized for two-panel figures and its
+# longest entries ("Kinetic sol. (Biogen)") collide with the next panel's title at this width.
+EP_SHORT = {
+    "aqsoldb": "AqSolDB",
+    "hlm_fang": "HLM",
+    "rlm_fang": "RLM",
+    "lipophilicity": "Lipophilicity",
+    "solubility_fang": "Kinetic sol.",
+    "caco2_wang": "Caco-2",
+    "ld50_zhu": "LD50",
+    "clearance_microsome": "Clearance",
+    "mdr1_er_fang": "MDR1 efflux",
+}
+
+AUX_SHORT = {
+    "clogp": "cLogP",
+    "tpsa": "TPSA",
+    "mw": "MW",
+    "hbd": "HBD",
+    "hba": "HBA",
+    "rotb": "RotB",
+    "fcsp3": "Fsp$^3$",
+    "aromprop": "Arom.",
+}
+
+
+def descriptor_choice_rows(records, axis, *, encoder: str = "mlp", splits=None) -> dict:
+    """Per (endpoint, descriptor) gain and the auxiliary's train-fold correlation.
+
+    `axis` is `results/descriptor_dominance.json` (`scripts/descriptor_axis.py`). The x-value is the
+    **train-fold** `|corr(descriptor, y)|` averaged over the folds behind the cell — the
+    deployment-legal quantity, not the whole-dataset `|r|` that `CLOGP_DOMINANCE` uses to order
+    endpoints. The distinction is the methodological crux of `docs/17` §5: the whole-dataset value
+    may describe and order, and only the train-fold value may select.
+
+    One row per (endpoint, descriptor): the mean `G_self` over the fold set with a trunk-clustered
+    interval, plus the endpoint's `null_random` floor.
+    """
+    use = splits or tuple(s for s in SHIFTED if s in ("scaffold", "umap"))
+    live = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("encoder") == encoder
+        and r.get("split") in use
+        and all(r.get(k) == v for k, v in DESCRIPTOR_FROZEN.items())
+        and not divergent(r)
+    ]
+    folds = axis["folds"]
+
+    def _train_r(endpoint, aux, rows):
+        vals = []
+        for r in rows:
+            rec = folds.get(f"{endpoint}_{r['split']}_seed{r['seed']}", {})
+            v = rec.get("aux", {}).get(aux, {}).get("corr_train_pearson")
+            if v is not None:
+                vals.append(abs(float(v)))
+        return float(np.mean(vals)) if vals else float("nan")
+
+    cells, floors, rho = [], {}, {}
+    order = [e for e in CLOGP_DOMINANCE if any(r["endpoint"] == e for r in live)]
+    for e in order:
+        fl = [r for r in live if r["endpoint"] == e and r["aux"] == "null_random"]
+        floors[e] = (
+            float(np.mean([-100.0 * r["delta_mae"] / r["base_mae"] for r in fl]))
+            if fl
+            else float("nan")
+        )
+        for aux in DESCRIPTOR_CANDIDATES:
+            rows = [r for r in live if r["endpoint"] == e and r["aux"] == aux]
+            if not rows:
+                continue
+            g = [-100.0 * r["delta_mae"] / r["base_mae"] for r in rows]
+            lo, hi = cluster_bootstrap_ci(g, [_trunk_key(r) for r in rows], n_boot=4000)
+            cells.append(
+                {
+                    "endpoint": e,
+                    "aux": aux,
+                    "r_train": _train_r(e, aux, rows),
+                    "r_dataset": abs(float(axis["dominance"][e][aux])),
+                    "gain": float(np.mean(g)),
+                    "lo": float(lo),
+                    "hi": float(hi),
+                    "n": len(rows),
+                }
+            )
+    # The within-endpoint rank correlation, over every (fold, descriptor) point rather than over
+    # the eight cell means. This is the statistic `scripts/paper_descriptor_results.py` reports and
+    # the paper quotes; correlating the means instead reads ~0.4 higher because aggregating first
+    # hides the within-cell spread, and two spellings of one quantity is two numbers waiting to
+    # disagree (the failure docs/13 7.3 shipped with).
+    from scipy.stats import spearmanr
+
+    for e in order:
+        pts = [
+            (abs(float(v)), -100.0 * r["delta_mae"] / r["base_mae"])
+            for r in live
+            if r["endpoint"] == e and r["aux"] in DESCRIPTOR_CANDIDATES
+            for v in [
+                folds.get(f"{e}_{r['split']}_seed{r['seed']}", {})
+                .get("aux", {})
+                .get(r["aux"], {})
+                .get("corr_train_pearson")
+            ]
+            if v is not None
+        ]
+        rho[e] = (
+            float(spearmanr([q[0] for q in pts], [q[1] for q in pts])[0])
+            if len(pts) > 2
+            else float("nan")
+        )
+
+    return {
+        "cells": cells,
+        "floors": floors,
+        "order": order,
+        "splits": list(use),
+        "rho_fold": rho,
+    }
+
+
+def fig_descriptor_choice(data: dict, outdir: str | Path, *, context: str = "journal"):
+    """fig:descriptor_choice -- the auxiliary that helps is the CORRELATED one, not cLogP.
+
+    Nine small multiples, one per endpoint, in the paper's `|r(cLogP, y)|` order. Each panel plots
+    eight auxiliaries: the TTT gain against that auxiliary's **train-fold** correlation with the
+    label. The panel is the unit of the argument, because inside one panel the endpoint -- and so
+    its learnability, size, assay, chemical space and splits -- is a constant. The nine-point
+    between-endpoint curve elsewhere in the paper cannot separate `|r|` from learnability (they are
+    collinear at +0.90); these panels hold the second one fixed by construction.
+
+    Small multiples rather than one scatter coloured by endpoint, for a reason that is a rule and
+    not a preference: nine categorical hues cannot be made colourblind-separable, and the facet
+    title carries identity for free. Within a panel identity is only "cLogP or not", which is two
+    categories -- carried by **shape and colour together** (filled square against open circles), so
+    the reading never rests on hue alone.
+
+    cLogP's point sits top-right in the four endpoints it already suits and bottom-left on MDR1,
+    which is the whole finding in one glance: the method follows the correlation, and cLogP is just
+    the descriptor that happens to be correlated with solubility and lipophilicity.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    cells, floors, order = data["cells"], data["floors"], data["order"]
+    by_ep: dict[str, list[dict]] = defaultdict(list)
+    for c in cells:
+        by_ep[c["endpoint"]].append(c)
+
+    C_CLOGP = CATEGORICAL_COLORS[0]
+    C_OTHER = CATEGORICAL_COLORS[1]
+
+    with style_context(context):
+        fig, axes = plt.subplots(
+            3, 3, figsize=figure_size(context, width="text", height=5.6), sharex=True
+        )
+        fig.subplots_adjust(left=0.085, right=0.985, top=0.9, bottom=0.095, wspace=0.26, hspace=0.3)
+        for ax, e in zip(axes.ravel(), order, strict=False):
+            rows = sorted(by_ep[e], key=lambda c: c["r_train"])
+            xs = np.array([c["r_train"] for c in rows])
+            ys = np.array([c["gain"] for c in rows])
+
+            ax.axhline(0.0, color=NEUTRAL, linewidth=0.8, zorder=1)
+            if np.isfinite(floors.get(e, np.nan)):
+                ax.axhline(floors[e], color=NEUTRAL, linewidth=0.9, linestyle=(0, (1, 2)), zorder=1)
+            # The within-panel trend, drawn only where it is estimable. A least-squares line on
+            # eight points is a visual aid for the ranking, never the reported statistic -- the
+            # paper quotes the rank correlation and the fixed-effects slope.
+            if len(rows) >= 4 and np.ptp(xs) > 1e-9:
+                b, a = np.polyfit(xs, ys, 1)
+                gx = np.linspace(xs.min(), xs.max(), 2)
+                ax.plot(gx, a + b * gx, color=NEUTRAL, linewidth=1.0, alpha=0.5, zorder=2)
+
+            for c in rows:
+                is_c = c["aux"] == "clogp"
+                ax.errorbar(
+                    c["r_train"],
+                    c["gain"],
+                    yerr=[[c["gain"] - c["lo"]], [c["hi"] - c["gain"]]],
+                    fmt="s" if is_c else "o",
+                    ms=6.0 if is_c else 4.6,
+                    mfc=C_CLOGP if is_c else "white",
+                    mec=C_CLOGP if is_c else C_OTHER,
+                    mew=1.3,
+                    ecolor=C_CLOGP if is_c else C_OTHER,
+                    elinewidth=0.9,
+                    capsize=0,
+                    alpha=1.0 if is_c else 0.9,
+                    zorder=5 if is_c else 3,
+                )
+            # Selective direct labels: cLogP is already marked by shape, so the label goes to the
+            # best auxiliary instead -- the one the argument is about. Never a label per point.
+            best = max(rows, key=lambda c: c["gain"])
+            if best["aux"] != "clogp":
+                ax.annotate(
+                    AUX_SHORT.get(best["aux"], best["aux"]),
+                    (best["r_train"], best["gain"]),
+                    textcoords="offset points",
+                    xytext=(-4, 5),
+                    ha="right",
+                    fontsize=6.4,
+                    color=C_OTHER,
+                    # The best descriptor often sits at the panel's right edge, where the default
+                    # clipping cuts its label in half (it did, on Caco-2).
+                    annotation_clip=False,
+                )
+            rho = data.get("rho_fold", {}).get(e, float("nan"))
+            name = EP_SHORT.get(e, PRETTY.get(e, e).replace("\n", " "))
+            ax.set_title(
+                f"{name}\n$\\rho$ = {rho:+.2f}" if np.isfinite(rho) else name,
+                fontsize=7.4,
+                pad=2.5,
+                linespacing=1.25,
+            )
+            ax.tick_params(labelsize=6.6)
+            ax.margins(x=0.1, y=0.16)
+
+        # One shared label per axis rather than three identical copies: the repetition adds no
+        # information, and the rightmost column's copy overflows the figure edge at this width.
+        fig.supxlabel(
+            "$|r|$ between the auxiliary and the label, on the train fold", fontsize=7.6, y=0.028
+        )
+        fig.supylabel("TTT gain (% of test MAE)", fontsize=7.6, x=0.016)
+
+        handles = [
+            Line2D([], [], marker="s", color="none", mfc=C_CLOGP, mec=C_CLOGP, ms=6, label="cLogP"),
+            Line2D(
+                [],
+                [],
+                marker="o",
+                color="none",
+                mfc="white",
+                mec=C_OTHER,
+                mew=1.3,
+                ms=5,
+                label="other Tier-A descriptor",
+            ),
+            Line2D(
+                [], [], color=NEUTRAL, linestyle=(0, (1, 2)), lw=0.9, label="random-target floor"
+            ),
+        ]
+        fig.legend(
+            handles=handles,
+            loc="upper center",
+            ncol=3,
+            frameon=False,
+            fontsize=7.2,
+            bbox_to_anchor=(0.54, 1.0),
+        )
+        paths = save_publication_figure(fig, Path(outdir) / "fig_descriptor_choice")
+        plt.close(fig)
+    return paths

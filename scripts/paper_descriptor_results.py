@@ -113,6 +113,11 @@ def main() -> int:
     # says what is missing -- which is the whole point of being able to point it somewhere else.
     ap.add_argument("--records", default=None, help="an alternate cell file (default: %(default)s)")
     ap.add_argument("--curves", default=None, help="an alternate curve file")
+    ap.add_argument(
+        "--numbers",
+        default=str(REPO / "results/paper_descriptors_numbers.json"),
+        help="machine-readable sidecar the paper build quotes from",
+    )
     a = ap.parse_args()
 
     records = Path(a.records) if a.records else RECORDS
@@ -122,6 +127,7 @@ def main() -> int:
         return 1
     rows = load(records)
     curves = load(curvepath) if curvepath.exists() else []
+    num: dict = {}  # -> --numbers, read by scripts/paper_journal/build_artifacts.py
     out: list[str] = []
 
     def say(s=""):
@@ -261,7 +267,26 @@ def main() -> int:
             if not cells:
                 continue
             g, lo, hi = ci_of(cells)
+            # TWO correlations, and the distinction is docs/17 5. `r_dataset` is over every
+            # molecule and may only describe and order; `r_train` is the deployment-legal one the
+            # figure plots and the blind rule selects on. Both are carried so the table, the figure
+            # and the rule cannot end up quoting different x-values for the same point.
             r_abs = abs(axis["dominance"][e][c]) if axis else float("nan")
+            r_tr = float("nan")
+            if axis:
+                tr_vals = [
+                    abs(float(v))
+                    for r in cells
+                    for v in [
+                        axis["folds"]
+                        .get(f"{e}_{r['split']}_seed{r['seed']}", {})
+                        .get("aux", {})
+                        .get(c, {})
+                        .get("corr_train_pearson")
+                    ]
+                    if v is not None
+                ]
+                r_tr = float(np.mean(tr_vals)) if tr_vals else float("nan")
             d, p = float("nan"), float("nan")
             if c != "clogp" and base:
                 keys, diff = paired_diff(cells, base)
@@ -275,6 +300,7 @@ def main() -> int:
                 "lo": lo,
                 "hi": hi,
                 "r": r_abs,
+                "r_train": r_tr,
                 "diff": d,
                 "p": p,
                 "n": len(cells),
@@ -301,6 +327,15 @@ def main() -> int:
             say(
                 f"    {v['endpoint']:22s} {v['aux']:10s} {fmt(v['diff'])} pts  q={v['q']:.4f}{mark}"
             )
+
+    num["grid"] = {
+        f"{v['endpoint']}|{v['aux']}": {
+            k: (None if v[k] is None or not np.isfinite(v[k]) else round(float(v[k]), 4))
+            for k in ("gain", "lo", "hi", "r", "r_train", "diff", "p", "q", "floor")
+            if k in v
+        }
+        for v in grid.values()
+    }
 
     # -------------------------------------------------------------- 3. AXIS --
     say("\n== 3. AXIS: does gain follow correlation WITHIN an endpoint? ==")
@@ -334,6 +369,10 @@ def main() -> int:
             vals = np.array([r for _, r in rhos])
             lo, hi = cluster_bootstrap_ci(vals, [e for e, _ in rhos], n_boot=N_BOOT)
             say(f"  mean WITHIN-endpoint Spearman = {vals.mean():+.2f} [{lo:+.2f}, {hi:+.2f}]")
+            num["within_rho"] = round(float(vals.mean()), 2)
+            num["within_rho_ci"] = [round(float(lo), 2), round(float(hi), 2)]
+            num["within_rho_positive"] = [int((vals > 0).sum()), int(len(vals))]
+            num["within_rho_by_endpoint"] = {e: round(float(r), 2) for e, r in rhos}
             say(f"  (positive in {int((vals > 0).sum())} of {len(vals)} endpoints)")
             say("  Compare the between-endpoint figure: there |r| and learnability are collinear")
             say("  (+0.90 over the five of docs/13). Here the endpoint is held fixed, so its")
@@ -366,6 +405,9 @@ def main() -> int:
                 f"  fixed-effects slope d(gain)/d(|r|) = {slope(pts):+.2f} "
                 f"[{blo:+.2f}, {bhi:+.2f}] points per unit |r|"
             )
+            num["fe_slope"] = round(float(slope(pts)), 2)
+            num["fe_slope_ci"] = [round(float(blo), 2), round(float(bhi), 2)]
+            num["n_axis_points"] = len(pts)
             say("  (endpoint dummies absorb every between-endpoint difference; the CI resamples")
             say("   endpoints, so it is the conservative interval, as spearNineCI is.)")
 
@@ -453,6 +495,13 @@ def main() -> int:
             say(
                 f"    blind rule - always cLogP          {d.mean():+6.2f} pts [{lo:+6.2f}, {hi:+6.2f}]"
             )
+            num["blind"] = round(float(rule.mean()), 2)
+            num["always"] = round(float(always.mean()), 2)
+            num["ceiling"] = round(float(oracle.mean()), 2)
+            num["blind_minus_always"] = round(float(d.mean()), 2)
+            num["blind_minus_always_ci"] = [round(float(lo), 2), round(float(hi), 2)]
+            num["blind_n_folds"] = int(len(rule))
+            num["blind_picked_clogp"] = int(picks.get("clogp", 0))
             say(
                 f"    it picked cLogP on {picks.get('clogp', 0)} of {len(rule)} folds; "
                 f"others: "
@@ -465,8 +514,12 @@ def main() -> int:
             say("    The ceiling reads the test outcome and is the docs/12 lesson restated: a")
             say("    setting chosen on test outcomes is an upper bound, never a claim.")
 
+    num["n_cells"] = len(rows)
+    num["headline_splits"] = list(splits) if splits else "all"
     Path(a.out).write_text("\n".join(out) + "\n")
+    Path(a.numbers).write_text(json.dumps(num, indent=1, sort_keys=True) + "\n")
     print(f"\nwrote {a.out}")
+    print(f"wrote {a.numbers}")
     return 0
 
 
