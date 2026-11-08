@@ -108,13 +108,20 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(REPO / "results/paper_descriptors_report.txt"))
     ap.add_argument("--all-splits", action="store_true", help="include the in-distribution control")
+    # So the pipeline can be exercised on a partial or shard-local file while the sweep is still
+    # running. Every section below degrades honestly on partial input -- it prints what it has and
+    # says what is missing -- which is the whole point of being able to point it somewhere else.
+    ap.add_argument("--records", default=None, help="an alternate cell file (default: %(default)s)")
+    ap.add_argument("--curves", default=None, help="an alternate curve file")
     a = ap.parse_args()
 
-    if not RECORDS.exists():
-        print(f"no records at {RECORDS} -- run scripts/run_paper_descriptors.sh first")
+    records = Path(a.records) if a.records else RECORDS
+    curvepath = Path(a.curves) if a.curves else CURVES
+    if not records.exists():
+        print(f"no records at {records} -- run scripts/run_paper_descriptors.sh first")
         return 1
-    rows = load(RECORDS)
-    curves = load(CURVES) if CURVES.exists() else []
+    rows = load(records)
+    curves = load(curvepath) if curvepath.exists() else []
     out: list[str] = []
 
     def say(s=""):
@@ -163,30 +170,69 @@ def main() -> int:
             say(f"    {e} / {c}")
 
     # ------------------------------------------------------------- 1. CHECK --
-    say("\n== 1. CHECK: do the re-run cLogP rows reproduce the paper's? ==")
+    say("\n== 1. CHECK: the init invariant, and the expected cross-run gap ==")
+    # The GATE. `build_model` builds the trunk and the main head before any aux head precisely so
+    # that the pair the main task is trained with cannot depend on how many aux tasks a config
+    # lists (CLAUDE.md). This asserts it for the two lists that matter here -- the meaningful
+    # check, and the one a future edit to `build_model` would break.
+    try:
+        from auxalign.auxtasks import registry
+        from auxalign.data.loaders import load_endpoint
+        from auxalign.models.model import build_model
+
+        ep0 = load_endpoint(
+            "aqsoldb", split="random", seed=0, curation="v1", annotate=False, featurizer="morgan"
+        )
+
+        def _ck(names):
+            # Sorted exactly as sun.py sorts `head_names`, so this is the order that actually ran.
+            ts = [registry.get(n).fit(ep0) for n in sorted(names)]
+            m = build_model(
+                "mlp", ts, in_dim=ep0.n_features, hidden=512, depth=2, branch_depth=2, seed=0
+            )
+
+            def tot(ps):
+                return float(sum(q.detach().double().sum() for q in ps))
+
+            return tot(m.trunk_params), tot(m.head_params(None)), tot(m.head_params("clogp"))
+
+        a = _ck(["clogp", "null_random"])
+        b = _ck(CANDIDATES + ["null_random"])
+        say(f"  trunk init      {a[0]:.8f} vs {b[0]:.8f}   {'SAME' if a[0] == b[0] else 'DIFFER'}")
+        say(f"  main head init  {a[1]:.8f} vs {b[1]:.8f}   {'SAME' if a[1] == b[1] else 'DIFFER'}")
+        say(
+            f"  clogp head init {a[2]:.8f} vs {b[2]:.8f}   "
+            f"{'SAME' if a[2] == b[2] else 'DIFFER (expected -- alphabetical head order)'}"
+        )
+        if a[0] != b[0] or a[1] != b[1]:
+            say("  *** the trunk/main-head invariant is BROKEN. Stop: every joint comparison in")
+            say("  *** this repo rests on it (CLAUDE.md, tests/test_init_independence.py).")
+    except Exception as exc:  # the report must still build without a loader or a GPU
+        say(f"  init invariant not checked ({type(exc).__name__}: {exc})")
+
+    # NOT a gate. docs/17 3.1: under `joint` the trunk trains THROUGH the aux head, whose init
+    # depends on the task list's alphabetical order, so this run's clogp cells are a different
+    # model from paper_main_full's and the gap below is expected. It is printed so its SIZE stays
+    # on the record -- it is larger than most effects the paper reports, which is the whole reason
+    # this run re-runs clogp rather than borrowing it.
     prev = {}
-    for p in EXISTING:
-        if p.exists():
-            for r in load(p):
+    for p_ in EXISTING:
+        if p_.exists():
+            for r in load(p_):
                 if r["aux"] == "clogp" and all(r.get(k) == v for k, v in FROZEN.items()):
                     prev[(r["endpoint"], r["split"], r["seed"])] = r
-    n_cmp, worst = 0, 0.0
+    deltas = []
     for r in sel(rows, aux="clogp", **FROZEN):
         q = prev.get((r["endpoint"], r["split"], r["seed"]))
-        if q is None:
-            continue
-        n_cmp += 1
-        worst = max(worst, abs(r["base_mae"] - q["base_mae"]), abs(r["ttt_mae"] - q["ttt_mae"]))
-    if n_cmp == 0:
-        say("  no overlapping cLogP cells found -- CHECK NOT PERFORMED")
-    else:
-        verdict = "AGREES" if worst < 1e-6 else "*** MISMATCH ***"
+        if q is not None:
+            deltas.append(100.0 * abs(r["base_mae"] - q["base_mae"]) / q["base_mae"])
+    if deltas:
         say(
-            f"  {n_cmp} overlapping cells, max |difference| in base/ttt MAE = {worst:.2e}  {verdict}"
+            f"  cross-run clogp base_mae gap over {len(deltas)} overlapping cells: "
+            f"median {np.median(deltas):.2f}%, max {max(deltas):.2f}%  (EXPECTED, docs/17 3.1)"
         )
-        if worst >= 1e-6:
-            say("  A provenance field drifted: the trunks are not the same models. STOP and diff")
-            say("  featurizer / epochs / patience / instance_cap / device_kind before reading on.")
+        say("  Never compare a number here against the paper's gain macros; use this run's own")
+        say("  clogp column, which is why the config re-runs it.")
 
     # -------------------------------------------------------------- 2. GRID --
     say(f"\n== 2. GRID: G_self per (endpoint, descriptor), {label} ==")

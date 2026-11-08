@@ -111,11 +111,56 @@ The sensitivity around the frozen point is already measured for cLogP and is not
 descriptor.
 
 `clogp` and `null_random` are re-run although the existing files already hold them at this exact
-setting. Same `(encoder, capacity, seed)` and the same joint objective give a bitwise-identical
-trunk (`tests/test_init_independence.py`), so this buys a free reproduction check on the MLP path
-and keeps every comparison inside one file.
-`scripts/paper_descriptor_results.py` §1 performs that check; a mismatch above 1e-6 means a
-provenance field drifted and the run is not comparable.
+setting. This keeps every comparison inside one file — and that turns out to be **necessary, not a
+convenience**. See §3.1.
+
+### 3.1 Under `joint`, the trained trunk depends on the config's aux task LIST
+
+Measured 2026-11-08, while checking that the re-run `clogp` rows reproduced `paper_main_full`. They
+do not, and they cannot:
+
+| aqsoldb / random / seed 0, `clogp`, frozen point | `base_mae` | `best_epoch` |
+|---|---|---|
+| `paper_main_full` (`aux_tasks: [clogp, null_random]`) | 0.853527 | 22 |
+| this run (`aux_tasks:` nine of them) | 0.886305 | 10 |
+
+A 3.8% difference — larger than most of the effects this paper reports. It is **not**
+nondeterminism and **not** a provenance drift. Everything that could be checked was checked: the
+featurizer, epochs, patience, `instance_cap`, `device_kind`, `hidden`, `n_trunk_params`,
+`n_branch_params` and `test_fold_sha` are all identical; the same cell run through the driver in
+isolation reproduces `paper_main_full` **exactly** (0.853526718659, epoch 22) on all four GPUs of
+this host, and the shard's value reproduces exactly too when the shard's own command is repeated.
+Both are deterministic; they are deterministically *different*.
+
+The cause is `sun.py`'s `head_names = sorted(...)`: aux heads are built in **alphabetical** order,
+not config order. So `clogp`'s head is built first when the list is `[clogp, null_random]` and
+second when `aromprop` precedes it. `CLAUDE.md`'s invariant is intact — trunk and main head are
+bitwise identical across the two lists, because `build_model` builds them before any aux head — but
+the **aux head's initialisation is not**, and under `regime: joint` the trunk is trained *through*
+that head. Verified directly: with the two lists sorted as the driver sorts them, trunk checksum
+−16.12909110 in both and main head 16.19051179 in both, while the `clogp` head is 15.88754251
+against 11.32082429.
+
+Three consequences, and the first is the one to remember:
+
+1. **A `joint` cell is comparable across runs only if the two configs list the same aux tasks.**
+   `CLAUDE.md` says two configs listing different aux tasks once trained different trunks via the
+   *main* head and that this was fixed. The *aux* head channel remains, and it is inherent rather
+   than a bug: under `joint` the aux head is part of the objective, so its initialisation is part of
+   the model being trained. It is not expressible in `KEY_FIELDS`, because the offending quantity is
+   the whole task list rather than the row's own `aux`.
+2. **This run's `clogp` baseline must come from this run**, which is exactly what re-running it
+   does. No number here may be compared against `\gainAqsoldb` and friends; the within-run
+   `clogp` column is the only legitimate reference.
+3. **The within-run comparison is unaffected.** All nine objectives share one task list, so they
+   share a trunk init and a main head init, and each one's aux head is drawn from its own position
+   in the seed's RNG stream. A descriptor sits at a *fixed* alphabetical position, but the position
+   indexes a different draw for every seed, so across the five seeds each descriptor gets five
+   independent head initialisations and no descriptor is systematically favoured.
+
+`scripts/paper_descriptor_results.py` §1 therefore checks the **invariant that does hold** — trunk
+and main head init independent of the task list — and reports the cross-run `clogp` delta as
+expected context rather than as a gate.
 
 ## 4. What I expect, stated so it can be wrong
 

@@ -142,9 +142,30 @@ that ran, so `probe_mae` equalled `base_mae` in **0 of 480 cells**.
 `build_model` now builds the main head immediately after the trunk and before any aux head. The
 invariant to preserve: **trunk and main head depend on `(encoder, capacity, seed)` and nothing
 else** — `tests/test_init_independence.py` pins it, and any new module constructed in `build_model`
-must go after them, never between. Phase 2 (30 heads), Phase 3 (6) and the joint arm (6) now train
-bitwise-identical trunks at the same seed, which is what makes "rank on this model, then adapt this
-model" one sentence rather than two.
+must go after them, never between. Phase 2 (30 heads), Phase 3 (6) and the joint arm (6) now build
+bitwise-identical trunks **and main heads** at the same seed, which is what makes "rank on this
+model, then adapt this model" one sentence rather than two.
+
+**Under `regime="joint"` that is an INIT invariant, not a trained-trunk invariant, and the
+difference bites.** `sun.py` builds aux heads in **alphabetical** order (`head_names = sorted(...)`),
+so an aux head's initialisation depends on which other tasks the config lists — and under `joint`
+the trunk is trained *through* that head. Two configs at the same `(endpoint, split, encoder, seed)`
+and the same objective therefore train **different trunks** whenever their task lists differ.
+Measured 2026-11-08 on `clogp`, aqsoldb/random/seed0 at the Phase-3 frozen point: `base_mae`
+0.853527 (`aux_tasks: [clogp, null_random]`, as `paper_main_full` lists them) against 0.886305 with
+nine tasks listed, `best_epoch` 22 against 10 — and over the 124 overlapping cells of
+`paper_descriptors`, a median 1.45% and **max 14.94%** gap in `base_mae`, which is larger than most
+effects the paper reports. Both values are exactly reproducible; they are deterministically
+different, and every provenance field (`featurizer`, `epochs`, `patience`, `instance_cap`,
+`device_kind`, `n_trunk_params`, `n_branch_params`, `test_fold_sha`) matches. The trunk and main
+head checksums are identical across the two lists; only the `clogp` head's differ.
+
+So: **never compare a `joint` cell across two result files whose configs list different aux tasks.**
+It is not expressible in `KEY_FIELDS` — the offending quantity is the whole task list, not the row's
+own `aux` — so it cannot be guarded and must be remembered. A new run that needs a `clogp` baseline
+re-runs `clogp` inside its own config rather than borrowing one (`experiments/configs/
+paper_descriptors.yaml` does, and `docs/17` §3.1 is the full diagnosis). Under `probe` the question
+does not arise: the trunk never sees an aux loss, so one trunk serves every task.
 
 **Settings outside the dedup key are recorded and guarded.** `featurizer`, `epochs`, `patience`,
 `instance_cap` and the device kind change the numbers and are not key fields, so a resume would
