@@ -33,6 +33,25 @@ def trivial_mae(endpoint: str, split: str, seed: int, instance_cap: int | None) 
     return _TRIVIAL_CACHE[key]
 
 
+_SCALE_CACHE: dict = {}
+
+
+def label_scale(endpoint: str, split: str, seed: int) -> float:
+    """The train-fold standard deviation of the label, i.e. raw units per standardised unit.
+
+    `y` is stored standardised on the train fold, so every MAE on a record row is in standardised
+    units and `raw_mae == y_std * mae`. A table that prints "MAE" without this factor is quoting a
+    unitless number under a column headed with the endpoint's real units, which is how a reader
+    concludes the model is ten times better (or worse) than it is.
+    """
+    from ..data.loaders import load_endpoint
+
+    key = (endpoint, split, seed)
+    if key not in _SCALE_CACHE:
+        _SCALE_CACHE[key] = float(load_endpoint(endpoint, split=split, seed=seed).y_std)
+    return _SCALE_CACHE[key]
+
+
 def learnability(rows, endpoint: str, *, splits, anchor: dict, aux: str) -> float:
     """Percent better than a train-mean predictor, on the unadapted anchor model.
 

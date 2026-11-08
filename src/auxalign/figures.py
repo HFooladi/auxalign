@@ -3811,3 +3811,491 @@ def fig_descriptor_choice(data: dict, outdir: str | Path, *, context: str = "jou
         paths = save_publication_figure(fig, Path(outdir) / "fig_descriptor_choice")
         plt.close(fig)
     return paths
+
+
+# ----------------------------------------------------------------------------- #
+# fig:health -- the gate that must pass before any TTT number is read.
+# ----------------------------------------------------------------------------- #
+
+
+def health_rows(curves, *, endpoint: str = "aqsoldb", aux_weight: float = 1.0) -> dict:
+    """Mean per-epoch training curves for the auxiliary task and for the random-target control.
+
+    Averaged over every joint trunk at one auxiliary weight, separately for each objective. The
+    comparison only means something if the two arms are averaged over the same epochs, so an epoch
+    is kept only where both arms have at least one trunk still training.
+
+    Four series, and the figure's whole point is that two of them are indistinguishable and two are
+    not: the TRAIN aux loss descends for a random target exactly as readily as for cLogP --- a
+    1.3M-parameter trunk memorises noise --- while the VALIDATION aux loss separates them against
+    the trivial-predictor floor. Reading the train curve alone is how a sweep convinces itself that
+    an objective was learned when nothing was.
+    """
+    want = dict(regime="joint", endpoint=endpoint, aux_weight=aux_weight)
+    series: dict[str, dict[int, list]] = {}
+    floors: dict[str, list] = {}
+    for r in curves:
+        if not all(r.get(k) == v for k, v in want.items()):
+            continue
+        if r["aux"] not in ("clogp", "null_random"):
+            continue
+        for key, val in (("train", r.get("train_loss_aux")), ("val", r.get("val_loss_aux"))):
+            if val is None or not np.isfinite(val):
+                continue
+            series.setdefault(f"{r['aux']}|{key}", {}).setdefault(int(r["epoch"]), []).append(
+                float(val)
+            )
+        if r.get("aux_floor_val") is not None and np.isfinite(r["aux_floor_val"]):
+            floors.setdefault(r["aux"], []).append(float(r["aux_floor_val"]))
+
+    # Epochs where BOTH objectives still have trunks, so no series is extended past the other on
+    # the strength of a few long runs.
+    common = None
+    for _k, by_ep in series.items():
+        eps = {e for e, v in by_ep.items() if len(v) >= 3}
+        common = eps if common is None else (common & eps)
+    common = sorted(common or [])
+
+    out = {"epochs": common, "floors": {k: float(np.mean(v)) for k, v in floors.items()}}
+    for k, by_ep in series.items():
+        out[k] = {
+            "mean": [float(np.mean(by_ep[e])) for e in common],
+            "lo": [float(np.percentile(by_ep[e], 25)) for e in common],
+            "hi": [float(np.percentile(by_ep[e], 75)) for e in common],
+            "n": int(np.median([len(by_ep[e]) for e in common])) if common else 0,
+        }
+    return out
+
+
+def fig_health(data: dict, outdir: str | Path, *, context: str = "journal"):
+    """fig:health -- the training curve cannot tell cLogP from noise; the validation curve can.
+
+    Two panels sharing one y-axis, because the comparison between them IS the result: the same
+    quantity, measured on the fold the trunk was fitted to and on the fold it was not. Putting them
+    side by side at one scale is what makes "identical on the left, separated on the right" a
+    single glance rather than two readings.
+    """
+    import matplotlib.pyplot as plt
+
+    eps = data["epochs"]
+    if not eps:
+        raise ValueError("no epochs common to both objectives -- nothing to draw")
+    C_AUX, C_NULL = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+
+    with style_context(context):
+        fig, (ax_tr, ax_va) = plt.subplots(
+            1, 2, figsize=figure_size(context, width="text", height=2.5), sharey=True
+        )
+        fig.subplots_adjust(left=0.095, right=0.985, top=0.86, bottom=0.185, wspace=0.09)
+
+        for ax, which, title in (
+            (ax_tr, "train", "Training fold"),
+            (ax_va, "val", "Validation fold"),
+        ):
+            for aux, color, label in (
+                ("clogp", C_AUX, "cLogP"),
+                ("null_random", C_NULL, "random target"),
+            ):
+                s = data.get(f"{aux}|{which}")
+                if not s:
+                    continue
+                ax.plot(eps, s["mean"], color=color, linewidth=2.0, label=label, zorder=4)
+                ax.fill_between(eps, s["lo"], s["hi"], color=color, alpha=0.16, lw=0, zorder=2)
+            # EACH objective's own floor, not one shared line: a random target's trivial
+            # predictor is not the same number as cLogP's, and drawing only one invites the
+            # reader to judge both series against the wrong threshold.
+            for aux, color in (("clogp", C_AUX), ("null_random", C_NULL)):
+                fl = data["floors"].get(aux)
+                if fl:
+                    ax.axhline(
+                        fl, color=color, linestyle=(0, (1, 2)), linewidth=1.1, alpha=0.75, zorder=3
+                    )
+            ax.set_title(title, fontsize=8.2, pad=3.0)
+            ax.set_xlabel("Epoch", fontsize=7.6)
+            ax.tick_params(labelsize=7.0)
+            ax.margins(x=0.02)
+
+        ax_tr.set_ylabel("Auxiliary loss", fontsize=7.6)
+        for aux, color, dy in (("clogp", C_AUX, -9), ("null_random", C_NULL, 4)):
+            fl = data["floors"].get(aux)
+            if fl:
+                ax_va.annotate(
+                    "floor",
+                    (eps[-1], fl),
+                    textcoords="offset points",
+                    xytext=(-3, dy),
+                    ha="right",
+                    fontsize=6.6,
+                    color=color,
+                )
+        ax_tr.legend(frameon=False, fontsize=7.4, loc="center right")
+        paths = save_publication_figure(fig, Path(outdir) / "fig_health")
+        plt.close(fig)
+    return paths
+
+
+# ----------------------------------------------------------------------------- #
+# fig:recipe -- which choices in the recipe actually matter, on the development endpoint.
+# ----------------------------------------------------------------------------- #
+
+# The frozen recipe of docs/13 2, which every axis below is varied AROUND. Spelled out rather
+# than imported so figures.py keeps no dependency on paper_journal/.
+RECIPE_FROZEN = {
+    "regime": "joint",
+    "depth": 2,
+    "branch_depth": 2,
+    "aux_weight": 1.0,
+    "arm": "instance",
+    "steps": 30,
+    "lr": 1e-3,
+    "ttt_adapt": "trunk",
+}
+
+# (field, label, extra fields to free). `arm` is deliberately ABSENT: online and batch were never
+# run at the frozen architecture, so there is no one-factor comparison to draw, and their marginal
+# means invert the documented ordering because instance alone was run at K=1 and K=3. The arm
+# comparison at matched K belongs in the SI, where it can be stated as the controlled contrast it
+# is (docs/12: instance 7.51, online 6.44, batch 3.25 at K=30).
+RECIPE_AXES = (
+    ("steps", "TTT steps $K$", ()),
+    ("lr", "TTT learning rate", ()),
+    ("regime", "Training regime", ("aux_weight",)),
+    ("aux_weight", "Auxiliary weight $\\lambda$", ()),
+    ("arch", "Split point (trunk, branch)", ("depth", "branch_depth")),
+    ("ttt_adapt", "Adapted parameters", ()),
+)
+
+
+def recipe_rows(records, *, endpoint: str = "aqsoldb", aux: str = "clogp", splits=None) -> dict:
+    """One-factor-at-a-time sensitivity around the frozen recipe, on the development endpoint.
+
+    **Not a marginal mean over the grid**, and the difference decides whether the figure tells the
+    truth. The sweep is not a balanced factorial: `instance` was run at K in {1,3,10,30} while
+    `online` and `batch` were run only at {10,30}, so averaging each arm over everything it was run
+    with drags `instance` down by its own small-K cells and reports `online` as the better arm ---
+    the reverse of the controlled comparison at matched K. The same unbalance inflates the apparent
+    effect of lambda, whose value 0.0 is not a weight at all but the marker of the probe regime.
+
+    So every axis here holds the other six at their frozen values and varies one. That is what the
+    configs call "sensitivity around the frozen point", and it is the only reading the grid
+    supports. The cost is small cells (n = 6 trunks at most points), which is why each value
+    carries a trunk-clustered interval rather than a bare mean.
+
+    `regime` additionally frees `aux_weight`, because lambda does not exist under `probe`: the
+    comparison is joint at the frozen lambda against probe, which carries `aux_weight = 0.0` by
+    construction.
+    """
+    use = splits or tuple(s for s in SHIFTED if s in ("scaffold", "umap"))
+    live = [
+        r
+        for r in records
+        if not r.get("skip_reason")
+        and r.get("endpoint") == endpoint
+        and r.get("split") in use
+        and not divergent(r)
+    ]
+    for r in live:
+        r["arch"] = f"({r['depth']},{r['branch_depth']})"
+        r["gain_pct"] = -100.0 * r["delta_mae"] / r["base_mae"]
+
+    cells = [r for r in live if r.get("aux") == aux]
+    floor = [
+        r
+        for r in live
+        if r.get("aux") == "null_random"
+        and all(r.get(k) == v for k, v in RECIPE_FROZEN.items() if k != "regime")
+    ]
+
+    axes = []
+    for key, label, free in RECIPE_AXES:
+        hold = {k: v for k, v in RECIPE_FROZEN.items() if k != key and k not in free}
+        groups: dict = {}
+        for r in cells:
+            if not all(r.get(k) == v for k, v in hold.items()):
+                continue
+            v = r.get(key)
+            if v is None:
+                continue
+            # Under `probe` the auxiliary weight is 0.0 and meaningless; keep only the frozen
+            # lambda on the joint side so the regime row compares like with like.
+            if (
+                key == "regime"
+                and v == "joint"
+                and r.get("aux_weight") != RECIPE_FROZEN["aux_weight"]
+            ):
+                continue
+            groups.setdefault(v, []).append(r)
+        groups = {k: v for k, v in groups.items() if len(v) >= 4}
+        if len(groups) < 2:
+            continue
+        vals = {}
+        for k, rs in groups.items():
+            g = [r["gain_pct"] for r in rs]
+            lo, hi = cluster_bootstrap_ci(g, [_trunk_key(r) for r in rs], n_boot=2000)
+            vals[k] = {"gain": float(np.mean(g)), "lo": lo, "hi": hi, "n": len(g)}
+        best = max(vals, key=lambda k: vals[k]["gain"])
+        worst = min(vals, key=lambda k: vals[k]["gain"])
+        axes.append(
+            {
+                "key": key,
+                "label": label,
+                "values": [
+                    {"value": str(k), **v}
+                    for k, v in sorted(vals.items(), key=lambda kv: kv[1]["gain"])
+                ],
+                "spread": vals[best]["gain"] - vals[worst]["gain"],
+                "best": str(best),
+                "worst": str(worst),
+            }
+        )
+    axes.sort(key=lambda a: -a["spread"])
+    return {
+        "axes": axes,
+        "floor": float(np.mean([r["gain_pct"] for r in floor])) if floor else float("nan"),
+        "n_cells": len(cells),
+        "endpoint": endpoint,
+        "frozen": dict(RECIPE_FROZEN),
+    }
+
+
+def fig_recipe(data: dict, outdir: str | Path, *, context: str = "journal"):
+    """fig:recipe -- the levers, ranked by how much they move the gain.
+
+    A dot plot rather than a bar chart: the quantity is a position on a signed axis (percent gain),
+    not a magnitude from zero, and bars from a zero that is not meaningful would encode length where
+    only position is defined. Each row is one axis of the recipe with its values marked, so the
+    reader sees both the ordering of the levers and the spread inside each one.
+
+    The floor is drawn as a reference line, because an axis whose values all sit near the
+    random-target gain has not been shown to matter however wide its spread looks.
+    """
+    import matplotlib.pyplot as plt
+
+    axes_data = data["axes"]
+    ys = np.arange(len(axes_data))[::-1]
+    C_PT, C_BEST = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+
+    with style_context(context):
+        fig, ax = plt.subplots(
+            figsize=figure_size(context, width="text", height=0.46 * len(axes_data) + 1.0)
+        )
+        fig.subplots_adjust(left=0.30, right=0.965, top=0.9, bottom=0.155)
+
+        if np.isfinite(data["floor"]):
+            ax.axvline(data["floor"], color=NEUTRAL, linestyle=(0, (1, 2)), linewidth=1.1, zorder=1)
+        for y, a in zip(ys, axes_data, strict=True):
+            gains = [v["gain"] for v in a["values"]]
+            ax.plot(
+                [min(gains), max(gains)], [y, y], color=NEUTRAL, linewidth=1.0, alpha=0.55, zorder=2
+            )
+            for v in a["values"]:
+                is_best = v["gain"] == max(gains)
+                if np.isfinite(v.get("lo", np.nan)):
+                    ax.plot(
+                        [v["lo"], v["hi"]],
+                        [y, y],
+                        color=C_BEST if is_best else C_PT,
+                        linewidth=1.5 if is_best else 1.0,
+                        alpha=0.75,
+                        solid_capstyle="butt",
+                        zorder=3,
+                    )
+                ax.plot(
+                    v["gain"],
+                    y,
+                    marker="o",
+                    ms=7.0 if is_best else 5.0,
+                    mfc=C_BEST if is_best else "white",
+                    mec=C_BEST if is_best else C_PT,
+                    mew=1.3,
+                    zorder=5 if is_best else 4,
+                )
+            # Only the extremes are labelled: a label on every value turns seven rows into a wall
+            # of text, and the ordering is what the figure is for.
+            # ABOVE and BELOW the row, never beside it: the confidence intervals are drawn as
+            # horizontal rules through the same y, and a label placed beside a marker is struck
+            # through by them (it was).
+            ax.annotate(
+                a["best"],
+                (max(gains), y),
+                textcoords="offset points",
+                xytext=(0, 7),
+                ha="center",
+                fontsize=6.6,
+                color=C_BEST,
+                annotation_clip=False,
+            )
+            ax.annotate(
+                a["worst"],
+                (min(gains), y),
+                textcoords="offset points",
+                xytext=(0, -12),
+                ha="center",
+                fontsize=6.6,
+                color=C_PT,
+                annotation_clip=False,
+            )
+        ax.set_yticks(ys)
+        ax.set_yticklabels([a["label"] for a in axes_data], fontsize=7.8)
+        ax.set_xlabel("Mean reduction in test MAE from adaptation (%)", fontsize=7.8)
+        ax.tick_params(axis="x", labelsize=7.2)
+        ax.margins(x=0.1, y=0.16)
+        ax.annotate(
+            "random-target\nfloor",
+            (data["floor"], ys[0] + 0.42),
+            textcoords="offset points",
+            xytext=(3, 0),
+            va="center",
+            fontsize=6.6,
+            color=NEUTRAL,
+            linespacing=1.15,
+        )
+        paths = save_publication_figure(fig, Path(outdir) / "fig_recipe")
+        plt.close(fig)
+    return paths
+
+
+# ----------------------------------------------------------------------------- #
+# fig:confound -- is it the cLogP relationship, or is it just how learnable the endpoint is?
+# ----------------------------------------------------------------------------- #
+
+
+def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
+    """fig:confound -- the gain follows the cLogP relationship, not endpoint learnability.
+
+    Deliberately does NOT repeat `fig:headline`(b), which already plots gain against `|r|`. The
+    only thing this figure adds is the rival explanation, so panel (a) plots gain against
+    LEARNABILITY --- how far the unadapted model beats a train-mean predictor --- and panel (b)
+    shows why one scatter cannot settle it: over the five endpoints of the first run the two
+    predictors are collinear, and it takes the four Biogen endpoints, measured on one compound set,
+    to pull them apart.
+
+    `data` carries the points and the three groupings' rank correlations, computed once in
+    `build_artifacts` from the same records the macros use; nothing is recomputed here.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    pts = data["points"]
+    groups = data["groups"]
+    C_TDC, C_BIO = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[2]
+    C_R, C_LEARN = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+
+    with style_context(context):
+        fig, (ax_a, ax_b) = plt.subplots(
+            1, 2, figsize=figure_size(context, width="text", height=2.6)
+        )
+        fig.subplots_adjust(left=0.095, right=0.985, top=0.79, bottom=0.175, wspace=0.33)
+
+        # ---- (a) the rival predictor, on its own axis --------------------------------------- #
+        ax_a.axhline(0.0, color=NEUTRAL, linewidth=0.9, zorder=1)
+        for p in pts:
+            bio = p["biogen"]
+            ax_a.plot(
+                p["learn"],
+                p["gain"],
+                marker="s" if bio else "o",
+                ms=6.0,
+                mfc=C_BIO if bio else "white",
+                mec=C_BIO if bio else C_TDC,
+                mew=1.4,
+                zorder=3,
+            )
+        ax_a.set_xlabel("Learnability: % better than a train-mean predictor", fontsize=7.4)
+        ax_a.set_ylabel("TTT gain (% of test MAE)", fontsize=7.4)
+        ax_a.set_title(
+            f"Gain vs. learnability  ($\\rho$ = {groups['nine']['learn_gain']:+.2f})",
+            fontsize=8.0,
+            pad=3.5,
+        )
+        ax_a.tick_params(labelsize=7.0)
+        ax_a.margins(0.13)
+        # Figure-level, above both panels: the nine points occupy the lower-left, lower-right and
+        # upper-right of (a), so every in-axes corner collides with data (two of them did).
+        fig.legend(
+            handles=[
+                Line2D(
+                    [],
+                    [],
+                    marker="o",
+                    color="none",
+                    mfc="white",
+                    mec=C_TDC,
+                    mew=1.4,
+                    ms=6,
+                    label="TDC / public",
+                ),
+                Line2D(
+                    [],
+                    [],
+                    marker="s",
+                    color="none",
+                    mfc=C_BIO,
+                    mec=C_BIO,
+                    ms=6,
+                    label="Biogen (one compound set)",
+                ),
+            ],
+            frameon=False,
+            fontsize=7.0,
+            ncol=2,
+            loc="upper center",
+            bbox_to_anchor=(0.30, 1.015),
+        )
+
+        # ---- (b) the two predictors' rank correlations, per endpoint group ------------------- #
+        order = [
+            ("five", "The five\n(first run)"),
+            ("four", "The four\n(one set)"),
+            ("nine", "All nine"),
+        ]
+        xs = np.arange(len(order))
+        for i, (key, _lab) in enumerate(order):
+            g = groups[key]
+            ax_b.plot(
+                [i - 0.13, i + 0.13],
+                [g["r_gain"], g["learn_gain"]],
+                color=NEUTRAL,
+                lw=1.0,
+                alpha=0.5,
+                zorder=2,
+            )
+            ax_b.plot(i - 0.13, g["r_gain"], "o", ms=7, mfc=C_R, mec=C_R, zorder=4)
+            ax_b.plot(i + 0.13, g["learn_gain"], "D", ms=6, mfc=C_LEARN, mec=C_LEARN, zorder=4)
+        ax_b.axhline(0.0, color=NEUTRAL, linewidth=0.9, zorder=1)
+        ax_b.set_xticks(xs)
+        ax_b.set_xticklabels([lab for _k, lab in order], fontsize=7.0, linespacing=1.2)
+        ax_b.set_ylabel("Spearman $\\rho$ with the gain", fontsize=7.4)
+        ax_b.set_title("What predicts the gain", fontsize=8.0, pad=3.5)
+        ax_b.set_ylim(-1.15, 1.15)
+        ax_b.tick_params(axis="y", labelsize=7.0)
+        ax_b.legend(
+            handles=[
+                Line2D(
+                    [],
+                    [],
+                    marker="o",
+                    color="none",
+                    mfc=C_R,
+                    mec=C_R,
+                    ms=6.5,
+                    label="$|r|$ with cLogP",
+                ),
+                Line2D(
+                    [],
+                    [],
+                    marker="D",
+                    color="none",
+                    mfc=C_LEARN,
+                    mec=C_LEARN,
+                    ms=5.5,
+                    label="learnability",
+                ),
+            ],
+            frameon=False,
+            fontsize=6.8,
+            loc="lower left",
+        )
+        paths = save_publication_figure(fig, Path(outdir) / "fig_confound")
+        plt.close(fig)
+    return paths
