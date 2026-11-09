@@ -12,6 +12,7 @@
 #   * \input{} inlined (latexpand), including ../shared/macros
 #   * the bibliography inlined from the .bbl, so no .bib and no bibtex pass
 #   * every \includegraphics target copied in flat and its path rewritten
+#   * every \externaldocument target's .aux copied in flat and its path rewritten
 #   * the class/style files copied alongside
 #
 # It then TEST-COMPILES the result in an isolated temporary directory, because
@@ -77,6 +78,30 @@ PY
   echo "  $ref -> ${base%.*}"
 done
 
+# Flatten \externaldocument (the xr package). latexpand leaves it alone, exactly
+# as it leaves \includegraphics alone -- but this one fails QUIETLY: a reference
+# into the supplement renders "Table ??" with nothing but a LaTeX warning, and the
+# single-pass probe below would not have caught it either. So the .aux comes along.
+echo "Flattening external-document references:"
+external=$(grep -oE '\\externaldocument(\[[^]]*\])?\{[^}]+\}' "$OUT/$MAIN.tex" |
+             sed -E 's/.*\{([^}]+)\}/\1/' | sort -u || true)
+[ -n "$external" ] || echo "  (none)"
+for ref in $external; do
+  aux="$TREE/${ref%.aux}.aux"
+  if [ ! -f "$aux" ]; then
+    echo "  MISSING  $aux -- build that document first, or its labels resolve to ??" >&2
+    exit 1
+  fi
+  cp "$aux" "$OUT/$(basename "$aux")"
+  python3 - "$OUT/$MAIN.tex" "$ref" "$(basename "${ref%.aux}")" <<'PY'
+import sys
+path, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
+text = open(path).read()
+open(path, "w").write(text.replace("{" + old + "}", "{" + new + "}"))
+PY
+  echo "  $ref -> $(basename "${ref%.aux}")"
+done
+
 # Prove it. A submission that only compiles because a parent directory happened
 # to be on the search path is exactly the bug this script exists to prevent, so
 # build it somewhere with no parent of its own.
@@ -84,8 +109,11 @@ echo "Test-compiling in isolation..."
 probe=$(mktemp -d)
 trap 'rm -rf "$probe"' EXIT
 cp "$OUT"/* "$probe/"
-if ( cd "$probe" && TEXINPUTS= BIBINPUTS= pdflatex -interaction=nonstopmode \
-       -halt-on-error "$MAIN.tex" >compile.log 2>&1 ); then
+# TWICE, and the second log is the one that is read: one pass cannot have resolved
+# a \ref to anything in its own document, so a single-pass log says nothing about
+# whether the references survived flattening.
+if ( cd "$probe" && for pass in 1 2; do TEXINPUTS= BIBINPUTS= pdflatex \
+       -interaction=nonstopmode -halt-on-error "$MAIN.tex" >compile.log 2>&1 || exit 1; done ); then
   pages=$(pdfinfo "$probe/$MAIN.pdf" 2>/dev/null | awk '/^Pages:/{print $2}')
   echo "  OK -- compiles standalone, $pages pages"
 else
@@ -93,6 +121,15 @@ else
   grep -E "^!|not found" "$probe/compile.log" | head -10 >&2
   exit 1
 fi
+
+undef=$(grep -cE '^LaTeX Warning: (Reference|Citation)' "$probe/compile.log" || true)
+if [ "${undef:-0}" -ne 0 ]; then
+  echo "  FAILED -- $undef reference(s)/citation(s) undefined in the FLATTENED build," >&2
+  echo "            so the upload would render ?? where the tree renders a number:" >&2
+  grep -E '^LaTeX Warning: (Reference|Citation)' "$probe/compile.log" | sort -u | head -5 >&2
+  exit 1
+fi
+echo "  OK -- every reference and citation resolved after flattening"
 
 echo
 echo "Ready: $OUT"
