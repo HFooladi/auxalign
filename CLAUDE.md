@@ -336,6 +336,16 @@ the only encoder whose default dropout is nonzero (0.25), and
   `.backward()`, so `.grad` buffers and optimizer state are untouched. The measurement RNG is a fixed
   `np.random.default_rng(12345)` so probing cannot perturb run-to-run behaviour. Test 2 enforces both.
 - **An experiment is a config.** Add a YAML under `experiments/configs/`, not a new script.
+- **Hand-written LaTeX stays inside 100 columns**, the limit ruff already holds Python to.
+  `make -C paper_journal check-width` is the gate (in `verify`), `make fix-width` the fixer, and
+  `scripts/tex_width.py` takes any tree. It refills only a paragraph that overruns, so lines under
+  the limit keep the breaks their author chose, and it cannot change the typeset page: TeX reads an
+  end-of-line as a space, so moving one is invisible -- verified by rebuilding both PDFs and
+  diffing `pdftotext` (byte-identical). Anything line-sensitive -- a tabular row, a trailing `%`,
+  a verbatim body, a `\newcommand` -- is reported and left alone, never quietly skipped. Note that
+  `paper_journal/` is gitignored, so pre-commit's whitespace hooks never see these files; this is
+  what catches the drift instead. The `paper/` NeurIPS tree is NOT clean (59 lines) and is left
+  alone on purpose -- it is an archived submission.
 - **Records are append-only JSONL** via `harness.Checkpoint` with a `key_fields` dedup tuple. The
   on-disk record schema is an invariant — do not rename or reorder keys of an in-flight sweep.
   Different record shapes (per-bin, per-layer) go to **different files**, never one crammed builder.
