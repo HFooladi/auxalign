@@ -3264,9 +3264,23 @@ def fig_shift_response(within, between, outdir: str | Path, *, context: str = "j
                 zorder=4,
             )
         axc.axvline(0.0, color="#9A9A9A", linewidth=0.9, zorder=2)
-        axc.set_yticks([1, 0])
-        axc.set_yticklabels([r[0] for r in rows_c], fontsize=5.6)
-        axc.set_ylim(-0.6, 1.6)
+        # The row names live INSIDE the panel. As y tick labels they were drawn outside the axes,
+        # and nothing clips a tick label, so two lines of 5.6pt text reached back across the gutter
+        # into panel (b) -- where one of its scatter points landed on the r of |r| and read as a
+        # strikethrough through the glyph. Anchored in axes fraction they cannot leave the panel,
+        # and the rows have the empty left half of the x range to sit in.
+        axc.set_yticks([])
+        for i, row_c in enumerate(rows_c):
+            axc.text(
+                0.02,
+                (1 - i) + 0.22,
+                row_c[0],
+                transform=axc.get_yaxis_transform(),
+                fontsize=5.6,
+                ha="left",
+                va="bottom",
+            )
+        axc.set_ylim(-0.6, 1.9)
         axc.set_xlim(-0.9, 1.0)
         axc.set_xlabel("Rank correlation with the gain", fontsize=6.0)
         axc.set_title("Which explains it?", fontsize=6.4, pad=3)
@@ -3919,15 +3933,25 @@ def fig_health(data: dict, outdir: str | Path, *, context: str = "journal"):
             ax.margins(x=0.02)
 
         ax_tr.set_ylabel("Auxiliary loss", fontsize=7.6)
-        for aux, color, dy in (("clogp", C_AUX, -9), ("null_random", C_NULL, 4)):
-            fl = data["floors"].get(aux)
+        # Each label is pushed AWAY from the other floor rather than toward it. The offsets used to
+        # be fixed (-9 for cLogP, +4 for the random target), which assumed a gap between the two
+        # floors that the whole-fold curves do not leave: 0.12 apart, the two 6.6pt labels landed
+        # on top of each other, and the one that stayed readable sat beside the WRONG line -- in
+        # the figure whose entire claim is that the validation fold tells the two apart. Taking the
+        # direction from the values cannot go wrong whatever the floors do.
+        drawn = {aux: data["floors"].get(aux) for aux in ("clogp", "null_random")}
+        drawn = {aux: fl for aux, fl in drawn.items() if fl}
+        upper = max(drawn, key=drawn.__getitem__) if drawn else None
+        for aux, color in (("clogp", C_AUX), ("null_random", C_NULL)):
+            fl = drawn.get(aux)
             if fl:
                 ax_va.annotate(
                     "floor",
                     (eps[-1], fl),
                     textcoords="offset points",
-                    xytext=(-3, dy),
+                    xytext=(-3, 4 if aux == upper else -4),
                     ha="right",
+                    va="bottom" if aux == upper else "top",
                     fontsize=6.6,
                     color=color,
                 )
@@ -3969,10 +3993,20 @@ RECIPE_AXES = (
     ("lr", "TTT learning rate", ()),
     ("regime", "Training regime", ("aux_weight",)),
     ("aux_weight", "Auxiliary weight $\\lambda$", ()),
-    ("arch", "Split point (trunk, branch)", ("depth", "branch_depth")),
+    ("arch", "Split point (encoder, branch)", ("depth", "branch_depth")),
     ("arm", "Adaptation arm", ()),
     ("ttt_adapt", "Adapted parameters", ()),
 )
+
+# Display spellings for the axis values that name a part of the model, so a figure reads against
+# Algorithm 1 rather than against a YAML key. The record carries the config token (`ttt_adapt:
+# trunk`), which is what someone reproducing from the deposit types, and that token is NOT thrown
+# away -- tab:si:hyperparameters prints both spellings on one row, which is where the two are
+# bound. Anything absent here renders as the token itself.
+ADAPTED_SET_LABEL = {
+    "trunk": r"$\theta$",
+    "trunk+aux_head": r"$\theta \cup \psi$",
+}
 
 
 def recipe_rows(records, *, endpoint: str = "aqsoldb", aux: str = "clogp", splits=None) -> dict:
@@ -4125,7 +4159,7 @@ def fig_recipe(data: dict, outdir: str | Path, *, context: str = "journal"):
             # horizontal rules through the same y, and a label placed beside a marker is struck
             # through by them (it was).
             ax.annotate(
-                a["best"],
+                ADAPTED_SET_LABEL.get(a["best"], a["best"]),
                 (max(gains), y),
                 textcoords="offset points",
                 xytext=(0, 7),
@@ -4135,7 +4169,7 @@ def fig_recipe(data: dict, outdir: str | Path, *, context: str = "journal"):
                 annotation_clip=False,
             )
             ax.annotate(
-                a["worst"],
+                ADAPTED_SET_LABEL.get(a["worst"], a["worst"]),
                 (min(gains), y),
                 textcoords="offset points",
                 xytext=(0, -12),
@@ -4437,7 +4471,11 @@ def fig_si_grid(data: dict, outdir: str | Path, *, context: str = "journal"):
                 ax.axvline(left, color="white", linewidth=1.6, zorder=3)
         ax.set_yticks(range(len(rows)))
         ax.set_yticklabels(
-            [f"{rg}, {arm}, {ad.replace('_', ' ')}" for rg, arm, ad in rows], fontsize=6.4
+            [
+                f"{rg}, {arm}, {ADAPTED_SET_LABEL.get(ad, ad.replace('_', ' '))}"
+                for rg, arm, ad in rows
+            ],
+            fontsize=6.4,
         )
         ax.set_xlabel("TTT learning rate, grouped by step budget $K$", fontsize=7.6, labelpad=10.0)
         cb = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02)
@@ -4596,7 +4634,7 @@ def fig_si_splitpoint(data: dict, outdir: str | Path, *, context: str = "journal
                 axes[idx[-1]].tick_params(axis="x", labelbottom=True)
         fig.supylabel("TTT gain (% of test MAE)", fontsize=7.6, x=0.016)
         fig.supxlabel(
-            "Split point (trunk depth, branch depth) --- diagonal left of the rule, "
+            "Split point (encoder depth, branch depth) --- diagonal left of the rule, "
             "shorter-network control right",
             fontsize=7.2,
             y=0.022,
