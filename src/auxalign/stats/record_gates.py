@@ -136,6 +136,50 @@ def whole_fold_summary(rep: dict[str, dict]) -> str:
     return "\n".join(lines)
 
 
+def assert_main_head_fit(
+    paths, want: str = "sgd", *, training_only: dict[str, str] | None = None
+) -> dict[str, dict]:
+    """Raise unless every test-fold measurement in `paths` came from a `want`-fitted main head.
+
+    **Gate 3.** Until 2026-11-15 every sweep refit the main head's output layer by ridge regression
+    on the frozen trunk after training (`train.fit_main_head`), because the alignment rig needs
+    both heads at their optimum. That step is not part of test-time training as published, so the
+    paper reports models whose main head is left as training put it (`main_head_fit == "sgd"`).
+    The two are the SAME trained trunk -- `best_epoch` and `aux_loss_val` agree exactly -- read
+    through a different output layer, so `base_mae` and `ttt_mae` differ by ~1% at an unchanged
+    key: silent in the numbers, which is why it is checked here. A row with no `main_head_fit`
+    predates the field and was ridge-refit; it counts as "ridge", never as a match.
+
+    `training_only` is the same declaration `assert_whole_fold` takes: the refit runs after the
+    curves are written and never touches the aux head, so train/validation fields are unaffected.
+    """
+    training_only = training_only or {}
+    rep: dict[str, dict] = {}
+    for p in paths:
+        p = Path(p)
+        if not p.exists() or p.suffix != ".jsonl":
+            continue
+        fits: collections.Counter = collections.Counter()
+        for r in _rows(p):
+            if any(r.get(k) is not None for k in _MEASURED):
+                fits[r.get("main_head_fit", "ridge")] += 1
+        if fits:
+            rep[p.name] = dict(fits)
+    bad = {n: f for n, f in rep.items() if set(f) != {want} and n not in training_only}
+    if bad:
+        lines = [f"the paper reports main_head_fit={want!r} only, but these inputs hold:"]
+        for name, fits in sorted(bad.items()):
+            lines.append(
+                f"  {name}: " + ", ".join(f"{k}: {v:,} rows" for k, v in sorted(fits.items()))
+            )
+        lines.append(
+            "Re-run the config with `refit_main_head: false` into a fresh results directory; the "
+            "ridge rows cannot be converted, because the trained model is not kept."
+        )
+        raise AssertionError("\n".join(lines))
+    return rep
+
+
 def dedup_cells(records, key_fields, *, rtol: float = 1e-6, compare=("base_mae", "ttt_mae")):
     """Pool records from several files, keeping one row per cell and CHECKING the overlap.
 

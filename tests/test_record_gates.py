@@ -158,3 +158,33 @@ def test_dedup_tolerates_float_noise():
     rows = [_cell("clogp"), _cell("clogp", base_mae=0.85 + 1e-12)]
     out, n_shared = dedup_cells(rows, KEY)
     assert len(out) == 1 and n_shared == 1
+
+
+# ------------------------------------------------------------- the main-head-fit gate --
+
+
+def test_a_ridge_refit_measurement_is_refused(tmp_path):
+    from auxalign.stats.record_gates import assert_main_head_fit
+
+    p = _write(tmp_path, "ridge.jsonl", [_cell("clogp", main_head_fit="ridge")])
+    with pytest.raises(AssertionError, match="main_head_fit='sgd' only"):
+        assert_main_head_fit([p])
+
+
+def test_a_row_with_no_main_head_fit_reads_as_ridge(tmp_path):
+    """Absence is not agreement: every row written before the field existed was ridge-refit."""
+    from auxalign.stats.record_gates import assert_main_head_fit
+
+    p = _write(tmp_path, "legacy.jsonl", [_cell("clogp")])
+    with pytest.raises(AssertionError, match="ridge: 1 rows"):
+        assert_main_head_fit([p])
+
+
+def test_sgd_rows_pass_and_training_only_files_are_exempt(tmp_path):
+    from auxalign.stats.record_gates import assert_main_head_fit
+
+    ok = _write(tmp_path, "sgd.jsonl", [_cell("clogp", main_head_fit="sgd")])
+    screen = _write(tmp_path, "screen.jsonl", [_cell("clogp", main_head_fit="ridge")])
+    curves = _write(tmp_path, "curves.jsonl", [{"epoch": 0, "train_loss": 1.0}])
+    rep = assert_main_head_fit([ok, screen, curves], training_only={"screen.jsonl": "fit fields"})
+    assert rep == {"sgd.jsonl": {"sgd": 1}, "screen.jsonl": {"ridge": 1}}

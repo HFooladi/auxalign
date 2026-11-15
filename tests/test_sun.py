@@ -303,3 +303,46 @@ def test_a_row_missing_the_cap_is_not_read_as_uncapped():
 
     with pytest.raises(ValueError):
         guard([{"skip_reason": ""}], {"instance_cap": None}, fields=["instance_cap"])
+
+
+# ---------------------------------------------------------- how the main head was fitted --
+def test_the_main_head_refit_is_recorded_and_defaults_to_ridge(tmp_path):
+    """Every row written before the switch existed was ridge-refit, so that is what the default
+    must keep saying -- it is what makes `backfill --field main_head_fit --value ridge` truthful."""
+    live = [r for r in run_sun(_spec(tmp_path), log=lambda *a: None) if not r["skip_reason"]]
+    assert live and {r["main_head_fit"] for r in live} == {"ridge"}
+
+
+def test_switching_the_refit_off_reaches_training_and_changes_only_the_head(tmp_path, monkeypatch):
+    """The flag must reach `TrainConfig`, and the trained TRUNK must not notice it: the refit runs
+    after the best epoch is restored, so the twins share every training-side field and differ in
+    what the main head predicts. That identity is what lets the ridge files be read beside the sgd
+    ones as two arms of one comparison rather than two sets of models."""
+    import auxalign.sun as sun
+
+    seen = []
+    real = sun.train_model
+
+    def spy(ep, model, obj, *, encoder, cfg):
+        seen.append(cfg.refit_main_head)
+        return real(ep, model, obj, encoder=encoder, cfg=cfg)
+
+    monkeypatch.setattr(sun, "train_model", spy)
+    kw = dict(regimes=["joint"], aux_tasks=["clogp"], epochs=4, patience=4)
+    on = run_sun(_spec(tmp_path / "on", **kw), log=lambda *a: None)
+    off = run_sun(_spec(tmp_path / "off", refit_main_head=False, **kw), log=lambda *a: None)
+    assert seen == [True, False]
+
+    (a,), (b,) = ([r for r in rows if not r["skip_reason"]] for rows in (on, off))
+    assert (a["main_head_fit"], b["main_head_fit"]) == ("ridge", "sgd")
+    for f in ("best_epoch", "n_epochs", "aux_loss_val", "aux_loss_train", "test_fold_sha"):
+        assert a[f] == b[f], f
+    assert a["base_mae"] != b["base_mae"], "the refit was a no-op, so the switch tests nothing"
+
+
+def test_a_resume_across_the_refit_switch_is_refused(tmp_path):
+    """It moves `base_mae` and `ttt_mae` under an unchanged key -- the provenance guard's job."""
+    kw = dict(regimes=["probe"], aux_tasks=["clogp"])
+    run_sun(_spec(tmp_path, **kw), log=lambda *a: None)
+    with pytest.raises(ValueError, match="main_head_fit"):
+        run_sun(_spec(tmp_path, refit_main_head=False, **kw), log=lambda *a: None)

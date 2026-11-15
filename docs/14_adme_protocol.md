@@ -578,3 +578,49 @@ None survives BH over the 27 (smallest q ≈ 0.27). Within one endpoint the sign
 lipophilicity is −3.67 on scaffold and +1.98 on umap. That reads as fold noise, not a split effect.
 The nearest thing to a pattern is aqsoldb/scaffold, where TTT is ahead on 5/5 seeds (+1.55,
 p = 0.09). It is not significant, and it is not claimed.
+
+## 14. Amendment (2026-11-15): the main head is no longer refit after training
+
+Written and committed BEFORE the re-run it describes. Files re-run under this amendment:
+`paper_adme_full`, `paper_clogp_rawbits_full`.
+
+**What changes.** Until now every sweep, after restoring the best epoch, replaced the output layer
+of the main head with its ridge-regression solution on the frozen trunk (`train.fit_main_head`,
+penalty selected on validation). No driver ever switched it off, so every number in this document
+above this section was measured through a refit head. The re-run sets `refit_main_head: false`:
+the main head is exactly what training produced. Rows record it as `main_head_fit` (`"sgd"` new,
+`"ridge"` old) and `harness/provenance.py` refuses to mix the two in one file.
+
+**Why.** The refit exists for the alignment rig (`docs/01` §2: `h` reads the main head's weights,
+so a head short of its optimum lowers every alignment number). It is not a step of test-time
+training as Sun et al. describe it, and a method section that has to explain it invites a question
+the result does not depend on.
+
+**What it is expected to do, measured before launch.** 36 twin models at the frozen recipe
+(aqsoldb, lipophilicity, caco2_wang x scaffold, umap x seeds 0-2 x clogp, null_random), each
+trained twice on this host with only the switch changed. `best_epoch`, `n_epochs` and
+`aux_loss_val` are identical in 36/36, so the twins are one trained trunk. Mean over six models,
+ridge / sgd:
+
+| endpoint | aux | base MAE | TTT gain |
+|---|---|---|---|
+| aqsoldb | clogp | 1.3023 / 1.3130 (+0.82%) | +10.41% / +9.51% |
+| aqsoldb | null_random | 1.2946 / 1.3219 (+2.11%) | -4.89% / -5.51% |
+| lipophilicity | clogp | 0.7368 / 0.7357 (-0.15%) | +10.58% / +11.06% |
+| lipophilicity | null_random | 0.7458 / 0.7446 (-0.16%) | -1.07% / -1.43% |
+| caco2_wang | clogp | 0.4397 / 0.4430 (+0.74%) | +1.45% / +1.54% |
+| caco2_wang | null_random | 0.4422 / 0.4389 (-0.74%) | +0.47% / +0.45% |
+
+**Prediction.** No verdict in this document changes sign; pooled gains move by less than one
+point; single cells may flip (one aqsoldb/umap seed went +1.36% -> -1.02%). Alignment quantities
+(`mean_cosine`, `mean_gate`) are head-dependent and are expected to move more than the gains.
+
+**What is NOT redone.** The recipe was frozen under the refit head and stays frozen: re-selecting
+it now would be selection on the re-run. The training-health gate and every `*_curves` quantity
+are unaffected by construction (curves are written before the refit; the aux head never sees it).
+The probe regime's second stage -- fitting the AUX head on the frozen trunk -- is the definition of
+that regime and is unchanged.
+
+**Where the old numbers are.** `results/ridge_head/`, untouched, as the ridge arm of the
+head-fit comparison. `scripts/paper_preflight.py` now proves this host reproduces those rows
+bitwise with the refit on before any `sgd` row is written.

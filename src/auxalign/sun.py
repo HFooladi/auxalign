@@ -107,7 +107,15 @@ SUN_CURVE_KEY_FIELDS = [
 # bare `== "trunk+aux_head"` so an unrecognised value cannot quietly mean "trunk".
 TTT_ADAPT_SETS = {"trunk": False, "trunk+aux_head": True}
 
+# `main_head_fit` is LAST so every older row is a prefix of the new shape. It says how the main
+# head's output layer reached its final weights: "ridge" (refit in closed form on the frozen trunk
+# after training, `train.fit_main_head` -- what every row before 2026-11-15 did, because no driver
+# ever switched it off) or "sgd" (left exactly as joint/main training put it, which is what the
+# paper reports). It moves `base_mae`, `ttt_mae` and every alignment number and no key field, so it
+# is provenance: recorded and guarded, never keyed.
 SUN_PROVENANCE_FIELDS = ["featurizer", "epochs", "patience", "instance_cap", "device_kind"]
+SUN_PROVENANCE_FIELDS += ["main_head_fit"]
+MAIN_HEAD_FITS = {True: "ridge", False: "sgd"}
 SUN_DIM_FIELDS = SUN_KEY_FIELDS + ["tier", "n_trunk_params", "n_branch_params"]
 SUN_DIM_FIELDS += SUN_PROVENANCE_FIELDS
 
@@ -262,6 +270,13 @@ class SunSpec:
     instance_cap: int | None = 256
     epochs: int = 60
     patience: int = 12
+    # Refit the main head's output layer by ridge regression on the frozen trunk after training.
+    # It exists for the ALIGNMENT rig (docs/01 §2: `h` reads the main head's weights, so a head
+    # short of its optimum drags every alignment number down). It is not part of Sun et al.'s
+    # recipe, and at the frozen point it moves `base_mae` by <= ~2% and the TTT gain by < 1 point
+    # (36 twin models, 2026-11-15) -- so the paper configs set it False. Default True keeps every
+    # file written before the switch existed reproducible. Recorded as `main_head_fit`.
+    refit_main_head: bool = True
     device: str = "cpu"
     n_boot: int = 2000
     record_curves: bool = True
@@ -351,6 +366,7 @@ def _provenance(spec) -> dict:
         "patience": spec.patience,
         "instance_cap": spec.instance_cap,
         "device_kind": device_kind(spec.device),
+        "main_head_fit": MAIN_HEAD_FITS[bool(spec.refit_main_head)],
     }
 
 
@@ -551,6 +567,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
         aux_weight=weight,
         epochs=spec.epochs,
         patience=spec.patience,
+        refit_main_head=bool(spec.refit_main_head),
     )
     res = train_model(ep, model, obj, encoder=encoder, cfg=cfg)
     res.aux_fit.update(finalize_aux_tasks(model, tasks, ep, cfg, encoder))

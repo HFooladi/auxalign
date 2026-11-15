@@ -40,4 +40,9 @@ epochs: 60
 patience: 12
 device: cuda
 instance_cap: null
+# Amended 2026-11-15: the main head is left as training put it. Every earlier run refit its
+# output layer by ridge regression on the frozen trunk after training (train.fit_main_head, kept
+# for the alignment rig); that is not part of test-time training as published, so the paper drops
+# it. Recorded on every row as main_head_fit ("sgd" here, "ridge" in results/ridge_head/).
+refit_main_head: false
 record_curves: true

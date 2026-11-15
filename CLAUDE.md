@@ -224,6 +224,28 @@ changing no key field, so resuming a pre-fix file would keep every stale row and
 complete. `harness/provenance.py` records them per row and refuses the mix; a row with no
 provenance counts as a mismatch, which is the right answer for anything written before the fix.
 
+### The main head is refit after training unless a config says otherwise — and the paper says otherwise
+
+`TrainConfig.refit_main_head` defaults to `True`: after the best epoch is restored,
+`train.fit_main_head` replaces the main head's output layer with its ridge solution on the frozen
+trunk. It exists for the alignment rig (next paragraph). No driver ever switched it off, so **every
+row written before 2026-11-15 was measured through a refit head**, including every `joint` number
+the paper then quoted — and nothing on the row said so.
+
+It is not a step of test-time training as published, so the paper drops it (the user's decision,
+2026-11-15). `SunSpec.refit_main_head` is the switch; rows record `main_head_fit` (`"ridge"` |
+`"sgd"`) as provenance, and `record_gates.assert_main_head_fit` makes `make artifacts` refuse a
+ridge file. The six paper configs set `refit_main_head: false`; their ridge predecessors are in
+`results/ridge_head/`, backfilled, as the other arm of the comparison.
+
+What it costs, measured on 36 twin models at the frozen recipe: `base_mae` moves by ≤ ~2%, the
+pooled TTT gain by < 1 point, single cells can flip sign. The twins are **the same trained trunk**
+— `best_epoch`, `n_epochs`, `aux_loss_val` identical in 36/36 — because the refit runs after
+training and touches only the main head. So, exactly as with `instance_cap`: a ridge-vs-sgd
+`base_mae` gap is not evidence of a trunk difference, and `val_mae` on the row is post-refit, so
+diagnose with `best_epoch`/`aux_loss_val`. The default stays `True` for phases 1–3, whose subject
+is alignment; do not flip it there.
+
 **An uncalibrated aux head reports ≈0 alignment for every task.** `∇_θ ŷ = w_main·J` and
 `∇_θ ẑ = w_aux·J`, so with independent random heads the two are near-orthogonal however related the
 targets are — `oracle_label` measures |h| = 0.12 at init and 1.00 with both heads least-squares fit.
