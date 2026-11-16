@@ -624,3 +624,37 @@ that regime and is unchanged.
 **Where the old numbers are.** `results/ridge_head/`, untouched, as the ridge arm of the
 head-fit comparison. `scripts/paper_preflight.py` now proves this host reproduces those rows
 bitwise with the refit on before any `sgd` row is written.
+
+## 14.1 What the re-run returned (completed 2026-11-16)
+
+Gate and method as `docs/13` §10.1: `scripts/paper_head_fit_checks.py` passes on
+`paper_adme_full` (16,800 rows) and `paper_clogp_rawbits_full`, so these are the same trunks read
+through the head training produced.
+
+**Headline, frozen recipe, shifted splits, whole test fold, ridge -> sgd:**
+
+| endpoint | gain | 95% CI (sgd) | floor |
+|---|---|---|---|
+| hlm_fang | +5.77% -> +6.95% | [+5.84, +8.01] | -0.51% -> -0.81% |
+| rlm_fang | +5.61% -> +6.03% | [+4.53, +7.43] | -4.89% -> -7.04% |
+| solubility_fang | +2.64% -> +2.51% | [+1.47, +3.74] | -0.37% -> -0.65% |
+| mdr1_er_fang | +0.16% -> +0.24% | [-0.06, +0.52] | -1.21% -> -1.19% |
+
+**Scoring the prediction of §14.** No verdict changes: three benefits and one null, as before.
+"Pooled gains move by less than one point" **fails for hlm_fang** (+1.18 points); the other three
+move by at most 0.42. The rlm_fang floor moved by 2.15 points, the largest floor change of the
+nine.
+
+**The confound test (§9.3) keeps its answer, with less margin.** Spearman(|r|, gain) is still
++1.00 on these four and Spearman(learnability, gain) still -1.00. Over all nine:
+Spearman(|r|, gain) +0.93 -> +0.85, Spearman(learnability, gain) +0.48 -> +0.38, and the partial
+controlling for learnability +0.95 -> +0.84. The fall comes from the five endpoints of `docs/13`
+(lipophilicity now above aqsoldb), not from these four.
+
+**Against the single-task model** (`tab:baselines`, now joint only / joint + TTT): joint + TTT is
++7.28% hlm, +6.66% rlm, +4.75% solubility, +2.75% mdr1; joint training alone +0.37%, +0.67%,
++2.30%, +2.52%. The cLogP-as-feature baseline of §13 was re-run too (`\feat*` macros: hlm +7.15%,
+rlm +5.54%, solubility +2.59%, mdr1 +1.93%) and is out of the main text by the user's decision of
+2026-11-15.
+
+The sections above this one are the ridge run and are kept as the record.

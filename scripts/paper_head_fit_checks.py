@@ -11,7 +11,8 @@ Per (ridge, sgd) pair of record files:
   rows          the same cell keys and the same skip rows in both
   head          every live new row says `main_head_fit == "sgd"`, every archived one "ridge"
   scored        every live new row: `instance_cap` null, `n_eval == n_test_fold == n`
-  fold          `test_fold_sha` equals the pin of its (endpoint, split, seed)
+  fold          `test_fold_sha` equals the pin of its (endpoint, split, seed); unpinned seeds
+                (the fresh seeds 5-9) are held to the archived row instead
   trunk         `best_epoch`, `n_epochs`, `aux_loss_val`, `aux_loss_train` bitwise equal to the
                 ridge row: the refit runs after training and touches only the main head, so the
                 trunk and the aux head must be the same model
@@ -81,9 +82,12 @@ def check(name: str, pins: dict) -> list[str]:
             )
         if f["instance_cap"] is not None or not f["n_eval"] == f["n_test_fold"] == f["n"]:
             bad.append(f"{k}: scored {f['n_eval']} of {f['n_test_fold']} (cap {f['instance_cap']})")
-        pin = pins[fold_id(f["endpoint"], f["split"], f["seed"])]
-        if f["test_fold_sha"] != pin["sha_test"] or f["n_test_fold"] != pin["n_test"]:
-            bad.append(f"{k}: test fold does not match its pin")
+        # The pins cover seeds 0-4. The fresh seeds (5-9) have none, so there the fold is held to
+        # the archived row's instead -- the same claim, "the same molecules were scored".
+        pin = pins.get(fold_id(f["endpoint"], f["split"], f["seed"]))
+        want = (pin["sha_test"], pin["n_test"]) if pin else (o["test_fold_sha"], o["n_test_fold"])
+        if (f["test_fold_sha"], f["n_test_fold"]) != want:
+            bad.append(f"{k}: test fold does not match its {'pin' if pin else 'ridge row'}")
         for field in TRUNK:
             if f[field] != o[field]:
                 bad.append(f"{k}: {field} {o[field]!r} -> {f[field]!r}: the trunk moved")

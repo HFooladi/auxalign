@@ -438,3 +438,30 @@ that regime and is unchanged.
 **Where the old numbers are.** `results/ridge_head/`, untouched, as the ridge arm of the
 head-fit comparison. `scripts/paper_preflight.py` now proves this host reproduces those rows
 bitwise with the refit on before any `sgd` row is written.
+
+## 11.1 What the re-run returned (completed 2026-11-16)
+
+Gate and method as `docs/13` §10.1: `scripts/paper_head_fit_checks.py` passes on
+`paper_descriptors` (1,215 rows), and `scripts/training_health.py` reads exactly as in §10.1 of
+this document, as it must -- the curves are bitwise identical. `paper_descriptor_results.py` was
+re-run; ridge -> sgd:
+
+| quantity | ridge | sgd |
+|---|---|---|
+| always-cLogP | +4.08% | +4.27% |
+| train-fold-only rule | +5.02% | +5.09% |
+| rule minus always-cLogP | +0.94 [-0.43, +2.69] | +0.82 [-0.68, +2.79] |
+| test-optimal ceiling | +6.47% | +6.86% |
+| fixed-effects slope, points per unit \|r\| | +12.27 [+7.86, +16.28] | +13.27 [+8.81, +17.08] |
+| endpoints with a positive within-endpoint rank correlation | 7 of 9 | 8 of 9 |
+| mdr1_er_fang / tpsa | +8.52% [+6.78, +10.54] | +8.64% [+6.84, +10.66] |
+| mdr1_er_fang / mw | +6.56% [+4.94, +8.19] | +7.48% [+5.50, +9.70] |
+| caco2_wang / hbd | +5.26% [+1.21, +8.24], q = 0.09 | +3.60% [-4.31, +8.44], q = 0.54 |
+
+**Scoring the prediction of §11.** No verdict changes. The axis (§10.3) is, if anything, slightly
+firmer; the MDR1 rescue (§10.4) stands; the rule (§10.6) is still not established, its interval
+still spanning zero. The Caco-2 result was already "does not survive correction" and is now
+further from surviving: its own interval spans zero as well, so it should no longer be described
+as a positive result that fails only on multiplicity.
+
+The sections above this one are the ridge run and are kept as the record.

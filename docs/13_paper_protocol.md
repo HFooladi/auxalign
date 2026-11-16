@@ -379,3 +379,51 @@ that regime and is unchanged.
 **Where the old numbers are.** `results/ridge_head/`, untouched, as the ridge arm of the
 head-fit comparison. `scripts/paper_preflight.py` now proves this host reproduces those rows
 bitwise with the refit on before any `sgd` row is written.
+
+## 10.1 What the re-run returned (completed 2026-11-16)
+
+`scripts/paper_head_fit_checks.py` passes on all six files, row by row against
+`results/ridge_head/`: the same cell keys, `main_head_fit == "sgd"` throughout, the whole fold
+scored, the same test folds, `best_epoch` / `n_epochs` / `aux_loss_val` / `aux_loss_train` bitwise
+equal and the training curves bitwise identical. So the two runs are the same trained trunks read
+through two main heads, and nothing else. (The gate needed one fix after launch: the fresh seeds
+5-9 have no committed fold pin, so there the fold is held to the archived row instead.)
+
+**Headline, frozen recipe, shifted splits, whole test fold, ridge -> sgd:**
+
+| endpoint | gain | 95% CI (sgd) | floor |
+|---|---|---|---|
+| aqsoldb | +11.41% -> +10.88% | [+7.07, +13.94] | -5.26% -> -5.16% |
+| lipophilicity | +10.27% -> +10.99% | [+9.37, +12.64] | -1.04% -> -1.28% |
+| caco2_wang | +1.00% -> +0.81% | [-1.60, +3.24] | -2.76% -> -4.19% |
+| ld50_zhu | +0.41% -> -0.04% | [-0.56, +0.59] | -2.01% -> -3.34% |
+| clearance_microsome | -0.15% -> +0.59% | [-2.28, +3.15] | -1.54% -> -1.37% |
+
+Fresh seeds 5-9 on aqsoldb: +12.70% [+8.55, +16.13] -> +12.66% [+8.40, +16.21], floor -1.88% ->
+-2.48%. Arms at the frozen recipe: instance +11.41% -> +10.88%, online +6.10% -> +5.36%, batch
++1.46% -> +0.80%.
+
+**Scoring the prediction of §10.**
+
+- *No verdict changes sign* -- holds for every claim with an interval excluding zero: the same
+  endpoints clear it before and after. Two point estimates whose intervals span zero did cross it
+  (ld50_zhu +0.41% -> -0.04%, clearance_microsome -0.15% -> +0.59%); both were nulls and are nulls.
+- *Pooled gains move by less than one point* -- holds for the five endpoints of this document
+  (largest: clearance_microsome, 0.74). It does **not** hold for hlm_fang (`docs/14` §14.1).
+- *Single cells may flip* -- 7 of the 90 frozen-recipe cells of the nine endpoints changed sign,
+  all near zero; cell-level gains correlate at 0.966 between the two runs.
+- *Alignment quantities are expected to move more than the gains* -- **wrong.** Over the same 90
+  cells `mean_cosine` is +0.052 -> +0.053 (cell-level correlation 0.97) and its rank correlation
+  with the gain is +0.89 in both runs; `frac_helped` 0.548 -> 0.546. The refit moves the
+  unadapted MAE (median 1.11%, max 9.57% per cell) far more than it moves the alignment.
+
+**What did change, and it is a ranking, not an effect.** Lipophilicity (+10.99%) now sits above
+aqsoldb (+10.88%), which breaks the perfect ordering against |r|: Spearman(|r|, gain) over these
+five falls from +1.00 to +0.80, and over all nine from +0.93 to +0.85 (CI [+0.74, +1.00] ->
+[+0.45, +1.00]); without aqsoldb +0.86. The validation-only architecture rule of §7.4 row 6 now
+picks the best split point on **0 of 9** endpoints (was 2 of 9), at a mean cost of 0.83 points,
+against 0.45 for the frozen (2,2).
+
+**The tables above this section are the ridge run** and are kept as the record of what was read
+when each decision was taken. The paper's numbers are the sgd run: `make -C paper_journal
+artifacts` refuses a ridge file.
