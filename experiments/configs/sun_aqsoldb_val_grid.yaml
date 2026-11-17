@@ -1,0 +1,42 @@
+# Recipe selection WITHOUT test labels: the AqSolDB grid, with adaptation scored on the VALIDATION
+# fold (`eval_fold: val`). Written 2026-11-16 to answer a reviewer's question -- what recipe would
+# a selection that reads only validation molecules have picked, and how far is it from the one the
+# paper uses (which was chosen on test-fold gains and re-measured at seeds 5-9)?
+#
+# The same cells as the aqsoldb part of `paper_main_full.yaml`: seven split points, probe + four
+# lambda under joint, K in {10, 30}, two learning rates, instance arm. 2,100 cells, 525 trunks.
+#
+# `aux_tasks: [clogp]` only. Heads are built alphabetically and `clogp` precedes `null_random`, so
+# the prefix rule (CLAUDE.md) gives the SAME trunks as the two-task files; that is checked row by
+# row (best_epoch / n_epochs / aux_loss_val / val_mae) against the test-fold file before reading.
+# Nothing here is a paper input: `eval_fold` is on every row and these files are not in INPUTS.
+
+name: sun_aqsoldb_val_grid
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+regimes: [probe, joint]
+aux_weights: [0.3, 1.0, 3.0, 10.0]
+aux_tasks: [clogp]
+
+architectures:
+  mlp: [[4, 0], [3, 1], [2, 2], [1, 3], [3, 0], [2, 0], [1, 0]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [10, 30]
+ttt_lrs: [0.001, 0.01]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+eval_fold: val
+record_curves: false

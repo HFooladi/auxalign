@@ -324,6 +324,33 @@ Recorded so they are not reintroduced.
 - **Seeds.** Stage A screens at 3; Stage B confirms at 5, meeting `CLAUDE.md`'s headline bar. The
   umap interval shows 5 is still thin for the most shifted split.
 
+## 11. The same selection on the validation fold (2026-11-17)
+
+Everything above chose the recipe on test-fold gains. `SunSpec.eval_fold: val` scores the
+adaptation on the validation fold of the same trained models, and `sun_aqsoldb_val_grid` +
+`sun_aqsoldb_val_recipe` repeat every AqSolDB setting the paper measures on the test fold
+(5,220 distinct cells, cLogP, whole fold, no main-head refit). All 5,220 are the same trained
+models as their test-fold twins (`best_epoch`, `n_epochs`, `aux_loss_val`, `aux_loss_train`,
+`val_mae` identical); no cell diverges on either fold.
+
+Over the 348 settings, seeds 0-2, three splits:
+
+- Spearman(validation gain, test gain) = **+0.96** (+0.92 to +0.98 across seed/split scopes).
+- Regime, arm, K, learning rate and adapted set are chosen identically on both folds.
+- The validation-best setting is joint, split point **(2,0)**, **lambda 10**, instance, K=30,
+  lr 1e-3, trunk: +14.88% on validation against +13.63% for the paper recipe (rank 25 of 348).
+- On the headline scope (shifted splits, seeds 0-4) it gives **+11.95%** on the AqSolDB test
+  folds against +10.88%: paired difference +1.07 points, 95% CI [+0.23, +1.87].
+- On all nine endpoints the verdict (gain CI excludes zero or not) is the same under both
+  recipes on eight; HLM-AZ goes from +0.59% [-2.28, +3.15] to +2.79% [+0.26, +4.93].
+
+So the paper keeps its recipe and reports this as a robustness check (Additional file 1,
+`tab:si:valsel`, `tab:si:valsel_nine`). The validation fold also decides early stopping, so its
+gains are not independent of the kept epoch; they run about two points above the test gains.
+
+    RUN=.venv/bin/auxalign ./scripts/run_val_selection.sh          # ~3.5 h wall, four GPUs
+    RUN=.venv/bin/auxalign ./scripts/run_val_selection.sh --merge
+
 ## Reproduce
 
 ```bash

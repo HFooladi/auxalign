@@ -346,3 +346,30 @@ def test_a_resume_across_the_refit_switch_is_refused(tmp_path):
     run_sun(_spec(tmp_path, **kw), log=lambda *a: None)
     with pytest.raises(ValueError, match="main_head_fit"):
         run_sun(_spec(tmp_path, refit_main_head=False, **kw), log=lambda *a: None)
+
+
+# ------------------------------------------------------- which fold adaptation is scored on --
+def test_eval_fold_val_scores_the_validation_fold_of_the_same_model(tmp_path):
+    """`eval_fold: val` must change WHICH molecules are scored and nothing about the model, and
+    the default must leave the record shape exactly as it was (no `eval_fold` key on a test row)."""
+    kw = dict(regimes=["joint"], aux_tasks=["clogp"], epochs=3, patience=3, instance_cap=None)
+    (t,) = [
+        r for r in run_sun(_spec(tmp_path / "t", **kw), log=lambda *a: None) if not r["skip_reason"]
+    ]
+    (v,) = [
+        r
+        for r in run_sun(_spec(tmp_path / "v", eval_fold="val", **kw), log=lambda *a: None)
+        if not r["skip_reason"]
+    ]
+    assert "eval_fold" not in t and v["eval_fold"] == "val"
+    for f in ("best_epoch", "n_epochs", "aux_loss_val", "aux_loss_train", "val_mae"):
+        assert t[f] == v[f], f
+    assert t["test_fold_sha"] != v["test_fold_sha"]
+    assert v["n_eval"] == v["n_test_fold"]
+
+
+def test_a_resume_across_eval_folds_is_refused(tmp_path):
+    kw = dict(regimes=["probe"], aux_tasks=["clogp"])
+    run_sun(_spec(tmp_path, **kw), log=lambda *a: None)
+    with pytest.raises(ValueError, match="eval_fold"):
+        run_sun(_spec(tmp_path, eval_fold="val", **kw), log=lambda *a: None)

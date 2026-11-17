@@ -134,6 +134,16 @@ SUN_MODEL_FIELDS = ["val_mae", "test_mae", "best_epoch", "n_epochs"]
 # deposited fold carries, so a row is tied to a fold by content rather than by a (split, seed) label.
 SUN_FOLD_FIELDS = ["n_test_fold", "n_eval", "test_fold_sha"]
 
+# Which fold adaptation was scored on. "test" is every row written before 2026-11-16 and every
+# number the paper reports; "val" exists to ask what recipe a selection that never reads a test
+# label would have picked (docs/12, `sun_aqsoldb_val_*`). The field is written ONLY on a val-fold
+# row: a row without it was scored on the test fold, which is true of every legacy file and leaves
+# their shape untouched. On a val-fold row `n_test_fold`, `n_eval` and `test_fold_sha` describe
+# the VALIDATION fold -- the scored one -- and `eval_fold` is what says so. Not a key field and
+# not in the provenance guard (that would demand a backfill of every existing file); `run_sun`
+# refuses a resume across it instead.
+EVAL_FOLDS = ("test", "val")
+
 SUN_AUX_FIT_FIELDS = [
     "aux_loss_train",
     "aux_loss_val",
@@ -183,6 +193,8 @@ def sun_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "
     for k in SUN_FOLD_FIELDS:
         rec[k] = _clean(measures.get(k))
     rec["skip_reason"] = skip_reason
+    if dims.get("eval_fold", "test") != "test":
+        rec["eval_fold"] = dims["eval_fold"]
     return rec
 
 
@@ -277,6 +289,8 @@ class SunSpec:
     # (36 twin models, 2026-11-15) -- so the paper configs set it False. Default True keeps every
     # file written before the switch existed reproducible. Recorded as `main_head_fit`.
     refit_main_head: bool = True
+    # The fold adaptation is scored on (see EVAL_FOLDS). "val" is for recipe selection only.
+    eval_fold: str = "test"
     device: str = "cpu"
     n_boot: int = 2000
     record_curves: bool = True
@@ -293,6 +307,8 @@ class SunSpec:
         bad = sorted(set(self.regimes) - {"random", "probe", "joint"})
         if bad:
             raise ValueError(f"unknown regimes {bad}; valid are random, probe, joint")
+        if self.eval_fold not in EVAL_FOLDS:
+            raise ValueError(f"unknown eval_fold {self.eval_fold!r}; valid are {EVAL_FOLDS}")
         bad = sorted(set(self.ttt_adapt) - set(TTT_ADAPT_SETS))
         if bad:
             raise ValueError(f"unknown ttt_adapt {bad}; valid are {sorted(TTT_ADAPT_SETS)}")
@@ -379,6 +395,13 @@ def _provenance_guard(ckpt, spec, *, log=print) -> None:
         path=spec.checkpoint_path(),
         fields=SUN_PROVENANCE_FIELDS,
     )
+    # Not in SUN_PROVENANCE_FIELDS (see EVAL_FOLDS): a row without the field was scored on test.
+    other = {r.get("eval_fold", "test") for r in ckpt.records if not r.get("skip_reason")}
+    if other - {spec.eval_fold}:
+        raise ValueError(
+            f"{spec.checkpoint_path()} holds rows scored on the {sorted(other)} fold(s); this run "
+            f"scores eval_fold={spec.eval_fold!r}. Write to a fresh results directory."
+        )
 
 
 # ------------------------------------------------------------------------------ run --
@@ -425,6 +448,7 @@ def run_sun(spec: SunSpec, *, log=print) -> list[dict]:
                                     aux_weight=w,
                                     seed=seed,
                                     optimizer=spec.ttt_optimizer,
+                                    eval_fold=spec.eval_fold,
                                     **_provenance(spec),
                                 )
                                 # Incompatible cells, and joint cells for tasks that cannot be a
@@ -610,11 +634,12 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
         "val_mean_sim": summary.get("val_mean_sim"),
     }
 
-    rows = eval_rows(ep.test, spec.instance_cap)
+    scored = ep.idx(spec.eval_fold)
+    rows = eval_rows(scored, spec.instance_cap)
     fold = {
-        "n_test_fold": len(ep.test),
+        "n_test_fold": len(scored),
         "n_eval": len(rows),
-        "test_fold_sha": ep.fold_sha("test"),
+        "test_fold_sha": ep.fold_sha(spec.eval_fold),
     }
     if spec.instance_cap is None and fold["n_eval"] != fold["n_test_fold"]:
         raise AssertionError(f"uncapped run scored {fold['n_eval']} of {fold['n_test_fold']}")
