@@ -1,0 +1,135 @@
+# Select the D-MPNN's split point by the PAPER's hyperparameter-selection protocol.
+#
+# THIS IS SELECTION, NOT A HEADLINE. Nothing measured here may be quoted as a result -- its only
+# output is a split point, which docs/19 will then freeze and transport to endpoints, splits and
+# seeds this run never touched. Same device as dmpnn_aqsoldb_recipe.yaml, and the reason there is
+# no pre-registration guard on this stage: selection is allowed to search. The guard belongs on
+# the transport run.
+#
+# WHY THIS RUN EXISTS. docs/15 chose the D-MPNN split point (2,0) on G_self -- the paper's
+# Equation (2) gain relative to the SAME model unadapted. G_self is a ratio against each model's
+# own baseline, so it rewards a weak baseline, and on this very grid it picked the weakest of the
+# five shapes. At the frozen lambda=1, K=10 (results/dmpnn_aqsoldb_recipe.jsonl, n=6 per cell):
+#
+#     split point   unadapted MAE   adapted MAE   G_self
+#       (3,2)           0.9636         0.9924      -2.99
+#       (2,1)           0.9727         1.0035      -3.17
+#       (3,1)           0.9857         1.0074      -2.21
+#       (2,0) <-chosen  1.1676         1.1404      +2.33
+#       (3,0)           1.1779         1.1788      -0.08
+#
+# (3,2)'s UNADAPTED model beats (2,0)'s ADAPTED model by 13%, and by 21% on the umap split. So the
+# frozen recipe ranks first on G_self and last on adapted MAE. This run re-selects on G_best.
+#
+# THE SELECTION CRITERION IS THE PAPER'S G_best, DECLARED IN ADVANCE. Equation (2):
+# G_best = 100% * (MAE_best - MAE_TTT) / MAE_best, where MAE_best is "the lowest unadapted MAE of
+# any model in the grid", taken at the same endpoint, split and seed. Because that denominator is
+# shared across the grid, ranking on G_best is ranking on adapted MAE -- it is indifferent to WHERE
+# a model's capacity came from, which is what makes it valid under the confound described below,
+# while G_self is not. G_self is recorded alongside it so the inversion is on the record.
+# scripts/max_gain.py already computes all three gains plus the null_random floor through the
+# identical argmax; no new metric is introduced anywhere.
+#
+# THE PROTOCOL IS THE PAPER'S, NOT A NEW ONE. sections/02-methods.tex, "Hyperparameter selection
+# protocol": the hyperparameters "were selected once on a single development endpoint, AqSolDB,
+# using its validation folds (seeds 0-2; random, scaffold and UMAP splits), and then applied
+# unchanged". Every axis below follows that sentence. Two consequences worth stating: `eval_fold:
+# val` means no test label is touched by the selection (the paper's own open decision asks for
+# exactly this), and because the protocol uses ONE development endpoint, `lipophilicity` and
+# `mdr1_er_fang` stay genuinely held out for the transport run, as docs/15 section 5 requires.
+#
+# THE GRID IS THE PAPER'S SEVEN SPLIT POINTS, not a new one: the capacity-conserving series
+# (1,3) (2,2) (3,1) (4,0) plus the d_head=0 series (1,0) (2,0) (3,0) that the paper added "to
+# isolate the effect of encoder depth". docs/15's grid used (2,1)/(3,2) and deliberately omitted
+# (2,2); this run instead matches the paper exactly so the D-MPNN results sit beside the MLP's.
+# depth=1 is valid and gives zero message-passing updates -- a meaningful anchor, not an error.
+#
+# THE ENCODER STAYS WEIGHT-TIED -- the Chemprop/CheMeleon architecture the paper cites (their
+# released checkpoint has exactly one shared message matrix). The paper's DEFINITION holds
+# identically (total depth d_enc + d_head = 4, split point = (d_enc, d_head)); what does NOT carry
+# over is the parameter-conservation CONSEQUENCE, because message passing reuses one matrix at
+# every iteration, so the encoder is 205,800 parameters at depth 1, 2, 3 and 4 alike:
+#
+#     split point   MLP enc / aux head      MLP total   D-MPNN enc / aux head   D-MPNN total
+#       (4,0)       1,837,056 /     513     1,837,569   205,800 /     301         206,101
+#       (3,1)       1,574,400 / 263,169     1,837,569   205,800 /  90,601         296,401
+#       (2,2)       1,311,744 / 525,825     1,837,569   205,800 / 180,901         386,701
+#       (1,3)       1,049,088 / 788,481     1,837,569   205,800 / 271,201         477,001
+#
+# So along the conserving series the GNN's total capacity grows 2.3x, and a difference along it
+# mixes split point with head capacity. The COMPENSATING VIRTUE is that the (k,0) series is here
+# EXACTLY constant in capacity (206,101 at every depth), so it varies receptive field and nothing
+# else -- cleaner than the MLP's (k,0) series, which does change capacity (1,049,088 -> 1,837,056).
+# The two series therefore decompose a tied graph encoder into pure receptive field and pure head
+# capacity. Untying the message matrix would conserve parameters to 0.23% but would stop being the
+# published D-MPNN and would orphan ~97k existing dmpnn rows; it was considered and rejected.
+#
+# K IS SWEPT {10, 30} because the two sources disagree and the disagreement is measured, not
+# assumed: the paper's selected recipe is K=30, while docs/15 section 3 froze K=10 for the GNN
+# after K=30 drove the null_random floor to -8.4% pooled and -27% to -40% on branched shapes. The
+# split point is being re-selected, and K was chosen at the old split point, so re-confirming it
+# here on validation folds costs one extra TTT cell per trunk and removes that confound.
+#
+# lambda IS NOT RE-SELECTED. It stays at the paper's 1.0. docs/15 section 4 already declined this
+# grid's own lambda maximum, and docs/13 section 10 is explicit that re-selecting an axis now would
+# be selection on the re-run.
+#
+# EPOCHS 200, NOT THE PAPER'S 60, and this is the one place the run departs from Table S2's "Fixed
+# for every run" row. It is a measured departure, not a preference: in results/dmpnn_transport.jsonl
+# the 60-epoch cap is BINDING for the graph encoder -- 53 of 90 cells (59%) reached it, 52 of those
+# 53 had their best epoch at >= 48, and the curves show cells whose best epoch IS the final epoch
+# with validation loss still falling (lipophilicity/random/seed3: 0.3320 -> 0.2882 -> 0.2799 at
+# epoch 59). Per endpoint: lipophilicity 24/30 (80%), mdr1 20/30 (67%), aqsoldb 9/30 (30%). The
+# frozen (2,0) is the worst offender, at 30/96 and a mean best epoch of 37.7 against (3,2)'s 20.9.
+# CheMeleon's SI section S5 corroborates the reading: fine-tuning FROM PRETRAINED WEIGHTS reaches
+# minimum validation loss "within fewer than 10 epochs", so a from-scratch graph encoder needing
+# more than 60 is expected. patience stays 12, so patience does the stopping, not the cap.
+# `epochs` is a provenance field, so this cannot resume into any existing file -- by design.
+#
+# aux_tasks is [clogp, null_random]: the same list, hence the same alphabetical head prefix, as the
+# transport config. Under `joint` the trunk is trained through the aux head, so a task built ahead
+# of `clogp` or `null_random` would change both trunks (CLAUDE.md, prefix(objective)).
+#
+# GNN runs are CUDA-NONDETERMINISTIC (index_add_ atomics). Verify by record-schema identity and
+# resume idempotency -- a re-run appends 0 lines -- never by golden values, and quote pooled means
+# over trained models only, never a single cell (docs/15 section 9.2).
+#
+# 7 split points x 2 aux x 3 seeds x 3 splits = 126 trained models, 252 TTT cells on validation
+# folds. ~3-4 GPU-h, ~1 h wall sharded by seed.
+
+name: dmpnn_arch_select
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+# The selection scores the VALIDATION fold -- no test label is touched. Recorded on every row and
+# guarded: run_sun refuses to mix eval folds in one file.
+eval_fold: val
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+# The paper's seven split points: the conserving series plus the d_head=0 encoder-depth series.
+architectures:
+  dmpnn: [[4, 0], [3, 1], [2, 2], [1, 3], [3, 0], [2, 0], [1, 0]]
+
+# 300, the graph-encoder convention (docs/15 section 1). No width axis: the paper sweeps none for
+# the MLP, and adding one only for the GNN would be a local invention.
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10, 30]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 200
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

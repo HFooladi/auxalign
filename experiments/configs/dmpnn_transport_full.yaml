@@ -1,0 +1,93 @@
+# SUPERSEDED BEFORE IT EVER RAN -- do not launch this. Kept only as the record of what docs/15's
+# frozen recipe would have been at whole-fold / no-refit, and as the other arm of the comparison.
+# `experiments/configs/dmpnn_transport_arch.yaml` (docs/19 Stage 3) replaces it, and carries the
+# (2,0) split point below as a continuity arm so nothing is lost.
+#
+# TWO REASONS IT IS SUPERSEDED, both measured after it was written:
+#
+#  1. `epochs: 60` is BINDING for the graph encoder, not slack. In results/dmpnn_transport.jsonl,
+#     53 of 90 cells (59%) reached the cap, 52 of those 53 had their best epoch at >= 48, and the
+#     curves show cells whose best epoch IS the final epoch with validation loss still falling
+#     (lipophilicity/random/seed3: 0.3320 -> 0.2882 -> 0.2799 at epoch 59). Per endpoint:
+#     lipophilicity 24/30 (80%) -- the endpoint docs/15 section 5 named as THE FALSIFIER -- mdr1
+#     20/30, aqsoldb 9/30. So this config would re-measure undertrained models at whole fold.
+#
+#  2. The split point (2,0) was selected on G_self, the paper's Equation (2) gain relative to the
+#     same model unadapted. That is a ratio against each model's own baseline, so it rewards a weak
+#     baseline, and on docs/15's own grid it picked the weakest of the five shapes: at lambda=1,
+#     K=10, (3,2)'s UNADAPTED model beats (2,0)'s ADAPTED model by 13% (0.9636 vs 1.1404), and by
+#     21% on the umap split. docs/19 re-selects on the paper's G_best instead.
+#
+# ---- the original header follows, unchanged ----
+#
+# dmpnn_transport, scored on the WHOLE test fold and with the main head left as training put it.
+# Identical to dmpnn_transport.yaml except `name`, `instance_cap` and `refit_main_head`.
+#
+# WHY THIS RUN EXISTS. results/dmpnn_transport.jsonl cannot enter the paper on two counts, both of
+# which `make artifacts` now refuses:
+#
+#   * it capped every cell at 256 test molecules (`instance_cap: 256`), and the paper reports whole
+#     folds only (CLAUDE.md, "the paper reports whole-fold measurements only", 2026-11-08;
+#     `record_gates.assert_whole_fold`). A capped row cannot be rescaled into a whole-fold one.
+#   * it predates the 2026-11-15 amendment, so its main head was refit by ridge regression after
+#     training and its rows carry no `main_head_fit` field at all
+#     (`record_gates.assert_main_head_fit`).
+#
+# Nothing else changes: same three endpoints, same splits, same seeds, same frozen recipe. A new
+# `name` because `instance_cap` is a provenance field and the guard refuses to mix it into the
+# capped file; the capped ridge run stays on disk as the other arm of the comparison.
+#
+# THE RECIPE IS THE ONE docs/15 §4 FROZE AND IS NOT RE-SELECTED HERE: architecture (2,0),
+# lambda 1.0, K=10 at lr 1e-3, instance, trunk-only, joint, hidden 300. The selection stage
+# (dmpnn_aqsoldb_recipe) was itself capped and ridge-refit; its *selection* stands as history,
+# exactly as docs/12's does for the MLP screens, and is not redone.
+#
+# `aux_tasks` is [clogp, null_random] -- the same list, so the same head prefix, as
+# dmpnn_transport.yaml and paper_main_full.yaml. Do not add a task here: under `joint` the trunk is
+# trained through the aux head, and a head built alphabetically ahead of `clogp` or `null_random`
+# would change both trunks (CLAUDE.md, `prefix(objective)`).
+#
+# THIS IS A RE-MEASUREMENT OF A COMPLETED PRE-REGISTERED RUN, NOT A NEW PREDICTION. docs/15 §5's
+# predictions were scored in §7.2 against the capped ridge run. What this run can change is the
+# size of each number; what it is expected to leave alone is §7.3's conclusion, which rests on MAE
+# and the tail asymmetry. Two reasons a row here will NOT match its capped twin, neither of them a
+# bug: the scored subset differs (the cap), and GNN runs are CUDA-nondeterministic
+# (`index_add_`, docs/15 §9) -- twelve cells run twice at identical settings were never bitwise
+# equal and moved the gain by 0.76 points on average. So there is no row-by-row gate against the
+# old file, unlike the MLP's no-refit re-run; verify by record-schema identity and resume
+# idempotency, and quote pooled means only, never a single cell.
+#
+# 90 cells over 90 trained models. The capped run took ~1 GPU-h; training cost is unchanged
+# (~19 s/model on AqSolDB) and only the TTT cells grow, in proportion to fold size over 256.
+
+name: dmpnn_transport_full
+endpoints: [aqsoldb, lipophilicity, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  dmpnn: [[2, 0]]
+
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+# The main head is left as training put it (amended 2026-11-15, as in paper_main_full.yaml).
+# Recorded on every row as main_head_fit ("sgd" here).
+refit_main_head: false
+record_curves: true
