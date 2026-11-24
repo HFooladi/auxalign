@@ -81,7 +81,8 @@ if [[ "${2:-}" == "--status" ]]; then
     last=$([[ -f "$SHARDS/seed${sd}/run.log" ]] && date -r "$SHARDS/seed${sd}/run.log" +%H:%M:%S || echo "-")
     printf "  seed%-3s %6d rows  %-11s last write %s\n" "$sd" "$n" "$alive" "$last"
   done
-  awk -v t="$tot" -v T="$TARGET" 'BEGIN{printf "  total %d/%d (%.1f%%)\n", t, T, T>0?100*t/T:0}'
+  # Plain if/else rather than a ternary: this host's awk rejects `T>0?x:y` inside printf args.
+  awk -v t="$tot" -v T="$TARGET" 'BEGIN{p=0; if (T>0) p=100*t/T; printf "  total %d/%d (%.1f%%)\n", t, T, p}'
   exit 0
 fi
 
