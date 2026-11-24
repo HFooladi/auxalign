@@ -1,0 +1,96 @@
+# Transport the D-MPNN's re-selected split point (docs/19 section 4) to endpoints the selection
+# never saw, on the WHOLE test fold, with the main head left as training put it.
+#
+# PROTOCOL IS PRE-REGISTERED in docs/19_dmpnn_architecture.md sections 4-6, committed before this
+# runs. scripts/run_dmpnn_arch.sh refuses to launch until that file is committed and clean -- the
+# commit timestamp is the only thing separating "frozen in advance" from "written up afterwards".
+#
+# THE RECIPE IS FROZEN AND IS NOT RE-SELECTED HERE: split point (2,2), lambda 1.0, K=10 at
+# lr 1e-3, instance, encoder-only, joint, hidden 300, epochs 200 / patience 12.
+#
+# WHY (2,2) AND NOT docs/15's (2,0). The selection stage (dmpnn_arch_select, AqSolDB validation
+# folds, seeds 0-2, the paper's seven split points) found (2,0) to be 19% worse than the best
+# available split point as a predictive model -- unadapted validation MAE 0.8950 against (2,2)'s
+# 0.7525, with the same ordering on all three splits. docs/15 chose it on G_self, a ratio against
+# each model's own baseline, which rewards a weak baseline; docs/19 section 1 is the diagnosis.
+#
+# (2,2) over (3,1) IS A TIE-BREAK, NOT A MEASURED WIN. The two are unseparable: paired per-cell
+# difference -0.00009 +- 0.01675, i.e. 0.011% of the MAE, against the 2.46% run-to-run difference
+# docs/15 section 9.2 measured for this encoder. (2,2) is taken because it is the PAPER's own
+# selected split point, so this run differs from the paper's selected recipe in exactly one axis --
+# the step budget -- and a reader comparing encoders need not wonder whether the split point did it.
+#
+# K=10 AND NOT THE PAPER'S K=30, on the floor, against this run's own better signal. At (2,2),
+# K=30 gives the better cLogP number (-1.25% vs -2.61%) and the better adapted MAE (0.7606 vs
+# 0.7707). It is declined because the noise control collapses there: the null_random floor at
+# (2,2)/K=30 is -32.94%, against -2.78% at K=10. docs/15 section 5 registered a floor within +-1.5%
+# as the condition that makes a result interpretable, and a step budget costing a third of the MAE
+# when adapting on pure noise does not meet it. lambda is NOT re-selected; it stays at the paper's 1.
+#
+# THE (2,0) CONTINUITY ARM IS NOT OPTIONAL. It runs beside (2,2) so the new result and docs/15's are
+# comparable inside one file -- split point is a key field, so the two coexist without colliding --
+# and because docs/19 section 5 prediction 4 is specifically that (2,0) will show a LARGER G_self
+# than (2,2) on every endpoint. That is the prediction which would vindicate sections 1-3, and it
+# cannot be tested without running both shapes at the same seeds, splits and epoch budget.
+#
+# `aqsoldb` is the development endpoint for this recipe and is labelled as such wherever it appears;
+# its seeds 0-2 overlap the selection stage, though on the VALIDATION fold rather than this one.
+# `lipophilicity` and `mdr1_er_fang` were never touched by the selection. `lipophilicity` is the
+# endpoint docs/15 section 5 named as the falsifier for the paper's generality claim.
+#
+# SEEDS 0-4: the paper's five, so the Methods sentence "Each model was trained from five random
+# seeds (0--4)" stays true for this arm too. GNN run-to-run noise is absorbed the way the paper
+# already absorbs it -- the intervals resample TRAINED MODELS, and docs/15 section 9.2 measured that
+# between-model variance already contains the nondeterminism. If a fresh-seed confirmation arm is
+# wanted, seeds 5-9 in a separate file is the docs/12 screen-then-confirm pattern; atomics stay on.
+#
+# WHOLE FOLD AND NO REFIT, so the rows are paper-eligible: instance_cap null (CLAUDE.md, "the paper
+# reports whole-fold measurements only"; record_gates.assert_whole_fold) and refit_main_head false
+# (the 2026-11-15 amendment; record_gates.assert_main_head_fit). results/dmpnn_transport.jsonl is
+# neither, which is why it cannot enter the paper and this file replaces it.
+#
+# aux_tasks is [clogp, null_random] -- the same list, hence the same alphabetical head prefix, as
+# both dmpnn_transport.yaml and dmpnn_arch_select.yaml. Under `joint` the trunk is trained through
+# the aux head, so a task built ahead of either name would change every trunk (CLAUDE.md,
+# prefix(objective)). Do not add one here.
+#
+# GNN runs are CUDA-NONDETERMINISTIC (index_add_ atomics): verify by record-schema identity and
+# resume idempotency (a re-run appends 0 lines), never by golden values, and quote pooled means over
+# trained models only -- NO single D-MPNN cell may be quoted (docs/15 section 9.2).
+#
+# 2 split points x 2 aux x 3 endpoints x 3 splits x 5 seeds = 180 cells over 180 trained models.
+
+name: dmpnn_transport_arch
+endpoints: [aqsoldb, lipophilicity, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+# Test folds here -- the selection scored `val` and is in its own file, which the eval_fold guard
+# enforces rather than trusts.
+eval_fold: test
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+# The frozen (2,2) plus the (2,0) continuity arm. Nothing else: the grid was searched in Stage 1.
+architectures:
+  dmpnn: [[2, 2], [2, 0]]
+
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 200
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true
