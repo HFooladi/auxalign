@@ -608,3 +608,58 @@ fix the head fit first rather than exclude a sixth of its cells. It is also a ca
 endpoint reads negative at all, and that is untested.
 
 Max `n_epochs` 136 of the 200 budget, 0 of 176 cells at the cap, so §3.1's truncation stays fixed.
+
+---
+
+# 10. The nine-endpoint dose-response run (pre-registered; written before it ran)
+
+`experiments/configs/dmpnn_dose_response.yaml`: §4's recipe at the **six endpoints not yet
+measured**, seeds 0–4, 180 cells. §7.4 item 1 named this run.
+
+**Why.** §7.3 and §9.3 found Spearman(\|r\|, $G_{\mathrm{self}}$) = **−1.00** at (2,2) in both
+arms, against **+1.00** for the MLP on the same three endpoints and **+0.90** for the MLP across all
+nine (`docs/15` §8.3). But at n = 3 Spearman can take only four values, and −1.00 means no more than
+"the order came out exactly backwards". Nine points make it a statistic rather than an anecdote:
+two-sided significance at n = 9 needs \|ρ\| ≥ 0.683.
+
+**Six, not nine, to avoid duplicate cells.** `aqsoldb`, `lipophilicity` and `mdr1_er_fang` are
+already measured at this recipe, split point and seeds in `results/dmpnn_transport_arch.jsonl`.
+Re-running them would write cells with identical `SUN_KEY_FIELDS` and identical provenance into a
+second file, and since this encoder is nondeterministic the copies would differ — which is what
+`record_gates.dedup_cells` exists to catch. The nine-point statistic reads six endpoints from the
+new file and three from the transport run, **all at seeds 0–4 on shifted splits**, so every endpoint
+rests on ten trunks. The originals' seeds 5–9 are deliberately *not* folded in: twenty trunks
+against ten would weight three endpoints above the other six.
+
+The axis the six add: `hlm_fang` 0.48, `rlm_fang` 0.42, `solubility_fang` 0.35, `caco2_wang` 0.33,
+`ld50_zhu` 0.22, `clearance_microsome` 0.09. With the measured three the nine run 0.04 to 0.72.
+`clearance_microsome` is the sharpest single new test: at \|r\| = 0.09 the inversion predicts it
+behaves like `mdr1_er_fang` (+4.38%), while the MLP's dose-response predicts nothing at all.
+
+**This is a screen, not a confirmed result.** Seeds 0–4 only. If one of the six comes back positive
+and interesting it earns its own fresh-seed arm, exactly as `mdr1_er_fang` did in §8.
+
+Predicted, before the run:
+
+1. **Spearman(\|r\|, $G_{\mathrm{self}}$) over all nine endpoints at (2,2) is ≤ 0**, against the
+   MLP's +0.90. The inversion generalizes beyond three points. (Ties at \|r\| = 0.42 —
+   `lipophilicity` and `rlm_fang` — take average ranks.)
+2. **It reaches \|ρ\| ≥ 0.683**, i.e. two-sided p < 0.05 at n = 9. This is the bolder half of
+   prediction 1 and is registered separately because it is genuinely uncertain: a real but noisy
+   inversion could easily land at −0.5.
+3. **`clearance_microsome` (\|r\| = 0.09) shows positive $G_{\mathrm{self}}$.**
+4. **`hlm_fang` (\|r\| = 0.48) shows $G_{\mathrm{self}} \le +1\%$.**
+5. **At least one of the six has a CI excluding zero *and* a favourable tail** (> 55% helped,
+   harm/benefit < 0.95) — `mdr1_er_fang` is not unique.
+6. **The `null_random` floor stays within ±4% on all six**, as in §9.
+7. **No cell reaches the 200-epoch budget.**
+8. **If the §9.4 aux-head instability recurs, it is on `ld50_zhu`** — the largest of the six, where
+   §9.4's account (the deeper head fails on the largest, widest-range endpoint) says it should be.
+   The three small endpoints showing it instead would falsify that account.
+
+**What falsifies the inversion:** prediction 1. A Spearman of ≥ +0.3 over nine endpoints would mean
+the reversal was a three-point artifact, that the graph encoder merely *attenuates* the MLP's
+dose-response rather than reversing it, and that §7.3 and §9.3 must be rewritten rather than
+extended. A value between 0 and +0.3 would mean the axis is simply absent on this encoder — the
+`docs/15` §7.3 position — with §9.3's `mdr1_er_fang` benefit standing as a single-endpoint result
+that the axis does not explain.

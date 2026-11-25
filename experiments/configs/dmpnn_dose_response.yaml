@@ -1,0 +1,95 @@
+# Complete the nine-endpoint dose-response axis for the graph encoder, at the frozen recipe.
+#
+# PROTOCOL IS PRE-REGISTERED in docs/19_dmpnn_architecture.md section 10, committed before this
+# runs. scripts/run_dmpnn_arch.sh refuses to launch until that file is committed and clean.
+#
+# THE RECIPE IS NOT RE-SELECTED, RE-TUNED OR RE-INTERPRETED: split point (2,2), lambda 1.0, K=10 at
+# lr 1e-3, instance, encoder-only, joint, hidden 300, epochs 200 / patience 12, test folds, whole
+# fold, no main-head refit. Identical to dmpnn_transport_arch.yaml except `name`, `endpoints` and
+# the absence of the (2,0) continuity arm.
+#
+# WHY IT EXISTS. docs/19 section 7.3 found the cross-endpoint ordering REVERSED relative to the
+# MLP's -- Spearman(|r_cLogP|, G_self) = -1.00 at (2,2) in both the screen and the confirmation arm,
+# against +1.00 for the MLP on the same three endpoints and +0.90 for the MLP across all nine
+# (docs/15 section 8.3). But three points cannot distinguish a reversed dose-response from
+# `mdr1_er_fang` being idiosyncratic: at n=3 Spearman can only take four values and -1.00 is simply
+# "the order happened to be exactly backwards". Section 7.4 item 1 named this run as the fix.
+#
+# SIX ENDPOINTS, NOT NINE, AND THAT IS DELIBERATE. `aqsoldb`, `lipophilicity` and `mdr1_er_fang` are
+# ALREADY measured at this exact recipe, split point and seeds in results/dmpnn_transport_arch.jsonl
+# (30 rows each at (2,2)). Re-running them here would write cells with identical SUN_KEY_FIELDS and
+# identical provenance into a second file, and because this encoder is CUDA-nondeterministic the two
+# copies would differ -- which is exactly what record_gates.dedup_cells raises on when two such
+# files are pooled. The nine-point analysis therefore reads six endpoints from this file and three
+# from dmpnn_transport_arch.jsonl, all at seeds 0-4 on shifted splits, so all nine sit on ten trunks
+# each and on identical settings. The three originals additionally have seeds 5-9 in
+# dmpnn_transport_arch_confirm.jsonl; those are NOT folded into the nine-point statistic, because
+# putting twenty trunks against ten would weight three endpoints more heavily than the other six.
+#
+# THE SIX, WITH THE |r_cLogP| THEY ADD TO THE AXIS (paper tab:endpoints):
+#   hlm_fang            0.48    3,087 molecules, test fold 310
+#   rlm_fang            0.42    3,054                     306
+#   solubility_fang     0.35    2,173                     218
+#   caco2_wang          0.33      820                      82   <- smallest; widest CI expected
+#   ld50_zhu            0.22    7,338                     735   <- largest of the six
+#   clearance_microsome 0.09    1,088                     110   <- second-lowest |r| OVERALL
+# Combined with the measured three (aqsoldb 0.72, lipophilicity 0.42, mdr1_er_fang 0.04) the axis
+# runs 0.04 to 0.72 with nine points. `clearance_microsome` is the sharpest single new test: at
+# |r| = 0.09 the inversion predicts it should behave like `mdr1_er_fang` (+4.38%), while the MLP's
+# dose-response predicts it should behave like nothing at all.
+#
+# NO (2,0) ARM. The question here is the shape of the axis at the FROZEN recipe, and the comparison
+# it is made against -- the MLP's +0.90 over nine endpoints -- is itself at the MLP's own (2,2).
+# Whether the inversion depends on the split point is a different question, and docs/19 section 7
+# already answers it at three endpoints.
+#
+# SEEDS 0-4 ONLY, i.e. this is a SCREEN, not a confirmed result. If one of the six comes back
+# positive and interesting it earns its own fresh-seed arm at seeds 5-9, exactly as `mdr1_er_fang`
+# did in section 8. Nothing measured here should be quoted as confirmed.
+#
+# aux_tasks stays [clogp, null_random] -- the same list, hence the same alphabetical head prefix, as
+# every other config in this series. Under `joint` the trunk is trained through the aux head, so a
+# task built ahead of either name would change every trunk (CLAUDE.md, prefix(objective)).
+#
+# WATCH FOR THE SECTION 9.4 INSTABILITY. The (2,2) aux head failed to beat its validation floor in
+# 5 of 30 `aqsoldb` cells across the two earlier arms, and in 0 of 60 cells on the other two
+# endpoints. `ld50_zhu` is the largest of the six and the natural place for it to recur; a cell
+# whose cLogP loss sits at or above its floor is uninterpretable and is excluded from headline
+# tables (CLAUDE.md), so the count matters and is reported.
+#
+# GNN runs are CUDA-NONDETERMINISTIC: verify by record-schema identity and resume idempotency, never
+# by golden values, and quote pooled means over trained models only -- no single cell.
+#
+# 6 endpoints x 3 splits x 5 seeds x 2 aux = 180 cells over 180 trained models.
+
+name: dmpnn_dose_response
+endpoints: [hlm_fang, rlm_fang, solubility_fang, caco2_wang, ld50_zhu, clearance_microsome]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+eval_fold: test
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  dmpnn: [[2, 2]]
+
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 200
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

@@ -47,6 +47,9 @@ case "$NAME" in
   # The fresh-seed confirmation arm (docs/19 section 8). Gated: its predictions must be on the
   # record before it runs, exactly like the transport run it confirms.
   dmpnn_transport_arch_confirm) PREREG="docs/19_dmpnn_architecture.md" ;;
+  # The nine-endpoint dose-response screen (docs/19 section 10). Gated: its predictions
+  # must be on the record before it runs.
+  dmpnn_dose_response)   PREREG="docs/19_dmpnn_architecture.md" ;;
   *) echo "unknown config '$NAME': add it to the PREREG case so the gate is explicit" >&2; exit 1 ;;
 esac
 
