@@ -1,0 +1,79 @@
+# The nine endpoints at the re-selected readout: pool = norm.
+#
+# PROTOCOL IS PRE-REGISTERED in docs/20_graph_readout.md section 6, committed before this runs.
+# scripts/run_dmpnn_arch.sh refuses to launch until that file is committed and clean.
+#
+# THE READOUT WAS CHOSEN ON VALIDATION FOLDS, by the paper's protocol, in
+# dmpnn_pool_val_{sum,norm} against dmpnn_arch_select's mean arm: AqSolDB alone, seeds 0-2, all
+# three splits, criterion declared in advance as lowest unadapted VALIDATION MAE paired per
+# (split, seed). Result: norm -5.81% [-2.92, -8.64] against mean, better in 8 of 9 cells; sum
+# -2.98% [+0.74, -6.03], interval containing zero; norm also beats sum directly. The earlier
+# test-fold run (dmpnn_pool_{sum,norm}, -8.24%) agrees in direction but did NOT choose, because
+# choosing on it would be selecting on test outcomes.
+#
+# NOTHING ELSE IS RE-SELECTED. Split point (2,2), lambda 1.0, K=10 at lr 1e-3, instance,
+# encoder-only, joint, hidden 300, epochs 200 / patience 12, test folds, whole fold, no main-head
+# refit, seeds 0-4. Re-opening the split point or K at a new readout would be a cross-product and
+# selection on the re-run, which docs/13 section 10 refuses.
+#
+# WHAT IT IS FOR. Every D-MPNN number in docs/15 and docs/19 was measured at mean. Those
+# comparisons are internally valid -- the readout was identical across every arm -- but the recipe
+# is now known not to be the best available, and the AUXILIARY TASK IS FIT ~11x BETTER under norm
+# (val cLogP loss 0.1045 -> 0.0095 on a floor of ~1.18). That matters mechanically rather than
+# cosmetically: the TTT gradient IS the aux residual, so shrinking it by an order of magnitude acts
+# directly on the quantity under study. docs/15 section 8.2's own argument -- "a trunk that already
+# encodes lipophilicity has little to learn from a lipophilicity gradient" -- predicts the benefit
+# should SHRINK here.
+#
+# THE TRANSPORT HAZARD, STATED RATHER THAN ASSUMED. The readout was selected on AqSolDB, whose
+# label (logS) is size-dependent, so AqSolDB is the most favourable possible case for a
+# size-respecting readout. Four of the nine endpoints are intensive or ratio-valued -- mdr1_er_fang
+# is a log efflux RATIO, hlm/rlm are log clearances -- where size has no comparable reason to help.
+# This is the same hazard docs/13 section 2 recorded for lambda, where AqSolDB's optimum made LD50
+# 3.55% WORSE. The mitigation is that per-endpoint unadapted MAE is reported at BOTH readouts, so a
+# failure to transport is visible instead of buried in a pooled mean.
+#
+# The mean-pooled comparison arm already exists at matched settings and is not re-run:
+# results/dmpnn_transport_arch.jsonl ((2,2), seeds 0-4) for aqsoldb, lipophilicity and
+# mdr1_er_fang, and results/dmpnn_dose_response.jsonl for the other six.
+#
+# aux_tasks stays [clogp, null_random]: same alphabetical head prefix as every config in this
+# series (CLAUDE.md, prefix(objective)).
+#
+# GNN runs are CUDA-NONDETERMINISTIC: verify by record-schema identity and resume idempotency, never
+# by golden values; pooled means over trained models only, no single cell.
+#
+# 9 endpoints x 3 splits x 5 seeds x 2 aux = 270 cells over 270 trained models.
+
+name: dmpnn_norm_nine
+endpoints: [aqsoldb, hlm_fang, lipophilicity, rlm_fang, solubility_fang, caco2_wang, ld50_zhu, clearance_microsome, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+eval_fold: test
+pool: norm
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  dmpnn: [[2, 2]]
+
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 200
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

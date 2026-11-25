@@ -120,3 +120,72 @@ consistent with §9.4's story — an aux head struggling against a readout that 
 - **`sum` is not ruled out as a representation**, only as a drop-in at this learning rate. Its
   interval includes zero and it trains to an earlier best epoch (23.6 against 34.5), both
   consistent with a scale problem rather than a representational one.
+
+---
+
+## 6. The readout, chosen on validation folds, and the nine-endpoint run (pre-registered)
+
+§2's margin was measured on **test** folds, so it could not choose the readout — that would be
+selecting on test outcomes, which `sections/02-methods.tex`'s own open-decision note refuses.
+`dmpnn_pool_val_{sum,norm}` re-chose it under the paper's protocol as written: AqSolDB alone, its
+**validation** folds, seeds 0–2, all three splits, criterion declared in advance as lowest unadapted
+validation MAE paired per `(split, seed)`. The `mean` arm was not re-run — `dmpnn_arch_select`
+already holds the identical grid.
+
+| comparison (validation folds, paired, n=9) | MAE reduction | 95% CI | better in |
+|---|---|---|---|
+| **`norm` vs `mean`** | **+5.81%** | **[+2.92, +8.64]** | 8/9 |
+| `sum` vs `mean` | +2.98% | [−0.74, +6.03] | 7/9 |
+| `norm` vs `sum` | +2.86% | [+1.61, +4.13] | 8/9 |
+
+Unadapted validation MAE: `mean` 0.7525, `sum` 0.7316, **`norm` 0.7097**. The validation margin is
+smaller than the test-fold one (+5.81% against +8.24%) and in the same direction, and it clears both
+zero and this encoder's 2.46% run-to-run noise. **`norm` is frozen.** `sum`'s interval contains zero
+on both folds, so it is declined.
+
+Validation cLogP loss against a floor of ~1.18: `mean` 0.1045, `sum` 0.0119, **`norm` 0.0095** — an
+**11× better auxiliary fit**.
+
+`experiments/configs/dmpnn_norm_nine.yaml` transports it to all nine endpoints at seeds 0–4 on test
+folds, against the nine already measured at `mean`. Nothing else is re-selected.
+
+### Why this is a real test rather than a cosmetic re-run
+
+The TTT gradient **is** the auxiliary residual. Fitting cLogP 11× better shrinks it by an order of
+magnitude, which acts directly on the quantity under study — and `docs/15` §8.2's own argument ("a
+trunk that already encodes lipophilicity has little to learn from a lipophilicity gradient")
+predicts the benefit should **shrink**. So this run can move `docs/19`'s conclusions, not just its
+decimals.
+
+### Predicted, before the run
+
+Registered as **intervals, not signs**. `docs/19` §11.1 is the reason: "Spearman ≤ 0" was satisfied
+by −0.176 while meaning *no relationship*, and "`clearance_microsome` shows positive
+$G_{\mathrm{self}}$" was satisfied by +0.16% sitting on its own floor. A one-sided threshold on a
+quantity whose null value is zero is not a test.
+
+1. **`norm` improves the extensive labels.** Paired MAE reduction with a CI excluding zero on
+   `aqsoldb` *and* `solubility_fang` (both solubilities, both size-dependent).
+2. **It does not transport to the ratio label.** On `mdr1_er_fang` (log efflux ratio) the paired
+   interval **contains zero** and the point estimate is **below +3%**. This is the transport hazard
+   named above, and it is registered as a prediction rather than a caveat.
+3. **The auxiliary fit improves on all nine**, including the endpoints where the main task does not.
+   cLogP's atom-additivity is a property of cLogP, not of the endpoint, so this should be universal
+   — and it is the cleanest test of §3's mechanism.
+4. **The pooled benefit shrinks.** Pooled $G_{\mathrm{self}}$ across nine endpoints lands in
+   **[−1.0%, +1.0%]**, below the `mean` arm's +1.39% [+0.27, +2.51].
+5. **`mdr1_er_fang`'s benefit survives**, $G_{\mathrm{self}}$ with a CI excluding zero. It is the
+   least readout-sensitive label by prediction 2, so this is where the §9/§11 result should hold.
+   **This is the key prediction**: it is the only positive in the whole graph-encoder arm.
+6. **The dose-response stays absent**: \|Spearman(\|r\|, $G_{\mathrm{self}}$)\| **< 0.683** over the
+   nine, i.e. still not significant at n = 9.
+7. **No cell reaches the 200-epoch budget.**
+
+**What would overturn §11.2:** prediction 6 failing with a *positive* ρ ≥ 0.683 — the MLP's
+dose-response appearing on the graph encoder once its readout matches the aux task's functional
+form. That is not what I expect, but it is the outcome that would most change the paper.
+
+**What would overturn §9.3 and §11.2's surviving claim:** prediction 5 failing. If
+`mdr1_er_fang` loses its interval at a better readout, the graph-encoder arm becomes a clean null on
+all nine endpoints — simpler than the current story, and closer to `docs/15` §7.3 than anything
+since.

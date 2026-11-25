@@ -55,6 +55,8 @@ case "$NAME" in
   dmpnn_pool_sum|dmpnn_pool_norm) PREREG="" ;;
   # Readout SELECTION on validation folds (docs/20). Ungated: selection may search.
   dmpnn_pool_val_sum|dmpnn_pool_val_norm) PREREG="" ;;
+  # Nine endpoints at the re-selected readout (docs/20 section 6). Gated.
+  dmpnn_norm_nine)       PREREG="docs/20_graph_readout.md" ;;
   *) echo "unknown config '$NAME': add it to the PREREG case so the gate is explicit" >&2; exit 1 ;;
 esac
 
