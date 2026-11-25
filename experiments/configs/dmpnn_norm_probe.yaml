@@ -1,0 +1,71 @@
+# The probe arm at norm: the production baseline the paper's G_prod is measured against.
+#
+# PROTOCOL IS PRE-REGISTERED in docs/20_graph_readout.md section 8, committed before this runs.
+#
+# WHY IT EXISTS. The paper reports THREE gains (Eq. 2). dmpnn_norm_nine supports two: G_self and
+# G_best. G_prod -- "does the whole recipe beat current practice?" -- needs an UNADAPTED model
+# trained with NO auxiliary task, and no such arm exists at norm on any endpoint. So the
+# graph-encoder arm currently cannot be stated in the paper's own framework at all.
+#
+# A SILENT HOLE, NOW CLOSED IN THE TOOLING TOO. scripts/max_gain.py pinned its production anchor at
+# {regime: probe, depth: 2, branch_depth: 0} -- the MLP's shape. A graph encoder's default depth is
+# 3 (DEFAULT_CAPACITY), so on any D-MPNN file the anchor matched nothing and G_prod came back blank
+# behind a WARNING rather than an error. `anchor_for(encoder)` now derives it, which is why this
+# config runs (3,0) and not (2,0).
+#
+# TWO ARCHITECTURES, FOR TWO DIFFERENT QUESTIONS.
+#   (3,0) is the graph encoder's PRODUCTION shape -- the encoder's own default depth, no branch,
+#         no aux task. This is the G_prod denominator and nothing else.
+#   (2,2) is the frozen split point, run under probe so it can be compared against the SAME shape
+#         under joint. That isolates a question never asked in this project: does joint training on
+#         cLogP help the graph encoder AT ALL, separately from test-time training? Every D-MPNN
+#         number in docs/15, docs/19 and docs/20 is joint-trained, and with cLogP now fit ~7x better
+#         the answer could go either way -- more useful signal, or more distraction.
+#
+# UNDER probe THE TRUNK NEVER SEES THE AUX LOSS, so one trunk serves every aux task
+# (stats.pooled._trunk_key appends `aux` only under joint) and the aux head is fitted post-hoc.
+# That also makes this the TRANSPLANT condition CLAUDE.md calls the headline one: adapting an
+# already-trained model, which is what MolTTT and BindTTT do. `aux_weight` has a single value under
+# probe by construction.
+#
+# Everything else matches dmpnn_norm_nine exactly: pool norm, K=10 at lr 1e-3, instance,
+# encoder-only, hidden 300, epochs 200 / patience 12, test folds, whole fold, no main-head refit,
+# seeds 0-4, all nine endpoints, all three splits. Nothing is re-selected.
+#
+# GNN runs are CUDA-NONDETERMINISTIC: verify by record-schema identity and resume idempotency;
+# pooled means over trained models only.
+#
+# 9 endpoints x 3 splits x 5 seeds x 2 architectures x 2 aux = 540 cells over 270 trained models.
+
+name: dmpnn_norm_probe
+endpoints: [aqsoldb, hlm_fang, lipophilicity, rlm_fang, solubility_fang, caco2_wang, ld50_zhu, clearance_microsome, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+eval_fold: test
+pool: norm
+
+regimes: [probe]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  dmpnn: [[3, 0], [2, 2]]
+
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 200
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

@@ -312,3 +312,67 @@ withdraws the rest. The honest statement for the graph encoder is now:
 - **`random_projection_cosine` is still not recorded**, so the cross-readout cosine comparison in
   §7.4 carries the `docs/15` §8.4 caveat, though here both arms share a trunk width so the
   correction that was unavailable there is not needed.
+
+---
+
+## 8. The probe arm (pre-registered), and a duplication I should not have created
+
+### 8.1 A duplication, recorded rather than quietly dropped
+
+`dmpnn_pool_norm` (§2, exploratory) and `dmpnn_norm_nine` (§7) both measured AqSolDB at (2,2),
+`norm`, seeds 0–4, all three splits, K=10, test folds — **30 cells with identical key fields,
+identical provenance and the same readout, in two files.** That is precisely the collision
+`record_gates.dedup_cells` exists to catch, and it is the one place I did not check before launching
+after being careful about it everywhere else. Nothing is corrupted: the files are separate and the
+pooled analyses in §7 read `dmpnn_norm_nine` only. But **the two files must never be pooled**, and
+the §7 tables use the pre-registered run.
+
+It does yield one free measurement, the same natural experiment `docs/15` §9.2 ran at `mean`:
+
+| | `mean` (§9.2, 12 cells) | `norm` (30 cells) |
+|---|---|---|
+| bitwise identical | 0/12 | **0/30** |
+| `base_mae` mean \|diff\| | 2.46% | **2.14%** (max 6.91%) |
+| $G_{\mathrm{self}}$ mean \|diff\| | 0.76 pts | **0.44 pts** (max 1.61) |
+
+**The readout change did not reduce the nondeterminism**, so `docs/15` §9.2's rule stands unchanged:
+no single D-MPNN cell may be quoted, pooled means over trunks only.
+
+### 8.2 The probe arm
+
+`experiments/configs/dmpnn_norm_probe.yaml`: 540 cells over 270 trained models, at §7's settings
+with `regime: probe` and two architectures — **(3,0)**, the graph encoder's production shape, which
+is the $G_{\mathrm{prod}}$ denominator, and **(2,2)**, the frozen split point, so probe and joint can
+be compared at the *same* shape.
+
+Two things it closes:
+
+1. **$G_{\mathrm{prod}}$ does not exist for the graph encoder.** The paper reports three gains and
+   this arm supports the third. `scripts/max_gain.py` also pinned its anchor at the MLP's depth 2,
+   so on a D-MPNN file $G_{\mathrm{prod}}$ came back blank behind a warning rather than an error;
+   `anchor_for(encoder)` now derives it from `DEFAULT_CAPACITY`.
+2. **Does joint training on cLogP help the graph encoder at all?** Never asked in this project —
+   every D-MPNN number in `docs/15`, `docs/19` and `docs/20` is joint-trained. With cLogP now fit
+   ~7× better the answer could go either way.
+
+It is also the **transplant condition** CLAUDE.md names as the headline one: under `probe` the trunk
+never sees the aux loss during training, so TTT adapts an already-trained model, which is what
+MolTTT and BindTTT do.
+
+Predicted, before the run, as intervals:
+
+1. **$G_{\mathrm{prod}}$ is negative on at least 7 of 9 endpoints** — the adapted joint (2,2) model
+   does not beat the plain production (3,0) model. Note this comparison is confounded by design, as
+   the paper's own $G_{\mathrm{prod}}$ is: it mixes regime *and* architecture, which is what "versus
+   current practice" means.
+2. **Joint training is close to neutral at a matched shape**: the paired difference in unadapted
+   MAE between probe (2,2) and joint (2,2) lies in **[−3%, +3%]** on at least 6 of 9 endpoints.
+3. **TTT on a probe trunk shows no benefit either**: $G_{\mathrm{self}}$ intervals contain zero on
+   at least 7 of 9 endpoints. If adaptation worked anywhere it should work best here, where the
+   trunk has *not* already been pushed onto cLogP during training and the residual is largest —
+   so this is the strongest remaining test of §7.4's mechanism.
+4. **No cell reaches the 200-epoch budget.**
+
+**What would be a genuine surprise:** prediction 3 failing — TTT helping on probe trunks while doing
+nothing on joint ones. That would mean joint training, not the readout, is what removes the
+headroom, and it would reopen the whole arm rather than close it.

@@ -36,6 +36,7 @@ from collections import defaultdict
 import numpy as np
 
 from auxalign.figures import load, select_arm
+from auxalign.models.trunks import DEFAULT_CAPACITY
 from auxalign.stats.clustered import cluster_bootstrap_ci
 from auxalign.stats.pooled import _trunk_key, divergent
 
@@ -45,7 +46,17 @@ FLOOR = "null_random"
 # What a "setting" is: everything a deployer chooses. Not the split, not the seed -- those are the
 # population a setting is averaged over.
 SETTING = ("depth", "branch_depth", "regime", "aux_weight", "arm", "steps", "lr", "ttt_adapt")
-ANCHOR = {"regime": "probe", "depth": 2, "branch_depth": 0}  # today's production shape
+
+
+def anchor_for(encoder: str) -> dict:
+    """Today's production shape for THIS encoder: no branch, the encoder's own default depth.
+
+    This was a module-level constant pinned at depth 2, which is the MLP's shape. A graph encoder's
+    default depth is 3 (`DEFAULT_CAPACITY`), so on a D-MPNN file the anchor matched nothing and
+    `G_prod` came back blank behind a WARNING rather than an error -- a silent hole in one of the
+    paper's three reported gains. Derive it instead.
+    """
+    return {"regime": "probe", "depth": int(DEFAULT_CAPACITY[encoder]["depth"]), "branch_depth": 0}
 
 
 def _fmt(setting):
@@ -60,8 +71,10 @@ def main() -> int:
     ok = [r for r in live if not divergent(r)]
     eps = sorted({r["endpoint"] for r in ok})
     print(f"{len(recs)} rows, {len(live)} live, {len(div)} divergent excluded; endpoints={eps}")
-    if len({r.get("encoder") for r in ok}) > 1:
+    encoders = {r.get("encoder") for r in ok}
+    if len(encoders) > 1:
         sys.exit("more than one encoder in this file; filter first")
+    anchor = anchor_for(next(iter(encoders)))
 
     # The two rival denominators, per (endpoint, split, seed).
     prod_base, best_base = {}, {}
@@ -70,11 +83,11 @@ def main() -> int:
         b = r.get("base_mae")
         if b is None or not np.isfinite(b):
             continue
-        if all(r.get(k) == v for k, v in ANCHOR.items()):
+        if all(r.get(k) == v for k, v in anchor.items()):
             prod_base[fold] = b
         best_base[fold] = min(best_base.get(fold, np.inf), b)
     if not prod_base:
-        print(f"WARNING: no production anchor {ANCHOR} in this file; G_prod will be blank\n")
+        print(f"WARNING: no production anchor {anchor} in this file; G_prod will be blank\n")
 
     def gains(r):
         fold = (r["endpoint"], r["split"], r["seed"])
