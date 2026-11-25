@@ -16,6 +16,29 @@ from __future__ import annotations
 
 import math
 
+#: Every value the `regime` column may take. It lives here rather than in `train` so that
+#: `cli.py` can offer it as an argparse choice without importing torch -- the CLI defers every
+#: heavy import on purpose. `train.AUX_HEAD_REGIMES` re-exports it for the behavioural modules.
+#:
+#:   random -- aux heads stay at initialisation; the floor for "is this head calibrated at all"
+#:   probe  -- the encoder sees only the main loss; the aux head is fitted afterwards
+#:   joint  -- one optimiser on L_main + lambda * L_aux
+#:   meta   -- the outer loss is L_main measured AFTER K inner steps on L_aux (docs/21)
+AUX_HEAD_REGIMES = ("random", "probe", "joint", "meta")
+
+#: The regimes in which the auxiliary loss reaches the ENCODER during training, so the trunk is
+#: trained through ONE objective's head and two rows differing only in `aux` are different models.
+#: It lives here, beside the key fields, because it is a fact about what the `regime` column means
+#: rather than about any one driver -- and because `stats.pooled` needs it without importing
+#: `train`. `train.AUX_HEAD_REGIMES` is the full value set.
+#:
+#: Every `regime == "joint"` test in this repo was asking this question. Three of them were
+#: POSITIVE tests whose wrong answer is silent, so a new regime landing on the probe branch would
+#: not crash: `stats.pooled._trunk_key` merges two trunks into one bootstrap cluster and shrinks
+#: every interval, `sun.groups_for` builds one shared trunk where there should be one per
+#: objective, and `sun._run_trunk` passes the whole task list as the objective.
+TRUNK_SEES_AUX = frozenset({"joint", "meta"})
+
 # The dedup tuple. Changing this orphans every row already written by an in-flight sweep.
 KEY_FIELDS = [
     "endpoint",

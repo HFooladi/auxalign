@@ -55,6 +55,10 @@ case "$NAME" in
   dmpnn_pool_sum|dmpnn_pool_norm) PREREG="" ;;
   # Readout SELECTION on validation folds (docs/20). Ungated: selection may search.
   dmpnn_pool_val_sum|dmpnn_pool_val_norm) PREREG="" ;;
+  # The meta-training selection stage (docs/21 section 6). Ungated: selection may search, exactly
+  # as dmpnn_arch_select is. `meta_select_base` carries the probe/joint reference arms and trains
+  # them ONCE; the per-K files are read against it, so no cell is trained twice.
+  meta_select_base|meta_select_k1|meta_select_k4|meta_select_k10) PREREG="" ;;
   # Nine endpoints at the re-selected readout (docs/20 section 6). Gated.
   dmpnn_norm_nine)       PREREG="docs/20_graph_readout.md" ;;
   dmpnn_norm_probe)      PREREG="docs/20_graph_readout.md" ;;

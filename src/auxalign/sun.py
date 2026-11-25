@@ -40,9 +40,11 @@ from .auxtasks import registry
 from .data.loaders import load_endpoint
 from .harness import Checkpoint
 from .harness.paths import results_path
+from .harness.records import TRUNK_SEES_AUX
 from .measure.alignment import sample_alignment
 from .measure.design import build_context, target_stats
 from .measure.grads import eval_mode
+from .meta import MetaConfig
 from .models.model import build_model
 from .models.trunks import DEFAULT_CAPACITY, GRAPH_ENCODERS
 from .phase3 import (
@@ -51,7 +53,7 @@ from .phase3 import (
     _clean,
     _measure_ttt,
 )
-from .train import TrainConfig, finalize_aux_tasks, train_model
+from .train import AUX_HEAD_REGIMES, TrainConfig, finalize_aux_tasks, train_model
 
 CURATION_DEFAULT = "v1"
 
@@ -207,6 +209,12 @@ def sun_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "
         rec["eval_fold"] = dims["eval_fold"]
     if dims.get("pool", "mean") != "mean":
         rec["pool"] = dims["pool"]
+    # Only on a meta row: see `SunSpec.meta_steps`. Absent everywhere else, so no legacy row shape
+    # moves, and `_provenance_guard` refuses a resume that would mix two inner loops.
+    if dims.get("regime") == "meta":
+        rec["meta_steps"] = int(dims["meta_steps"])
+        rec["meta_lr"] = float(dims["meta_lr"])
+        rec["meta_first_order"] = bool(dims["meta_first_order"])
     return rec
 
 
@@ -288,6 +296,21 @@ class SunSpec:
     ttt_lrs: list[float] | None = None
     ttt_optimizer: str = "sgd"
 
+    # ---- the `meta` regime's inner loop (docs/21). SWEEP-WIDE SCALARS, handled exactly like
+    # `eval_fold` and `pool` and for the same reason: they change the trunk at IDENTICAL key
+    # fields, so two values must never share a file -- but making them key fields would raise
+    # KeyError on all ~800k rows already written (`Checkpoint._key` reads `r[f]`, deliberately) and
+    # force a backfill of 97 files. So: one value per run, written only on a meta row, and a
+    # dedicated resume guard. Sweeping K means several small configs, as `dmpnn_pool_{sum,norm}`
+    # already do for the readout.
+    #
+    # `None` means "take the test-time value", so the default run is the MATCHED one. That is the
+    # condition MolTTT's screen says to read: the same checkpoints scored -0.097 mean dMAE
+    # evaluated with the inner loop they were trained for and +0.039 with a different one.
+    meta_steps: int | None = None
+    meta_lr: float | None = None
+    meta_first_order: bool = False
+
     # The most test molecules a cell is scored on; a larger fold is subsampled with a fixed RNG.
     # None scores the WHOLE test fold, which is what the paper reports (docs/13 §9): a cap is a
     # cost control, and a headline measured on 256 of 924 molecules invites the question of why.
@@ -319,9 +342,26 @@ class SunSpec:
             v = getattr(self, name)
             if isinstance(v, str):
                 raise TypeError(f"{name} must be a list, got the string {v!r} — wrap it in []")
-        bad = sorted(set(self.regimes) - {"random", "probe", "joint"})
+        bad = sorted(set(self.regimes) - set(AUX_HEAD_REGIMES))
         if bad:
-            raise ValueError(f"unknown regimes {bad}; valid are random, probe, joint")
+            raise ValueError(f"unknown regimes {bad}; valid are {', '.join(AUX_HEAD_REGIMES)}")
+        if "meta" in self.regimes:
+            # Refused rather than silently routed to the slow reference loop: vmap over the
+            # message-passing index_add_ with a variable atom count per molecule is unsolved here.
+            bad_enc = [e for e in self.encoders if e in GRAPH_ENCODERS]
+            if bad_enc:
+                raise ValueError(
+                    f"regimes includes 'meta', which does not support the graph encoders yet, but "
+                    f"this config lists {bad_enc}. See docs/21; use encoders: [mlp]."
+                )
+            if self.meta_first_order and 0.0 in [float(w) for w in self.aux_weights]:
+                raise ValueError(
+                    "meta_first_order with aux_weight 0.0 leaves the auxiliary head with no "
+                    "gradient at all, so it never trains. Drop 0.0 from aux_weights or set "
+                    "meta_first_order: false (the default)."
+                )
+            if self.meta_steps is not None and int(self.meta_steps) < 0:
+                raise ValueError(f"meta_steps must be >= 0, got {self.meta_steps}")
         if self.eval_fold not in EVAL_FOLDS:
             raise ValueError(f"unknown eval_fold {self.eval_fold!r}; valid are {EVAL_FOLDS}")
         if self.pool not in POOLS:
@@ -351,6 +391,11 @@ class SunSpec:
     def weights_for(self, regime: str) -> list[float]:
         """Under probe/random the trunk never sees the aux loss, so the axis has ONE point.
 
+        Under `meta` it is a real axis, as under `joint`: lambda weights the auxiliary loss at the
+        UN-adapted encoder (`meta.MetaConfig.aux_weight`), and lambda = 0 is the pure MTTT
+        objective. Hence `TRUNK_SEES_AUX` rather than `== "joint"` -- the old test would have
+        collapsed meta's lambda axis to a single point and written one row where three belong.
+
         Without this, `regimes: [probe, joint]` x `aux_weights: [0.1, 1, 10]` trains the probe trunk
         three times and writes three rows differing only in a field that did not affect them — and
         no reader can tell those apart from three real observations, so every pooled mean
@@ -358,7 +403,44 @@ class SunSpec:
         probe trains, so the axis stays continuous with probe at its origin; None is the shape a
         softened `Checkpoint._key` would produce and must never appear in a key.
         """
-        return [float(w) for w in self.aux_weights] if regime == "joint" else [0.0]
+        return [float(w) for w in self.aux_weights] if regime in TRUNK_SEES_AUX else [0.0]
+
+    def resolved_meta_steps(self) -> int:
+        """The inner-loop budget. `None` follows the test-time `steps`, so the default is matched.
+
+        Requires a single `steps` value when it is left to follow, because "the matched condition"
+        is not defined against a swept test-time K.
+        """
+        if self.meta_steps is not None:
+            return int(self.meta_steps)
+        if len(self.steps) != 1:
+            raise ValueError(
+                f"meta_steps is unset, so it follows the test-time `steps` -- but this config "
+                f"sweeps steps={self.steps}, so there is no single matched budget. Set meta_steps "
+                f"explicitly."
+            )
+        return int(self.steps[0])
+
+    def resolved_meta_lr(self) -> float:
+        """The inner-loop rate. `None` follows the test-time rate, for the same reason."""
+        if self.meta_lr is not None:
+            return float(self.meta_lr)
+        lrs = self.resolved_lrs()
+        if len(lrs) != 1:
+            raise ValueError(
+                f"meta_lr is unset, so it follows the test-time rate -- but this config sweeps "
+                f"{lrs}. Set meta_lr explicitly."
+            )
+        return float(lrs[0])
+
+    def meta_config(self, aux_weight: float) -> MetaConfig:
+        """The inner loop this run trains with, at one point of the lambda axis."""
+        return MetaConfig(
+            steps=self.resolved_meta_steps(),
+            lr=self.resolved_meta_lr(),
+            first_order=bool(self.meta_first_order),
+            aux_weight=float(aux_weight),
+        )
 
     def checkpoint_path(self) -> str:
         fname = f"{self.name}{'_smoke' if self.smoke else ''}.jsonl"
@@ -432,6 +514,23 @@ def _provenance_guard(ckpt, spec, *, log=print) -> None:
             f"pool={spec.pool!r}. Pooling changes the model at identical key fields, so the two "
             f"cannot share a file. Write to a fresh results directory."
         )
+    # The meta inner loop, same pattern and same reason (see `SunSpec.meta_steps`). Only meta rows
+    # carry these, so the comparison is made over meta rows alone -- a file holding probe and joint
+    # rows beside them is not a mix.
+    if "meta" in spec.regimes:
+        want = (spec.resolved_meta_steps(), spec.resolved_meta_lr(), bool(spec.meta_first_order))
+        have = {
+            (r.get("meta_steps"), r.get("meta_lr"), r.get("meta_first_order"))
+            for r in ckpt.records
+            if r.get("regime") == "meta" and not r.get("skip_reason")
+        }
+        if have - {want}:
+            raise ValueError(
+                f"{spec.checkpoint_path()} holds meta rows trained with "
+                f"(steps, lr, first_order) in {sorted(have)}; this run uses {want}. The inner "
+                f"loop changes the trunk at identical key fields, so the two cannot share a file. "
+                f"Write to a fresh results directory."
+            )
 
 
 # ------------------------------------------------------------------------------ run --
@@ -479,6 +578,15 @@ def run_sun(spec: SunSpec, *, log=print) -> list[dict]:
                                     seed=seed,
                                     optimizer=spec.ttt_optimizer,
                                     eval_fold=spec.eval_fold,
+                                    meta_steps=(
+                                        spec.resolved_meta_steps()
+                                        if "meta" in spec.regimes
+                                        else None
+                                    ),
+                                    meta_lr=(
+                                        spec.resolved_meta_lr() if "meta" in spec.regimes else None
+                                    ),
+                                    meta_first_order=bool(spec.meta_first_order),
                                     pool=spec.pool,
                                     **_provenance(spec),
                                 )
@@ -502,14 +610,7 @@ def run_sun(spec: SunSpec, *, log=print) -> list[dict]:
                                         if not ckpt.has(*_key(d)):
                                             ckpt.append(sun_record(d, skip_reason=reason))
 
-                                # Under joint the aux loss shapes the trunk, so one trunk per
-                                # objective; under probe/random one trunk serves them all, and that
-                                # sharing is what makes the ladder a comparison rather than a set of
-                                # unrelated runs. Mirrors runner.py's `groups`.
-                                runnable = [a for a in head_names if not _joint_skip(a, regime)]
-                                groups = (
-                                    [[a] for a in runnable] if regime == "joint" else [runnable]
-                                )
+                                groups = groups_for(spec, regime, head_names)
                                 for objective in groups:
                                     if not objective:
                                         continue
@@ -579,6 +680,21 @@ def _ttt_cells(spec) -> list[tuple]:
     ]
 
 
+def groups_for(spec, regime: str, head_names: list[str]) -> list[list[str]]:
+    """The objective groups one trunk is trained for, per regime.
+
+    Under a regime where the aux loss shapes the trunk (`joint`, `meta`) there is one trunk per
+    objective; under `probe`/`random` one trunk serves them all, and that sharing is what makes the
+    ladder a comparison rather than a set of unrelated runs. Mirrors `runner.py`'s `groups`.
+
+    Extracted from `_run_cells` so the regime-dependence is testable on its own: this is one of the
+    three places where `== "joint"` was the positive test, and a new regime landing on the probe
+    branch here would make two `meta` rows literally the same model.
+    """
+    runnable = [a for a in head_names if not _joint_skip(a, regime)]
+    return [[a] for a in runnable] if regime in TRUNK_SEES_AUX else [runnable]
+
+
 def _joint_skip(aux: str, regime: str) -> str:
     """`oracle_residual` is incoherent as a joint objective, and silence would hide that.
 
@@ -587,7 +703,7 @@ def _joint_skip(aux: str, regime: str) -> str:
     ridge-refit to the real residual — neither the probe arm nor the joint arm. `oracle_label` is
     the ceiling control that IS coherent here.
     """
-    if regime == "joint" and getattr(registry.spec(aux), "needs_trained_model", False):
+    if regime in TRUNK_SEES_AUX and getattr(registry.spec(aux), "needs_trained_model", False):
         return "needs_trained_model: target is a placeholder during training, so it cannot be a joint objective"
     return ""
 
@@ -603,7 +719,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
     # clogp -0.0030 against null_random -0.0071, indistinguishable -- which would silently turn the
     # probe arm into a null and inflate every joint-vs-probe comparison. `joint.py` passes [] on
     # purpose because it only needs the MAE; this driver needs the heads.
-    obj = [t for t in tasks if t.name in set(objective)] if regime == "joint" else tasks
+    obj = [t for t in tasks if t.name in set(objective)] if regime in TRUNK_SEES_AUX else tasks
 
     t0 = time.time()
     model = build_model(
@@ -624,6 +740,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
         epochs=spec.epochs,
         patience=spec.patience,
         refit_main_head=bool(spec.refit_main_head),
+        meta=spec.meta_config(weight) if regime == "meta" else None,
     )
     res = train_model(ep, model, obj, encoder=encoder, cfg=cfg)
     res.aux_fit.update(finalize_aux_tasks(model, tasks, ep, cfg, encoder))
@@ -649,9 +766,9 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
     # training record. Guarded on epoch 0 because a resume needing one more (arm, K) retrains this
     # same trunk, and re-appending would duplicate the whole curve.
     if curves is not None and res.history:
-        cdims = {**base, "aux": objective[0] if regime == "joint" else ""}
+        cdims = {**base, "aux": objective[0] if regime in TRUNK_SEES_AUX else ""}
         floor_val = float("nan")
-        if regime == "joint" and obj:
+        if regime in TRUNK_SEES_AUX and obj:
             floor_val = obj[0].trivial_floor(ep, "val").value
         if not curves.has(*(tuple(cdims[k] for k in SUN_CURVE_KEY_FIELDS[:-1]) + (0,))):
             for row in res.history:

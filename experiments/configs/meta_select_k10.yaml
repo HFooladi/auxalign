@@ -1,0 +1,75 @@
+# Meta-training at inner-loop budget K=10, on AqSolDB's VALIDATION folds (docs/21).
+#
+# The inner loop IS this repo's published adaptation step (Algorithm 1): K gradient steps on the
+# auxiliary loss, encoder only, per molecule. The outer loss is the main loss measured AFTER it,
+# which is Sun et al. 2023's formulation verbatim -- "directly optimizing the final prediction loss
+# on the main task after T steps of TTT".
+#
+# WHY A FILE PER K. `meta_steps` changes the trunk at IDENTICAL key fields, so two budgets must
+# never share a results file; it is recorded on every meta row and `run_sun` refuses a resume
+# across it. That is the same treatment `pool` gets and for the same reason -- see `SunSpec`.
+# The probe/joint reference arms live once in `meta_select_base.yaml`, never duplicated here.
+#
+# `meta_steps: 10` AND `steps: 10` ARE THE SAME NUMBER ON PURPOSE. MolTTT's screen is the
+# evidence that this matters more than it looks: the same meta checkpoints scored -0.097 mean dMAE
+# when evaluated with the inner loop they were trained for and +0.039 -- net harmful -- with a
+# different one. So the test-time budget here matches the training-time budget, and the mismatched
+# cells are a separate question rather than an accident. `meta_lr` is unset, which makes it follow
+# `ttt_lrs` for the same reason.
+#
+# SECOND ORDER (meta_first_order: false, the default). Under first order the auxiliary head
+# receives NO gradient at all -- `p.grad is None`, pinned by
+# `test_meta_regime.test_first_order_starves_the_aux_head` -- and here the head is the only thing
+# the outer loop can shape, because the auxiliary TARGET is fixed by the paper's design. MolTTT
+# ships first order and patches around it with a lambda term; we do not need to.
+#
+# lambda IS SWEPT over [0.0, 0.1]. 0.0 is the pure objective (Sun et al. 2023 carry no main-task
+# term at the un-adapted parameters); 0.1 adds the auxiliary loss there, which is MolTTT's
+# stabiliser and the only reason their first-order default is usable. lambda is a key field, so the
+# two coexist in this file as two real observations.
+#
+# MLP ONLY. The graph encoders are refused by `SunSpec` rather than silently routed to the slow
+# reference loop: `vmap` over message passing with a variable atom count per molecule is unsolved
+# here. docs/21 records that as a limitation.
+#
+# NOTHING MEASURED HERE MAY BE QUOTED AS A RESULT -- this is selection, and selection may search.
+#
+# 2 lambda x 2 aux x 3 splits x 3 seeds = 36 trained models, one trunk per objective.
+
+name: meta_select_k10
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+# The validation fold -- the protocol's criterion, recorded on every row and guarded: `run_sun`
+# refuses to mix eval folds in one file.
+eval_fold: val
+
+regimes: [meta]
+aux_weights: [0.0, 0.1]
+aux_tasks: [clogp, null_random]
+
+# The paper's selected split point. No architecture search here.
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true
+
+# The inner loop. See the header: matched to `steps` and second order.
+meta_steps: 10
+meta_first_order: false

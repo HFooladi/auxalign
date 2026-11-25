@@ -29,7 +29,7 @@ import numpy as np
 from .auxtasks import registry
 from .data.loaders import load_endpoint
 from .harness import Checkpoint, alignment_record, results_path
-from .harness.records import KEY_FIELDS
+from .harness.records import KEY_FIELDS, TRUNK_SEES_AUX
 from .measure.alignment import batch_alignment, probe_samples, summarize
 from .measure.decompose import decompose_alignment
 from .models.model import build_model
@@ -295,7 +295,9 @@ def _run_trunk(spec, ep, encoder, hidden, regime, seed, todo, ckpt, log) -> None
             lr=spec.lr,
         )
 
-    if regime == "joint":
+    # One trunk per objective where the aux loss shapes the trunk, one shared trunk otherwise.
+    # `sun.groups_for` is the same decision for the sun driver; see `TRUNK_SEES_AUX`.
+    if regime in TRUNK_SEES_AUX:
         groups = [([t], [n]) for t, n in zip(tasks, aux_names, strict=True)]
     else:
         groups = [(tasks, aux_names)]

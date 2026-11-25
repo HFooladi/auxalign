@@ -1,0 +1,72 @@
+# The reference arms for the meta-training selection stage (docs/21): `probe` and `joint` at the
+# paper's selected recipe, on AqSolDB's VALIDATION folds.
+#
+# WHY A SEPARATE FILE. `meta_steps` is a sweep-wide scalar, not a key field (see `SunSpec`), so
+# sweeping the inner-loop budget means one file per K. Putting the probe/joint reference inside
+# each of those would train the identical cell three times and write three rows with identical key
+# fields AND identical provenance -- exactly the duplication `record_gates.dedup_cells` catches and
+# that `docs/20` §8.1 had to record after I created it once already. The reference trains ONCE,
+# here, and the three meta files are read against it.
+#
+# THE PROTOCOL IS THE PAPER'S, NOT A NEW ONE. sections/02-methods.tex, "Hyperparameter selection
+# protocol": selected "once on a single development endpoint, AqSolDB, using its validation folds
+# (seeds 0-2; random, scaffold and UMAP splits), and then applied unchanged". `eval_fold: val`
+# means no test label enters the selection, and because the protocol uses ONE development endpoint
+# the other eight stay held out for whatever transport run follows.
+#
+# NOTHING MEASURED HERE MAY BE QUOTED AS A RESULT. This is selection, and selection is allowed to
+# search; the gate belongs on the transport run. Same reason `dmpnn_arch_select.yaml` is ungated.
+#
+# THE SPLIT POINT IS THE PAPER'S (2,2) AND IS NOT RE-SELECTED. Neither is lambda's grid, nor K, nor
+# the learning rate: this stage selects the META axes only (inner steps, inner lambda), and
+# re-opening an axis the paper already froze would be selection on a re-run -- docs/13 §10 refuses
+# that explicitly.
+#
+# EPOCHS 60 / PATIENCE 12, Table S2's "Fixed for every run" row, deliberately unchanged. For the
+# MLP that cap is slack (the D-MPNN is what bound against it; docs/19 §1 finding 4), so there is no
+# measured reason to depart from it here. If the meta arm turns out to be epoch-truncated, that is
+# a finding to record and act on in the open -- as docs/19 did -- not something to pre-empt.
+#
+# aux_tasks is [clogp, null_random]: the same list, hence the same alphabetical head prefix, as the
+# three meta files and as the paper's own runs. Under any regime where the aux loss reaches the
+# trunk, a task built ahead of either name would change every trunk (CLAUDE.md, prefix(objective)).
+#
+# 2 regimes x 2 aux x 3 K x 3 splits x 3 seeds = 108 TTT cells over 27 trained models (9 probe
+# trunks, each shared across both aux tasks, plus 18 joint trunks, one per objective).
+
+name: meta_select_base
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+# The validation fold -- the protocol's criterion, recorded on every row and guarded: `run_sun`
+# refuses to mix eval folds in one file.
+eval_fold: val
+
+regimes: [probe, joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+# The paper's selected split point. No architecture search here.
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+# All three test-time budgets, so the reference exists at whichever K each meta file matches. This
+# costs no extra TRAINING -- `steps` is a key field over TTT cells on an already-trained trunk --
+# and it is what makes "joint at the same K" a real comparison rather than an approximate one.
+steps: [1, 4, 10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

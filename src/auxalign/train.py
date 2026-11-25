@@ -38,8 +38,8 @@ import torch.nn as nn
 
 from .batching import make_batch, model_dtype
 from .evaluate import regression_metrics
-
-AUX_HEAD_REGIMES = ("random", "probe", "joint")
+from .harness.records import AUX_HEAD_REGIMES
+from .meta import MetaConfig, meta_outer_loss
 
 
 @dataclass
@@ -51,6 +51,9 @@ class TrainConfig:
     patience: int = 15
     aux_head_regime: str = "probe"
     aux_weight: float = 1.0  # only used when regime == "joint"
+    # The inner loop, used only when regime == "meta". None there is a programming error rather
+    # than a default, so `train_model` raises instead of silently training something else.
+    meta: MetaConfig | None = None
     device: str = "cpu"
     seed: int = 0
     probe_epochs: int = 0  # >0 fits aux heads by SGD instead of least squares (nonlinear heads)
@@ -498,12 +501,25 @@ def train_model(
     device = cfg.device
     model.to(device)
 
-    joint = cfg.aux_head_regime == "joint"
+    # Validated FIRST: deriving `joint` before the membership check left an unknown regime
+    # silently non-joint for one line, which is the shape of a bug rather than a behaviour.
     if cfg.aux_head_regime not in AUX_HEAD_REGIMES:
         raise ValueError(
             f"unknown aux_head_regime {cfg.aux_head_regime!r}; have {AUX_HEAD_REGIMES}"
         )
-    if joint:
+    joint = cfg.aux_head_regime == "joint"
+    meta = cfg.aux_head_regime == "meta"
+    if meta and cfg.meta is None:
+        raise ValueError("aux_head_regime='meta' needs cfg.meta set to a MetaConfig")
+    if meta and len(tasks) != 1:
+        raise ValueError(
+            f"the meta regime trains the trunk through ONE objective's inner loop, so it needs "
+            f"exactly one task; got {len(tasks)}. The driver groups objectives for `joint` the "
+            f"same way (sun.TRUNK_SEES_AUX)."
+        )
+    # Under meta the aux head is reached only through the inner loop's gradient, so it must be in
+    # the optimizer exactly as it is under joint.
+    if joint or meta:
         trainable = [p for p in model.parameters() if p.requires_grad]
     else:
         trainable = model.trunk_params + model.head_params(None)
@@ -516,10 +532,26 @@ def train_model(
     for epoch in range(cfg.epochs):
         model.train()
         losses, main_losses, aux_losses = [], [], []
+        meta_diag: list[dict] = []
         for batch in _iter_batches(
             endpoint, endpoint.train, encoder, device, cfg.batch_size, rng, model_dtype(model)
         ):
             opt.zero_grad(set_to_none=True)
+            if meta:
+                # The outer loss IS the main loss, but measured after the inner loop rather than
+                # at the trained parameters, so `main` below is not comparable to the other
+                # regimes' `train_loss_main` -- it is the post-adaptation value. The curve records
+                # the inner loop's own trajectory beside it (`inner_aux_first`/`_last`).
+                loss, mdiag = meta_outer_loss(model, tasks[0], batch, cfg.meta, encoder=encoder)
+                main = loss.detach() - cfg.meta.aux_weight * mdiag["aux_raw"]
+                aux_raw = mdiag["aux_raw"] if cfg.meta.aux_weight else float("nan")
+                meta_diag.append(mdiag)
+                loss.backward()
+                opt.step()
+                losses.append(float(loss.detach()))
+                main_losses.append(float(main))
+                aux_losses.append(aux_raw)
+                continue
             main = ((model.forward_main(batch.inp) - batch.y) ** 2).mean()
             loss = main
             # NaN rather than 0.0 under probe: there was no aux term, which is a different
@@ -556,7 +588,20 @@ def train_model(
                 "train_loss_aux": float(np.mean(aux_losses)),
                 # The val-fold twin of the two lines above, in the SAME units. `val_mae` and
                 # friends below are in raw units and answer a different question.
-                **_val_losses(model, endpoint, tasks, cfg, encoder, joint=joint),
+                **_val_losses(model, endpoint, tasks, cfg, encoder, joint=joint or meta),
+                # Only under meta, and only then: the inner loop's own trajectory. Without these
+                # a reader cannot tell a meta run whose inner loop did nothing from one whose
+                # inner loop worked and did not help.
+                **(
+                    {
+                        "inner_aux_first": float(
+                            np.mean([d["inner_aux_first"] for d in meta_diag])
+                        ),
+                        "inner_aux_last": float(np.mean([d["inner_aux_last"] for d in meta_diag])),
+                    }
+                    if meta_diag
+                    else {}
+                ),
                 **{f"val_{k}": v for k, v in val.items()},
             }
         )

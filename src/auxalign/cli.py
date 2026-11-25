@@ -13,6 +13,9 @@ import json
 import sys
 from pathlib import Path
 
+# A leaf module (stdlib only), so the CLI keeps deferring every heavy import.
+from .harness.records import AUX_HEAD_REGIMES
+
 
 def _cmd_list_tasks(args) -> int:
     from .auxtasks import registry
@@ -708,7 +711,7 @@ def main(argv=None) -> int:
     s.add_argument("--device", default="cpu")
     s.add_argument("--hidden", type=int, default=512)
     s.add_argument("--cap", type=int, default=512)
-    s.add_argument("--regime", default="probe", choices=["random", "probe", "joint"])
+    s.add_argument("--regime", default="probe", choices=list(AUX_HEAD_REGIMES))
     s.add_argument("--json", default=None, help="also write the full result here")
     s.set_defaults(fn=_cmd_phase0)
 
@@ -812,7 +815,7 @@ def main(argv=None) -> int:
     # This sweep is big enough that GPU sharding is the normal way to run it.
     s.add_argument("--endpoints", nargs="+", default=None)
     s.add_argument("--aux-tasks", dest="aux_tasks", nargs="+", default=None)
-    s.add_argument("--regimes", nargs="+", default=None, choices=["random", "probe", "joint"])
+    s.add_argument("--regimes", nargs="+", default=None, choices=list(AUX_HEAD_REGIMES))
     s.add_argument(
         "--no-curves",
         dest="record_curves",

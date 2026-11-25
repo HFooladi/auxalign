@@ -10,11 +10,11 @@ Six checks per (architecture, regime, lambda, aux), each of which has a distinct
 
   main_train_falls    the main task descended on the train fold at all
   main_val_falls      it descended on the VAL fold too, and is not rising at the kept epoch
-  aux_train_falls     the aux objective descended -- under `joint` from the curve, under `probe`
+  aux_train_falls     the aux objective descended -- under `joint`/`meta` from the curve, under `probe`
                       from the head's own SGD stage (`head_sgd_loss_first/last`), which is the only
                       aux trajectory that exists there because the aux head never enters the trunk
                       optimizer
-  aux_val_falls       the aux VAL loss descended (joint only; NaN under probe by construction)
+  aux_val_falls       the aux VAL loss descended (joint/meta only; NaN under probe by construction)
   aux_generalizes     `aux_loss_val < 0.9 * aux_floor_val` -- the memorization check
   ridge_interior      the selected head ridge is not at either end of RIDGE_GRID, which would mean
                       the search hit a wall rather than found an optimum
@@ -43,6 +43,7 @@ from collections import defaultdict
 
 import numpy as np
 
+from auxalign.harness.records import TRUNK_SEES_AUX
 from auxalign.train import RIDGE_GRID
 
 DEFAULT_STEM = "results/sun_aqsoldb_max"
@@ -112,7 +113,7 @@ def gate_rows(stem: str = DEFAULT_STEM) -> dict:
 
     def curve_key(cell):
         d = {k: cell.get(k) for k in TRUNK}
-        if cell.get("regime") != "joint":
+        if cell.get("regime") not in TRUNK_SEES_AUX:
             d["aux"] = ""  # the shared trunk's curve
         return tuple(d[k] for k in TRUNK)
 
@@ -133,7 +134,9 @@ def gate_rows(stem: str = DEFAULT_STEM) -> dict:
         )
         kept = [r for r in rows if r["epoch"] <= best]
         setting = tuple(dict(zip(TRUNK, key, strict=True))[k] for k in SETTING)
-        joint = cell.get("regime") == "joint"
+        # `meta` has an aux curve for the same reason `joint` does -- the aux loss reaches the
+        # trunk, here through the inner loop -- so every aux check below applies to it unchanged.
+        joint = cell.get("regime") in TRUNK_SEES_AUX
         acc = per_setting[setting]
 
         acc["main_train_falls"].append(_fell([r["train_loss_main"] for r in kept]))

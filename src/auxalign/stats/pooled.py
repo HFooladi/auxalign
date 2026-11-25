@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..harness.records import TRUNK_SEES_AUX
 from .clustered import bh_qvalues, cluster_bootstrap_ci
 
 # A cell's identifying trunk. Every aux task measured on one of these shares its Jacobian, its main
@@ -62,7 +63,7 @@ def _finite(records, key):
 
 
 def _trunk_key(record) -> str:
-    """The cluster label. `aux` joins it under `joint` and only there.
+    """The cluster label. `aux` joins it under the regimes that train the trunk through a head.
 
     `TRUNK_KEYS`' comment above states the rule and the tuple could not express it: under
     `regime="joint"` the trunk is trained through ONE aux task's head, so `run_sun` and `joint.py`
@@ -71,11 +72,16 @@ def _trunk_key(record) -> str:
     makes the ladder a comparison rather than a set of unrelated runs, so splitting those would
     claim an independence the design does not have.
 
+    `meta` answers this the same way as `joint` and for the same reason -- its inner loop descends
+    ONE objective's head -- so the test is `TRUNK_SEES_AUX` rather than `== "joint"`. Left as the
+    latter, two meta rows differing only in `aux` would land in one bootstrap cluster and shrink
+    every interval, which is a failure with no symptom.
+
     Inert on every legacy row: `regime` is absent or `"probe"` in every phase1/2/3 record, so no
     pooled interval outside the sun/joint arms moves.
     """
     key = "|".join(str(record.get(k)) for k in TRUNK_KEYS)
-    if record.get("regime") == "joint":
+    if record.get("regime") in TRUNK_SEES_AUX:
         key += "|" + str(record.get("aux"))
     return key
 

@@ -12,6 +12,8 @@ import collections
 
 import numpy as np
 
+from ..harness.records import TRUNK_SEES_AUX
+
 _TRIVIAL_CACHE: dict = {}
 
 
@@ -67,7 +69,7 @@ def floor_pass(curves, endpoint: str, aux: str) -> float:
     tk = ("endpoint", "split", "seed", "depth", "branch_depth", "aux", "regime", "aux_weight")
     by = collections.defaultdict(list)
     for r in curves:
-        if r["regime"] == "joint" and r["endpoint"] == endpoint and r["aux"] == aux:
+        if r["regime"] in TRUNK_SEES_AUX and r["endpoint"] == endpoint and r["aux"] == aux:
             by[tuple(r[k] for k in tk)].append(r)
     if not by:
         return float("nan")
