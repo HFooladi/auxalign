@@ -53,6 +53,8 @@ case "$NAME" in
   # Exploratory readout comparison (docs/20). Ungated: a search, like dmpnn_arch_select --
   # nothing measured there may be quoted as a result.
   dmpnn_pool_sum|dmpnn_pool_norm) PREREG="" ;;
+  # Readout SELECTION on validation folds (docs/20). Ungated: selection may search.
+  dmpnn_pool_val_sum|dmpnn_pool_val_norm) PREREG="" ;;
   *) echo "unknown config '$NAME': add it to the PREREG case so the gate is explicit" >&2; exit 1 ;;
 esac
 

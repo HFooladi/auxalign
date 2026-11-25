@@ -1,0 +1,64 @@
+# Readout selection by the PAPER's protocol: AqSolDB validation folds, seeds 0-2, pool = norm.
+#
+# SELECTION STAGE, NOT A RESULT. Nothing measured here may be quoted. Its only output is a readout,
+# which docs/20 will then freeze and transport to the nine endpoints at seeds the selection never
+# saw. Ungated for the same reason dmpnn_arch_select is: selection is allowed to search.
+#
+# WHY THIS EXISTS RATHER THAN REUSING dmpnn_pool_norm.yaml. That run scored eval_fold=test, so its
+# 8% margin is a TEST-fold margin. Choosing the readout from it would be selecting on test
+# outcomes -- exactly what sections/02-methods.tex's own open-decision note refuses ("the existing
+# AqSolDB winner was selected on test outcomes and confirmed on fresh seeds; that is not the same
+# thing") and what docs/19 section 3.2 avoided by scoring validation folds. So the readout is
+# re-chosen here under the protocol as written: "selected once on a single development endpoint,
+# AqSolDB, using its validation folds (seeds 0-2; random, scaffold and UMAP splits), and then
+# applied unchanged". The test-fold run stays on disk as the thing this confirms, not as its basis.
+#
+# THE mean ARM IS NOT RE-RUN. results/dmpnn_arch_select.jsonl already holds aqsoldb at (2,2), K=10,
+# eval_fold=val, seeds 0-2, all three splits, mean-pooled -- 18 cells, the identical grid to this
+# one. Re-running it would write cells with the same key fields and the same provenance into a
+# second file, which record_gates.dedup_cells exists to catch. The comparison reads mean from there.
+#
+# SELECTION CRITERION, DECLARED IN ADVANCE: lowest unadapted validation MAE, paired per
+# (split, seed) against the mean arm. Model quality, not TTT gain -- docs/19 section 1 is the
+# record of what selecting a readout-like axis on G_self would do.
+#
+# A SEPARATE FILE PER READOUT is enforced, not remembered: pooling is parameter-free, so it changes
+# the model at identical key fields, and run_sun refuses a resume across `pool`.
+#
+# Everything else is the frozen recipe: (2,2), lambda 1.0, K=10 at lr 1e-3, instance, encoder-only,
+# joint, hidden 300, epochs 200 / patience 12, whole fold, no main-head refit.
+#
+# 1 endpoint x 3 splits x 3 seeds x 2 aux = 18 cells over 18 trained models.
+
+name: dmpnn_pool_val_norm
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+pool: norm
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  dmpnn: [[2, 2]]
+
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 200
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true
