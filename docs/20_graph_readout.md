@@ -376,3 +376,122 @@ Predicted, before the run, as intervals:
 **What would be a genuine surprise:** prediction 3 failing — TTT helping on probe trunks while doing
 nothing on joint ones. That would mean joint training, not the readout, is what removes the
 headroom, and it would reopen the whole arm rather than close it.
+
+---
+
+## 9. What the probe arm returned (completed 2026-11-25)
+
+`results/dmpnn_norm_probe.jsonl`: **540 cells over 270 trained models, 0 skips, 0 divergent, 0
+uninterpretable.** `main_val_falls` is 99% (one or two cells of 135) and `aux_generalizes` is 100%
+for cLogP and 0% for `null_random`, as it must be.
+
+**On `ridge_interior` failing (73% at (3,0), 95% at (2,2)):** the boundary is the grid's **low**
+end — α = 1e-08 in 24/90 and 7/90 cells, and **zero** cells at the maximum. The fit wanted *less*
+shrinkage than the grid's smallest value, i.e. the head is well-determined and needs none.
+CLAUDE.md's concern is the opposite case: alignment is monotone in the ridge, so a **high**-α
+boundary would inflate it. A low-end boundary is the honest fit, so this failure is benign and in
+the safe direction. (My first reading of it was backwards and is corrected here.)
+
+### 9.1 Scoring §8
+
+| # | prediction | outcome |
+|---|---|---|
+| 1 | $G_{\mathrm{prod}}$ negative on ≥ 7 of 9 | ❌ **falsified** — **positive on 9 of 9**, +2.10% to +23.20% |
+| 2 | joint vs probe at (2,2) within [−3%, +3%] on ≥ 6 of 9 | ✅ **confirmed — 9 of 9** |
+| 3 | $G_{\mathrm{self}}$ intervals contain zero on ≥ 7 of 9 under probe | ✅ confirmed — 8/9 at (3,0), 9/9 at (2,2) — **but my stated reason was wrong**, see §9.3 |
+| 4 | no cell reaches the 200-epoch budget | ✅ confirmed — max 139 |
+
+### 9.2 $G_{\mathrm{prod}}$ is large and positive — and has nothing to do with adaptation
+
+| endpoint | $G_{\mathrm{prod}}$ | | endpoint | $G_{\mathrm{prod}}$ |
+|---|---|---|---|---|
+| `aqsoldb` | **+23.20%** | | `caco2_wang` | +12.98% |
+| `mdr1_er_fang` | +17.94% | | `hlm_fang` | +12.01% |
+| `solubility_fang` | +16.24% | | `lipophilicity` | +11.68% |
+| `rlm_fang` | +9.54% | | `ld50_zhu` | +4.97% |
+| | | | `clearance_microsome` | +2.10% |
+
+I predicted this would be negative and it is positive everywhere. **But the reason is the split
+point, not the adaptation.** $G_{\mathrm{prod}}$ compares adapted joint (2,2) against unadapted
+production (3,0), which mixes three things, and the other two are already measured: TTT contributes
+−0.33% (§7.3) and joint training +0.16% to +2.80% (§9.4 below). The remainder — the bulk of 2–23%
+— is the **(2,2) split point beating the (3,0) production shape**, which `docs/19` §3.3 established
+independently (validation MAE 0.7525 against 0.8267).
+
+So the honest reading: **the recipe does beat current practice, by a lot, and test-time training
+contributes none of it.** That is a real result for the architecture work and irrelevant to the TTT
+claim, and conflating the two is exactly what a single pooled $G_{\mathrm{prod}}$ number invites.
+`docs/12` §2's warning — *"'gain over the baseline' is three different questions"* — applies here in
+its sharpest form yet.
+
+### 9.3 Why TTT fails: §7.4's mechanism was too simple
+
+§7.4 said benefit ∝ auxiliary residual. That predicts **probe should work best**, since its trunk
+was never pushed onto cLogP and its residual is largest. It does not:
+
+| arm | test cLogP loss | \|grad_aux\| | mean cosine | \|pred shift\| | $G_{\mathrm{self}}$ |
+|---|---|---|---|---|---|
+| probe (3,0) | **0.1040** | **59.65** | **+0.0012** | **0.0009** | +0.01% |
+| probe (2,2) | 0.1500 | 11.20 | +0.0062 | 0.0232 | +0.03% |
+| joint (2,2) | 0.0372 | 2.46 | +0.0078 | 0.0465 | −0.33% |
+
+Probe has the **largest residual and a 24× larger gradient**, and moves the prediction **50× less**.
+So a residual is not sufficient. The quantity that tracks the prediction shift is the **cosine**,
+and it is +0.0012 to +0.0078 — essentially orthogonal — everywhere.
+
+The corrected account, and it is the simplest statement of the whole arm:
+
+> On this graph encoder the cLogP gradient is **very nearly orthogonal** to the main-task gradient
+> (per-sample cosine 0.001–0.008) under every readout and both regimes. A benefit needs a residual
+> **and** alignment. `norm` removes the residual; `probe` removes what little alignment there is.
+> Both end at zero, and they end there for different reasons.
+
+That is this project's central question — *is the gradient actually aligned?* — answered for the
+graph encoder: **no, and not marginally.**
+
+**One mechanical caveat on that table.** `TTTConfig.grad_clip` is 1.0, so the inner step is
+norm-bounded and the prediction shift is **not** proportional to `|grad_aux|`. Probe (3,0)'s
+gradient of 59.65 is clipped by ~60×, which contributes to its tiny prediction shift independently
+of the cosine. The cosine comparison stands — it is scale-free — but the gradient-norm column should
+not be read as a step size.
+
+### 9.4 Does joint training on cLogP help the graph encoder at all?
+
+Barely, and the question had never been asked. Unadapted MAE at a matched (2,2), probe vs joint:
+
+| endpoint | probe | joint | joint better by | 95% CI |
+|---|---|---|---|---|
+| `clearance_microsome` | 0.4481 | 0.4309 | +2.80% | [−2.96, +8.52] |
+| `hlm_fang` | 0.3577 | 0.3480 | **+2.65%** | **[+0.60, +4.43]** |
+| `ld50_zhu` | 0.5821 | 0.5684 | +2.30% | [−0.25, +4.91] |
+| `solubility_fang` | 0.3484 | 0.3375 | +2.02% | [−2.67, +6.06] |
+| `mdr1_er_fang` | 0.3184 | 0.3160 | +0.61% | [−2.53, +3.65] |
+| `caco2_wang` | 0.3684 | 0.3656 | +0.47% | [−2.28, +3.24] |
+| `rlm_fang` | 0.3981 | 0.3962 | +0.42% | [−1.85, +2.72] |
+| `aqsoldb` | 0.8419 | 0.8405 | +0.16% | [−0.88, +1.46] |
+| `lipophilicity` | 0.5048 | 0.5094 | −0.96% | [−2.97, +0.91] |
+
+Positive on 8 of 9 and **within ±3% on 9 of 9**, with one interval excluding zero (`hlm_fang`).
+So cLogP as a **training** auxiliary is mildly and mostly-unmeasurably positive on this encoder —
+worth about 1% on average, against the split point's 2–23% and the readout's 2–14%. It is the
+smallest of the three levers this project has measured, and it is the one the method is named after.
+
+### 9.5 Where the graph-encoder arm now rests
+
+Four measurements, each over ≥ 135 trunks at `norm`, every one with the health gate passed and the
+floor measured through the same pipeline:
+
+1. **Test-time training on cLogP does nothing**, on nine endpoints, in both regimes: pooled
+   $G_{\mathrm{self}}$ −0.33% [−0.88, +0.19] joint, +0.01% [+0.00, +0.02] probe, no endpoint's
+   interval excluding zero under either, ~50% of molecules helped throughout.
+2. **Because the gradients are orthogonal** (cosine 0.001–0.008), not because of headroom, the
+   readout, the step budget or the split point — all of which were varied and none of which rescued
+   it.
+3. **Joint training on cLogP is worth ~1%**, mostly not separable from zero.
+4. **The split point is worth 2–23%**, which is where $G_{\mathrm{prod}}$'s large positive comes
+   from, and it has nothing to do with the auxiliary task at test time.
+
+What is still not done: λ and K were never swept at `norm` (§7.6), and `docs/20` §8.2's λ sweep
+remains the one run that would test §9.3's corrected mechanism by moving the residual deliberately
+while holding the readout fixed. Given §9.3, its expected value has dropped: the binding constraint
+is the cosine, and λ moves the residual.
