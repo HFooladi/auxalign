@@ -526,3 +526,85 @@ and §7.3 would have to be rewritten rather than merely softened.
 **What falsifies the selection-overlap explanation:** prediction 5. If `aqsoldb` turns positive once
 its overlapping seeds are gone, then its negative reading in §7 was not about selection overlap and
 the per-endpoint pattern needs a different account.
+
+---
+
+# 9. What the confirmation arm returned (completed 2026-11-25)
+
+`results/dmpnn_transport_arch_confirm.jsonl`: **180 cells over 180 trained models, 0 skips, 0
+divergent**. **Six of §8's seven predictions confirmed, one marginal** — against four of seven
+*failing* in §7. The recipe replicates.
+
+## 9.1 Screen against confirmation, at (2,2) on shifted splits
+
+| endpoint | screen (seeds 0–4) | confirmation (seeds 5–9) | floor (confirm) | signal − floor |
+|---|---|---|---|---|
+| `aqsoldb` (dev) | −2.53% [−7.25, +1.71] | **−2.94%** [−7.28, +1.24] | −1.94% | **−1.00** |
+| `lipophilicity` | +1.87% [−1.16, +5.66] | **+1.13%** [−0.63, +2.98] | −1.85% | +2.98 |
+| `mdr1_er_fang` | +4.93% [+3.34, +6.81] | **+3.84%** [+1.83, +5.76] | −1.12% | +4.96 |
+
+Pooled over all **twenty** trunks, which §8 declared in advance as the reading for the two held-out
+endpoints:
+
+| endpoint | n | $G_{\mathrm{self}}$ | 95% CI | floor | signal − floor | helped | harm/benefit |
+|---|---|---|---|---|---|---|---|
+| `aqsoldb` (dev) | 16 | −2.71% | [−6.01, +0.36] | −1.98% | **−0.73** | 47.3% | 1.17 |
+| `lipophilicity` | 20 | +1.50% | [−0.25, +3.48] | −2.57% | +4.07 | 51.8% | 0.98 |
+| **`mdr1_er_fang`** | 20 | **+4.38%** | **[+3.09, +5.76]** | −1.32% | **+5.71** | **55.7%** | **0.87** |
+
+## 9.2 Scoring §8
+
+| # | prediction | outcome |
+|---|---|---|
+| 1 | `mdr1_er_fang` replicates with a CI excluding zero | ✅ **confirmed** — +3.84% [+1.83, +5.76]; +4.38% [+3.09, +5.76] over twenty trunks |
+| 2 | its tail replicates: > 55% helped **and** harm/benefit < 0.90 | ⚠️ **marginal** — 55.3% helped ✅, harm/benefit **exactly 0.90**, i.e. *at* the registered threshold rather than below it. Pooled over twenty trunks it is 0.87, which clears it. Reported as marginal because the registered bound was for this arm alone. |
+| 3 | stays > 3 points clear of its floor | ✅ confirmed — +4.96 (+5.71 pooled) |
+| 4 | Spearman(\|r\|, $G_{\mathrm{self}}$) ≤ 0 | ✅ confirmed — **−1.00**, identical to §7 |
+| 5 | `aqsoldb` at (2,2) shows $G_{\mathrm{self}} \le +1\%$ | ✅ confirmed — −2.94%, *more* negative than the screen's −2.53% |
+| 6 | (2,2) remains the better model on all three endpoints | ✅ confirmed — +24.28%, +2.98%, +11.91% by unadapted MAE |
+| 7 | the `null_random` floor stays within ±4% | ✅ confirmed — −1.94%, −1.85%, −1.12% |
+
+Neither falsifier fired. **Prediction 1 held**, so §7.3's revised claim stands rather than reverting
+to a null on all three endpoints. **Prediction 5 held**, so `aqsoldb`'s negative reading is *not* an
+artifact of selection overlap — with the three overlapping seeds gone it is slightly more negative,
+not less. The per-endpoint pattern needs no selection-overlap account.
+
+Prediction 6 is the quietly important one: the split point chosen on one endpoint's validation folds
+produced a better model at **ten** independent seeds on all three endpoints, including the two it
+never saw. Selecting on $G_{\mathrm{best}}$ transported.
+
+## 9.3 Where this leaves the graph-encoder arm
+
+Three statements now rest on twenty trunks each, with the health gate passed and the floor measured
+through the identical pipeline:
+
+1. **Test-time training on cLogP produces a real molecule-level benefit on `mdr1_er_fang`** —
+   +4.38% [+3.09, +5.76], 55.7% of molecules helped, benefit tail 1.15× the harm tail, 5.71 points
+   clear of its noise floor, replicated across two independent seed blocks and all three splits.
+   This is weaker than the MLP's real effects (61% helped, harm/benefit 0.63–0.73) and clearly
+   outside the null band (48–55%, 0.90–1.05) that `docs/15` §7.1 used to dissolve its own positives.
+2. **It is a null on `lipophilicity`** — +1.50% [−0.25, +3.48], 51.8% helped, harm/benefit 0.98.
+   The CI includes zero and the tail is a coin flip, so this remains `docs/15` §5's falsifier
+   falsified, on converged models at a re-selected split point.
+3. **It is absent on `aqsoldb`**, where adaptation is mildly harmful (−2.71%, 47.3% helped,
+   harm/benefit 1.17) and **indistinguishable from its own noise floor** (−0.73).
+
+And the cross-endpoint ordering is **the reverse of the MLP's**, now measured twice independently:
+Spearman(\|r\|, $G_{\mathrm{self}}$) = −1.00 in both arms, against +1.00 for the MLP. The gain is
+largest where cLogP is *least* correlated with the label.
+
+## 9.4 A new limitation this arm exposed
+
+**The (2,2) aux head is unstable on `aqsoldb` specifically.** Uninterpretable cells — cLogP sitting
+at or above its validation floor, excluded under CLAUDE.md — are **1 of 90 in the screen and 4 of 90
+in the confirmation, and all five are `aqsoldb` at (2,2)** (ratios 2.7× to 9.6× the floor).
+`lipophilicity` and `mdr1_er_fang` are 30/30 informative in both arms, and (2,0) never fails.
+
+So `aqsoldb`'s (2,2) row rests on 16 of 20 shifted cells rather than 20, and the deeper head on the
+largest, widest-range endpoint is the one place this recipe is fragile. That does not change the
+sign of `aqsoldb`'s result — it is negative on the cells that are interpretable, and its floor is
+right beside it — but a run that wanted to *claim* something about `aqsoldb` at (2,2) would need to
+fix the head fit first rather than exclude a sixth of its cells. It is also a candidate reason that
+endpoint reads negative at all, and that is untested.
+
+Max `n_epochs` 136 of the 200 budget, 0 of 176 cells at the cap, so §3.1's truncation stays fixed.
