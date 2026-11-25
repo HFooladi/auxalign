@@ -474,3 +474,55 @@ Three things would move this from description to finding, none of them done here
    alignment at (2,2), so the inversion can be attributed rather than narrated.
 
 Until then this section is a measured outcome with its predictions scored, not an explanation.
+
+---
+
+# 8. The fresh-seed confirmation arm (pre-registered; written before it ran)
+
+`experiments/configs/dmpnn_transport_arch_confirm.yaml`: §4's recipe and §5's grid, unchanged in
+every axis except the seeds, which are **5–9**. 180 cells over 180 trained models. The `docs/12`
+screen-then-confirm device — *"the winner was chosen in Stage A and re-measured in Stage B on
+trunks that had no part in choosing it."*
+
+**Why, and the reason differs by endpoint.** On `aqsoldb` the split point was selected at seeds 0–2
+(validation folds), so §7's seeds 0–4 share three seeds with the stage that chose the recipe; 5–9
+removes that overlap. `lipophilicity` and `mdr1_er_fang` carry no such caveat — the selection never
+touched them at any seed — so for them this is an independent **replication**, needed because
+`mdr1_er_fang` is the only positive result in §7 while this encoder's run-to-run noise moves gain by
+a mean 0.76 points and up to 2.26 (`docs/15` §9.2). A single positive of that size on an instrument
+with that much noise is a shortlist entry, not a result.
+
+**The two files are compared, never merged.** Appending seeds 5–9 to
+`results/dmpnn_transport_arch.jsonl` would be legal — `seed` is a key field — and would silently
+yield one ten-seed mean in which screen and confirmation are indistinguishable, destroying the only
+property that makes the confirmation worth anything. Declared in advance: **the confirmation arm is
+the headline on `aqsoldb`** (it has no overlap); on the other two neither arm is privileged and the
+honest statement is the spread across all ten trunks.
+
+Predicted, before the run, with §7's measured values as the calibration:
+
+1. **`mdr1_er_fang` at (2,2) replicates: $G_{\mathrm{self}} > 0$ with a 95% CI excluding zero.**
+   This is the whole point of the arm. §7 measured +4.93% [+3.34, +6.81].
+2. **Its tail replicates too: > 55% of molecules helped and harm/benefit < 0.90.** §7 measured
+   56.1% and 0.83. A mean that replicates with a tail that does not would mean the mean is being
+   carried by a few molecules.
+3. **`mdr1_er_fang` stays > 3 points clear of its `null_random` floor.** §7 measured +6.45.
+4. **Spearman(\|r\|, $G_{\mathrm{self}}$) at (2,2) over the three endpoints stays ≤ 0** — the
+   inversion is a property of the encoder, not of seeds 0–4. §7 measured −1.00.
+5. **`aqsoldb` at (2,2) shows $G_{\mathrm{self}} \le +1\%$** — no benefit, now with the
+   selection overlap removed. §7 measured −2.53%.
+6. **(2,2) remains the better model than (2,0) on all three endpoints**, by unadapted MAE. §7
+   measured +17.97%, +3.23%, +10.14%.
+7. **The `null_random` floor at K=10 stays within ±4% on all three endpoints.** §7 measured
+   −0.27% to −3.30%. Note this is deliberately looser than `docs/15` §5's ±1.5%, which
+   `lipophilicity` already exceeded at −3.30%; registering the tighter bound would be registering a
+   condition already known to fail.
+
+**What falsifies §7.3's revised claim:** prediction 1. If `mdr1_er_fang`'s interval overlaps zero
+at fresh seeds, the one molecule-level benefit in the run did not replicate, and the correct
+statement reverts to a null on all three endpoints — closer to `docs/15` §7.3 than to §7.3 here,
+and §7.3 would have to be rewritten rather than merely softened.
+
+**What falsifies the selection-overlap explanation:** prediction 5. If `aqsoldb` turns positive once
+its overlapping seeds are gone, then its negative reading in §7 was not about selection overlap and
+the per-endpoint pattern needs a different account.

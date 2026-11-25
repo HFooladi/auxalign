@@ -1,0 +1,76 @@
+# Re-measure the frozen D-MPNN recipe at FRESH SEEDS -- the docs/12 screen-then-confirm pattern.
+#
+# PROTOCOL IS PRE-REGISTERED in docs/19_dmpnn_architecture.md section 8, committed before this runs.
+# scripts/run_dmpnn_arch.sh refuses to launch until that file is committed and clean.
+#
+# Identical to dmpnn_transport_arch.yaml in EVERY axis except `name` and `seeds`. The recipe is not
+# re-selected, re-tuned or re-interpreted here: split point (2,2) plus the (2,0) continuity arm,
+# lambda 1.0, K=10 at lr 1e-3, instance, encoder-only, joint, hidden 300, epochs 200 / patience 12,
+# test folds, whole fold, no main-head refit.
+#
+# WHY IT EXISTS, and the reason differs by endpoint -- docs/19 section 7.4 item 2:
+#
+#  * `aqsoldb` is the only endpoint with a SELECTION-OVERLAP caveat. The split point was chosen on
+#    its validation folds at seeds 0-2, so seeds 0-4 of the transport run share three seeds with
+#    the stage that picked the recipe (different fold, same endpoint and same seeds). Seeds 5-9
+#    remove that overlap entirely.
+#
+#  * `lipophilicity` and `mdr1_er_fang` have NO such caveat -- the selection never touched them at
+#    any seed. For them this arm is an independent REPLICATION, and it is needed because
+#    `mdr1_er_fang` is the single positive result in the transport run (G_self +4.93%
+#    [+3.34, +6.81], 56.1% of molecules helped, harm/benefit 0.83) while this encoder's run-to-run
+#    noise moves gain by a mean 0.76 points and up to 2.26 (docs/15 section 9.2). A positive of
+#    that size measured once on a noisy instrument is a shortlist entry, not a result.
+#
+# A SEPARATE FILE, NOT MORE SEEDS IN THE OLD ONE, and deliberately so. `seed` is a key field, so
+# appending seeds 5-9 to results/dmpnn_transport_arch.jsonl would be legal and would silently
+# produce one 10-seed mean in which the screen and the confirmation are indistinguishable. docs/12
+# kept sun_aqsoldb_max.yaml and sun_aqsoldb_confirm.yaml apart for exactly this reason: what makes
+# the confirmation worth anything is that it was measured on trunks that had no part in choosing
+# the recipe, and that property is destroyed by pooling. The two files are compared, never merged.
+#
+# HOW TO READ IT, declared in advance: the confirmation arm is the headline and the transport run is
+# the first measurement. If they disagree, the confirmation arm wins on `aqsoldb` (no overlap) and
+# neither wins on the other two -- there the honest statement is the spread across ten trunks.
+#
+# aux_tasks stays [clogp, null_random]: the same list, hence the same alphabetical head prefix, as
+# dmpnn_transport_arch.yaml and dmpnn_arch_select.yaml. Under `joint` the trunk is trained through
+# the aux head, so adding a task built ahead of either name would change every trunk (CLAUDE.md,
+# prefix(objective)).
+#
+# GNN runs are CUDA-NONDETERMINISTIC: verify by record-schema identity and resume idempotency, never
+# by golden values, and quote pooled means over trained models only -- no single cell.
+#
+# 2 split points x 2 aux x 3 endpoints x 3 splits x 5 seeds = 180 cells over 180 trained models.
+
+name: dmpnn_transport_arch_confirm
+endpoints: [aqsoldb, lipophilicity, mdr1_er_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [5, 6, 7, 8, 9]
+featurizer: morgan
+
+eval_fold: test
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  dmpnn: [[2, 2], [2, 0]]
+
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 200
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

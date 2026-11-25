@@ -44,6 +44,9 @@ SHARDS="results/${NAME}_shards"
 case "$NAME" in
   dmpnn_arch_select)     PREREG="" ;;
   dmpnn_transport_arch)  PREREG="docs/19_dmpnn_architecture.md" ;;
+  # The fresh-seed confirmation arm (docs/19 section 8). Gated: its predictions must be on the
+  # record before it runs, exactly like the transport run it confirms.
+  dmpnn_transport_arch_confirm) PREREG="docs/19_dmpnn_architecture.md" ;;
   *) echo "unknown config '$NAME': add it to the PREREG case so the gate is explicit" >&2; exit 1 ;;
 esac
 
