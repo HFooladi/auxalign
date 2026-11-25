@@ -582,6 +582,11 @@ never saw. Selecting on $G_{\mathrm{best}}$ transported.
 > **PARTLY SUPERSEDED BY §11 (2026-11-25).** Items 1–3 stand and item 1 is strengthened.
 > The closing claim that the ordering is "the reverse of the MLP's" is withdrawn: it held
 > over three endpoints and not over nine (§11.2).
+>
+> **ITEM 1 ALSO SUPERSEDED, by `docs/20` §7 (2026-11-25).** `mdr1_er_fang`'s benefit does
+> not survive a readout that fits the auxiliary task properly: +4.38% at `mean` becomes
+> +0.09% [−0.45, +0.56] at `norm`, with 50.5% of molecules helped. It was real as a
+> measurement and an artifact as a finding.
 
 Three statements now rest on twenty trunks each, with the health gate passed and the floor measured
 through the identical pipeline:
@@ -745,6 +750,10 @@ So only **2 of 9** endpoints have a CI excluding zero — `mdr1_er_fang` (+4.93%
 (+1.93%) — and only **`mdr1_er_fang`** passes both the mean and the tail (56.1% helped,
 harm/benefit 0.84), and it is the one endpoint also replicated at fresh seeds (§9: +3.84%, 55.3%,
 0.90). `rlm_fang` clears the interval but its tail is a coin flip at 52.0%.
+
+> **SUPERSEDED BY `docs/20` §7.5 (2026-11-25).** The statement below rests on
+> `mdr1_er_fang`, which does not survive the `norm` readout. At a properly fitted auxiliary
+> task the arm is a clean null on all nine endpoints.
 
 **The honest statement of the graph-encoder arm, replacing §7.3 and §9.3:**
 

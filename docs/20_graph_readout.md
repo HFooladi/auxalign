@@ -189,3 +189,126 @@ form. That is not what I expect, but it is the outcome that would most change th
 `mdr1_er_fang` loses its interval at a better readout, the graph-encoder arm becomes a clean null on
 all nine endpoints — simpler than the current story, and closer to `docs/15` §7.3 than anything
 since.
+
+---
+
+## 7. What the nine endpoints at `norm` returned (completed 2026-11-25)
+
+`results/dmpnn_norm_nine.jsonl`: **270 cells over 270 trained models, 0 skips, 0 divergent, 0
+uninterpretable.** The health gate passes at **100% on every cLogP check across all 135 cells** —
+against 5 of 30 AqSolDB cells unusable at `mean` (`docs/19` §9.4), so §9.4's instability is a
+`mean`-pooling artifact and is now closed.
+
+**Headline: the graph encoder's TTT benefit was an artifact of a readout that fit the auxiliary task
+badly. At `norm` it is a clean null on all nine endpoints — and `mdr1_er_fang`'s benefit is gone.**
+
+### 7.1 `norm` is a better encoder everywhere, including where I predicted it would not be
+
+Paired MAE reduction, `norm` vs `mean`, shifted splits, matched seeds:
+
+| endpoint | \|r\| | kind | MAE reduction | 95% CI | better in |
+|---|---|---|---|---|---|
+| **`mdr1_er_fang`** | 0.04 | **ratio** | **+13.77%** | **[+8.92, +18.27]** | 9/10 |
+| `aqsoldb` | 0.72 | extensive | +8.66% | [+5.07, +12.24] | 8/9 |
+| `caco2_wang` | 0.33 | other | +6.47% | [−2.44, +14.34] | 8/10 |
+| `rlm_fang` | 0.42 | other | +5.45% | [+2.64, +8.01] | 8/10 |
+| `hlm_fang` | 0.48 | other | +5.19% | [+3.01, +7.11] | 9/10 |
+| `solubility_fang` | 0.35 | extensive | +2.98% | [−0.87, +7.06] | 7/10 |
+| `ld50_zhu` | 0.22 | other | +2.86% | [+0.93, +4.97] | 7/10 |
+| `lipophilicity` | 0.42 | other | +2.43% | [−1.56, +6.02] | 6/10 |
+| `clearance_microsome` | 0.09 | other | +2.18% | [−0.62, +4.83] | 7/10 |
+
+Better on **9 of 9** endpoints, with five intervals excluding zero. The readout transported.
+
+### 7.2 Scoring §6 — the two failures are mine, and one of them is the important one
+
+| # | prediction | outcome |
+|---|---|---|
+| 1 | `norm` improves `aqsoldb` **and** `solubility_fang`, CIs excluding zero | ⚠️ **half** — `aqsoldb` +8.66% [+5.07, +12.24] ✅; `solubility_fang` +2.98% [−0.87, +7.06], interval contains zero ❌ |
+| 2 | it does **not** transport to `mdr1_er_fang`: interval contains zero, estimate < +3% | ❌ **falsified decisively** — **+13.77% [+8.92, +18.27]**, the *largest* gain of the nine |
+| 3 | the auxiliary fit improves on all nine | ✅ **confirmed** — 9/9, between 3.8× and 7.6× |
+| 4 | pooled $G_{\mathrm{self}}$ in [−1.0%, +1.0%] and below +1.39% | ✅ confirmed — **−0.33% [−0.88, +0.19]** |
+| 5 | **`mdr1_er_fang`'s benefit survives with a CI excluding zero** | ❌ **falsified** — **+0.09% [−0.45, +0.56]**, 50.5% helped, harm/benefit 1.00 |
+| 6 | \|Spearman\| < 0.683 | ✅ confirmed — −0.134 |
+| 7 | no cell reaches the 200-epoch budget | ✅ confirmed — max 121 |
+
+**Prediction 2 was wrong because its reasoning was wrong.** I argued that an intensive or
+ratio-valued label has no reason to benefit from a size-respecting readout. `mdr1_er_fang` is a log
+efflux ratio and it gained the most of any endpoint. The extensive/intensive distinction simply does
+not predict which endpoints a size-respecting readout helps — and the "extensive" pair I named,
+`aqsoldb` and `solubility_fang`, split (one of the largest gains and one that does not clear zero).
+Size information appears to be useful to the *encoder* generally, not to size-dependent *labels*
+specifically, and I had no evidence for the narrower claim when I registered it.
+
+### 7.3 The TTT benefit is gone, on every endpoint
+
+| endpoint | \|r\| | $G_{\mathrm{self}}$ | 95% CI | floor | signal − floor | helped | harm/benefit |
+|---|---|---|---|---|---|---|---|
+| `aqsoldb` | 0.72 | −0.06% | [−0.60, +0.39] | −0.20% | +0.14 | 51.4% | 1.08 |
+| `hlm_fang` | 0.48 | −0.46% | [−1.62, +0.53] | −0.95% | +0.49 | 49.8% | 1.04 |
+| `lipophilicity` | 0.42 | −0.10% | [−1.01, +0.83] | −2.54% | +2.44 | 49.5% | 1.00 |
+| `rlm_fang` | 0.42 | +0.07% | [−0.54, +0.68] | −0.41% | +0.48 | 50.6% | 1.01 |
+| `solubility_fang` | 0.35 | −1.93% | [−4.94, +0.35] | +0.05% | −1.98 | 44.7% | 1.18 |
+| `caco2_wang` | 0.33 | +0.06% | [−3.13, +3.43] | +0.89% | −0.83 | 47.4% | 1.10 |
+| `ld50_zhu` | 0.22 | −0.08% | [−0.36, +0.15] | −0.18% | +0.09 | 50.1% | 1.06 |
+| `clearance_microsome` | 0.09 | −0.52% | [−1.53, +0.39] | −0.44% | −0.09 | 49.4% | 1.09 |
+| `mdr1_er_fang` | 0.04 | +0.09% | [−0.45, +0.56] | −0.83% | +0.93 | 50.5% | 1.00 |
+| **pooled** | — | **−0.33%** | **[−0.88, +0.19]** | −0.51% | +0.18 | **49.3%** | **1.06** |
+
+**Not one of the nine has an interval excluding zero.** At `mean` there were two
+(`mdr1_er_fang` +4.93%, `rlm_fang` +1.93%) and a pooled +1.39% [+0.27, +2.51]. Both are gone, and
+the pooled tail is 49.3% helped at 1.06 — a coin flip by any reading. Spearman stays −0.134, so §11's
+"axis absent" conclusion is unchanged and now measured on a better encoder.
+
+### 7.4 Why, measured rather than argued
+
+| | `mean` | `norm` | ratio |
+|---|---|---|---|
+| test cLogP loss | 0.2625 | 0.0372 | **7.1× smaller** |
+| aux gradient norm | 9.2391 | 2.4550 | **3.8× smaller** |
+| prediction shift per molecule | 0.1129 | 0.0465 | **2.4× smaller** |
+| mean per-sample cosine | +0.0531 | +0.0078 | — |
+
+A nearly-solved auxiliary task has a nearly-zero residual; the residual **is** the TTT gradient; so
+the inner loop has almost nothing to follow and the prediction barely moves. This is `docs/15`
+§8.2's own argument — *"a trunk that already encodes lipophilicity has little to learn from a
+lipophilicity gradient"* — but produced **on purpose** rather than observed after the fact: we
+improved the cLogP fit deliberately, and the benefit disappeared as predicted. That is the
+strongest mechanistic result in the graph-encoder arm.
+
+### 7.5 What this withdraws, and what it leaves standing
+
+**Withdrawn: `mdr1_er_fang`'s benefit** (`docs/19` §9.3 item 1, §11.2). It was +4.38% [+3.09, +5.76]
+over twenty trunks with a favourable tail, and it replicated at fresh seeds — but it does not
+survive a readout that fits the auxiliary task properly. It was real as a measurement and an
+artifact as a finding: an encoder that fits cLogP badly leaves a large residual, and a large
+residual is a large gradient. `docs/19` §9.3 and §11.2 are marked superseded rather than edited.
+
+**Standing, and now better supported:** `docs/15` §7.3's original claim — *"test-time training on
+cLogP produces no molecule-level benefit on any endpoint tested, and what mean effect there is does
+not track |corr(cLogP, y)|"*. It was right. `docs/19` §7.3 and §9.3 weakened it on the basis of an
+encoder that was undertrained *and* badly pooled; §11.2 withdrew half of that; this section
+withdraws the rest. The honest statement for the graph encoder is now:
+
+> On a D-MPNN trained to convergence at its own selected split point and readout, test-time
+> training on cLogP produces no benefit on any of nine endpoints: pooled $G_{\mathrm{self}}$
+> −0.33% [−0.88, +0.19], no single endpoint's interval excluding zero, 49.3% of molecules helped
+> with a harm/benefit ratio of 1.06, and no relationship to |corr(cLogP, y)| (Spearman −0.13). The
+> mechanism is measurable: the better the encoder fits the auxiliary task, the smaller the residual
+> that test-time training has to work with — fitting cLogP 7× better shrank the adaptation gradient
+> 3.8× and the benefit to nothing.
+
+### 7.6 What this does not establish
+
+- **One readout comparison, selected on one endpoint.** `norm` was chosen on AqSolDB validation
+  folds and transported; it improved all nine, but the readout *grid* was three options at one
+  split point.
+- **The split point, λ and K were not re-selected at `norm`.** (2,2) and K=10 were chosen under
+  `mean`. Re-opening them is a cross-product, and `docs/13` §10 refuses selection on a re-run — but
+  it does mean the recipe is jointly optimal in no sense stronger than coordinate-wise.
+- **The mechanism in §7.4 is correlational across two readouts**, not a controlled sweep of the
+  auxiliary fit. A run that varied the aux fit directly — e.g. by holding the readout fixed and
+  weakening the aux head — would test it properly.
+- **`random_projection_cosine` is still not recorded**, so the cross-readout cosine comparison in
+  §7.4 carries the `docs/15` §8.4 caveat, though here both arms share a trunk width so the
+  correction that was unavailable there is not needed.
