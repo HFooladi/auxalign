@@ -351,3 +351,126 @@ badly chosen split point rather than being understated by one.
   D-MPNN cell may be quoted** — pooled means over trained models only.
 - **Whether §1–3 become a reported result** rather than a protocol note is deferred until the
   transport run is in hand.
+
+---
+
+# 7. What the transport run returned (completed 2026-11-24)
+
+`results/dmpnn_transport_arch.jsonl`: **180 cells over 180 trained models, 0 skips, 0 divergent**
+under the paper's rule. One cLogP cell is excluded from every table below —
+`aqsoldb`/`scaffold`/seed 3 at (2,2), whose aux head blew up (`aux_loss_val` 11.15 against a floor
+of 1.16, a ratio of 9.6). CLAUDE.md requires it: *"Alignment measured on a task sitting at its
+trivial-predictor floor is uninterpretable and is excluded from headline tables."* 89 of 90 cLogP
+cells are informative; `lipophilicity` and `mdr1_er_fang` are 30/30.
+
+The health gate otherwise passes: main loss falls on train and validation in 100% of cells at both
+split points, `null_random` fails `aux_generalizes` in 100% as it must, and **prediction 6 is
+confirmed** — maximum `n_epochs` is 138 of the 200 budget and **0 of 178 cells reached the cap**.
+That 138 is itself the clearest statement of §3.1: some of these models needed more than twice the
+old 60-epoch budget.
+
+## 7.1 The headline, on shifted splits at the frozen (2,2)
+
+| endpoint | \|r\| | $G_{\mathrm{self}}$ | 95% CI | floor | signal − floor | $G_{\mathrm{best}}$ | helped | harm/benefit |
+|---|---|---|---|---|---|---|---|---|
+| `aqsoldb` (dev) | 0.72 | −2.53% | [−7.25, +1.71] | −2.02% | **−0.51** | −5.20% | 47.4% | 1.17 |
+| `lipophilicity` | 0.42 | +1.87% | [−1.16, +5.66] | −3.30% | +5.17 | −0.44% | 52.5% | 0.96 |
+| `mdr1_er_fang` | 0.04 | **+4.93%** | **[+3.34, +6.81]** | −1.52% | **+6.45** | **+4.93%** | **56.1%** | **0.83** |
+
+And the (2,0) continuity arm, at the same seeds, splits and epoch budget:
+
+| endpoint | (2,2) $G_{\mathrm{self}}$ | (2,0) $G_{\mathrm{self}}$ | (2,2) unadapted MAE | (2,0) unadapted MAE | (2,2) better by |
+|---|---|---|---|---|---|
+| `aqsoldb` | −2.53% | **+2.60%** | 0.9225 | 1.1246 | **+17.97%** |
+| `lipophilicity` | **+1.87%** | +1.62% | 0.5243 | 0.5418 | +3.23% |
+| `mdr1_er_fang` | **+4.93%** | +2.39% | 0.3682 | 0.4098 | **+10.14%** |
+
+## 7.2 Scoring §5 — four of seven predictions failed
+
+| # | prediction | outcome |
+|---|---|---|
+| 1 | $G_{\mathrm{self}} \le 0$ at (2,2) on all three endpoints | ❌ **falsified** — `mdr1_er_fang` +4.93% with a CI excluding zero. Held only on `aqsoldb`. |
+| 2 | cLogP does not separate from its floor, \|signal − floor\| < 1 | ❌ **falsified** — +6.45 on `mdr1_er_fang`, +5.17 on `lipophilicity`. Held on `aqsoldb` (−0.51). |
+| 3 | $G_{\mathrm{best}}$ negative on all three | ❌ **falsified** — `mdr1_er_fang` +4.93% [+3.34, +6.81]. Held on `aqsoldb` and `lipophilicity`. |
+| 4 | the (2,0) arm shows a larger $G_{\mathrm{self}}$ than (2,2) on **every** endpoint | ❌ **falsified** — holds only on `aqsoldb` (+2.60 vs −2.53); **reversed** on both held-out endpoints, and strongly on `mdr1_er_fang` (+2.39 vs +4.93). **This was the prediction that would have vindicated §1–3.** |
+| 5 | the `lipophilicity` null persists or strengthens | ✅ confirmed on the registered criterion — CI [−1.16, +5.66] overlaps zero, 52.5% helped, harm/benefit 0.96 — though the mean rose from `docs/15`'s +1.04% to +1.87% and it now separates from its floor |
+| 6 | no cell reaches the 200-epoch budget | ✅ confirmed (max 138, 0 of 178) |
+| 7 | the tail stays symmetric at (2,2), 48–55% helped, harm/benefit within ~10% of 1 | ❌ falsified on `mdr1_er_fang` (56.1%, 0.83) — **in the favourable direction**. Confirmed on `lipophilicity`; `aqsoldb` is inside the band on `helped` but at 1.17 on the tail ratio. |
+
+**§5 named two falsifiers and both fired, pointing opposite ways.** Prediction 4 was to vindicate
+§1–3 and did not. And §5's stated condition for overturning this document — *"a clear positive
+$G_{\mathrm{self}}$ at (2,2) that also separates from its floor would mean test-time training does
+work on a well-specified graph encoder"* — is met on `mdr1_er_fang`: +4.93% with a CI excluding
+zero, +6.45 clear of its floor, 56.1% of molecules helped with the benefit tail the heavier one, and
+robust across all three splits (+3.32 random, +3.76 scaffold, +6.09 umap) rather than resting on
+one.
+
+## 7.3 What has to be withdrawn, and what survives
+
+**Withdrawn: §1–3's inversion does not generalize beyond AqSolDB.** The claim that TTT gain is
+anti-correlated with model quality held on the development endpoint and **reversed on both held-out
+endpoints** — the better model gains *more* on `lipophilicity` and `mdr1_er_fang`. §1 and §2 remain
+correct as statements about `docs/15`'s *selection*: (2,0) was chosen on $G_{\mathrm{self}}$, it is
+19% worse as a predictor on AqSolDB validation and 3–18% worse on the test folds of all three
+endpoints, and the split-point series is genuinely not parameter-conserving for a weight-tied graph
+encoder. But the *mechanism story* — that the TTT benefit is an artifact of model weakness — is
+falsified. On held-out endpoints a better graph encoder adapts better, not worse. §3's MLP control
+stands as measured; it just does not license the generalization §1–3 drew from it.
+
+**Survives, and is now better supported: the re-selection was worth doing.** (2,2) produced a better
+model on every endpoint, including the two it was never selected on (+17.97%, +3.23%, +10.14%). The
+split point transported even though it was chosen on one endpoint's validation folds, which is what
+the paper's protocol asks of a selected hyperparameter.
+
+**New, and the most interesting result here: the dose-response does not merely fail to transport —
+it inverts.**
+
+| | Spearman(\|r\|, $G_{\mathrm{self}}$) over the three endpoints |
+|---|---|
+| MLP (`docs/15` §7) | **+1.00** |
+| D-MPNN at `docs/15`'s (2,0) | +0.50 |
+| **D-MPNN at the re-selected (2,2)** | **−1.00** |
+
+On the MLP the benefit tracks `|corr(cLogP, y)|`; on a well-specified graph encoder the ordering is
+exactly reversed — the **least** cLogP-related endpoint gains most (+4.93% at |r| = 0.04) and the
+**most** cLogP-related one is where adaptation hurts (−2.53% at |r| = 0.72). At n = 3 this is a
+description and not a test, exactly as `docs/15` §7 said of its own +0.50. But it is a sharper
+statement than `docs/15` §7.3's, and it is now measured on converged models at that encoder's own
+re-selected split point, so the two obvious objections — undertrained, badly split — are closed.
+
+**What this does to the paper.** `docs/15` §7.3's wording ("no molecule-level benefit on any
+endpoint tested") is **no longer accurate** and should not be carried forward: there is a
+molecule-level benefit on `mdr1_er_fang`, by the tail diagnostic as well as the mean. The claim that
+survives is narrower and about the *axis*, not the *existence*, of the effect:
+
+> On fingerprint-based MLPs the benefit tracks |corr(cLogP, y)|. On a D-MPNN trained to convergence
+> at its own re-selected split point, test-time training on cLogP does produce a molecule-level
+> benefit on one of three endpoints — and the cross-endpoint ordering is reversed rather than
+> absent, with the gain largest where cLogP is least correlated with the label.
+
+Writing that sentence, and deciding whether it belongs in the paper at all, is the user's call.
+
+## 7.4 What remains unexplained, and what it would take
+
+The inversion has no mechanism yet, and the obvious candidate is **not** supported: `docs/15` §8.2's
+"the GNN has already absorbed cLogP" would predict the *largest* deficit where cLogP matters most,
+which is the direction observed — but §8.3 also measured that aux-residual-left barely predicts the
+MLP's own ordering (Spearman −0.35), so it cannot carry the explanation on its own. Nothing here
+records `random_projection_cosine`, so the §8.4 caveat still applies and no cross-encoder gradient
+comparison can be corrected from what is on disk.
+
+Three things would move this from description to finding, none of them done here:
+
+1. **More endpoints.** Three points cannot distinguish a reversed dose-response from `mdr1_er_fang`
+   being idiosyncratic. The paper's nine endpoints at this recipe is the obvious run.
+2. **Fresh seeds, for two different reasons.** On `aqsoldb` seeds 0–2 overlap the selection
+   stage (on its validation folds rather than these test folds, but the same endpoint), so that
+   endpoint is the one with a selection-overlap caveat. `lipophilicity` and `mdr1_er_fang` have no
+   such caveat — the selection never touched them at any seed — but `mdr1_er_fang` is the single
+   positive result in the run, and this encoder's run-to-run noise moves gain by a mean 0.76
+   points (`docs/15` §9.2), so it needs independent confirmation on trunks that had no part in
+   producing it. Seeds 5–9 is the `docs/12` screen-then-confirm arm for both purposes.
+3. **A pre-registered mechanism run** that records `random_projection_cosine` and the per-sample
+   alignment at (2,2), so the inversion can be attributed rather than narrated.
+
+Until then this section is a measured outcome with its predictions scored, not an explanation.
