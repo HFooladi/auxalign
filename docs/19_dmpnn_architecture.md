@@ -407,6 +407,10 @@ one.
 
 ## 7.3 What has to be withdrawn, and what survives
 
+> **SUPERSEDED BY §11 (2026-11-25).** The reversed dose-response claimed below rested on
+> three endpoints. Over nine it is Spearman −0.18 — absent, not reversed. The claim is
+> withdrawn in §11.2; everything else in this section stands.
+
 **Withdrawn: §1–3's inversion does not generalize beyond AqSolDB.** The claim that TTT gain is
 anti-correlated with model quality held on the development endpoint and **reversed on both held-out
 endpoints** — the better model gains *more* on `lipophilicity` and `mdr1_er_fang`. §1 and §2 remain
@@ -575,6 +579,10 @@ never saw. Selecting on $G_{\mathrm{best}}$ transported.
 
 ## 9.3 Where this leaves the graph-encoder arm
 
+> **PARTLY SUPERSEDED BY §11 (2026-11-25).** Items 1–3 stand and item 1 is strengthened.
+> The closing claim that the ordering is "the reverse of the MLP's" is withdrawn: it held
+> over three endpoints and not over nine (§11.2).
+
 Three statements now rest on twenty trunks each, with the health gate passed and the floor measured
 through the identical pipeline:
 
@@ -663,3 +671,93 @@ dose-response rather than reversing it, and that §7.3 and §9.3 must be rewritt
 extended. A value between 0 and +0.3 would mean the axis is simply absent on this encoder — the
 `docs/15` §7.3 position — with §9.3's `mdr1_er_fang` benefit standing as a single-endpoint result
 that the axis does not explain.
+
+---
+
+# 11. What the nine-endpoint screen returned (completed 2026-11-25)
+
+`results/dmpnn_dose_response.jsonl`: **180 cells over 180 trained models, 0 skips, 0 divergent, 0
+uninterpretable.** Combined with the transport run's (2,2) rows at seeds 0–4, the axis now has nine
+points, ten trunks each, on identical settings.
+
+**The headline: the inversion does not survive nine endpoints, and §7.3/§9.3 must be withdrawn.**
+
+| endpoint | \|r\| | n | $G_{\mathrm{self}}$ | 95% CI | floor | signal − floor | helped | harm/benefit |
+|---|---|---|---|---|---|---|---|---|
+| `aqsoldb` (dev) | 0.72 | 9 | −2.53% | [−7.25, +1.71] | −2.02% | −0.51 | 47.4% | 1.24 |
+| `hlm_fang` | 0.48 | 10 | +1.99% | [−0.09, +3.95] | −1.13% | +3.11 | 53.5% | 0.99 |
+| `lipophilicity` | 0.42 | 10 | +1.87% | [−1.16, +5.66] | −3.30% | +5.17 | 52.5% | 0.98 |
+| `rlm_fang` | 0.42 | 10 | **+1.93%** | **[+0.35, +3.44]** | −0.24% | +2.17 | 52.0% | 0.89 |
+| `solubility_fang` | 0.35 | 10 | +2.00% | [−1.26, +6.85] | +0.07% | +1.93 | 50.8% | 0.96 |
+| `caco2_wang` | 0.33 | 10 | +1.47% | [−3.55, +6.26] | −1.32% | +2.79 | 50.7% | 0.85 |
+| `ld50_zhu` | 0.22 | 10 | +0.27% | [−0.32, +0.86] | −0.29% | +0.56 | 50.0% | 0.95 |
+| `clearance_microsome` | 0.09 | 10 | +0.16% | [−0.96, +1.39] | +0.17% | **−0.01** | 53.2% | 1.08 |
+| **`mdr1_er_fang`** | 0.04 | 10 | **+4.93%** | **[+3.34, +6.81]** | −1.52% | +6.45 | 56.1% | 0.84 |
+
+**Spearman(\|r\|, $G_{\mathrm{self}}$) over nine endpoints = −0.176.** Against +0.90 for the MLP
+over its nine (`docs/15` §8.3) and −1.00 for this encoder over the three of §7. Two-sided
+significance at n = 9 needs \|ρ\| ≥ 0.683, so **−0.176 is not a relationship at all** — the axis is
+*absent* on this encoder, not reversed.
+
+## 11.1 Scoring §10, including a threshold I registered badly
+
+| # | prediction | outcome |
+|---|---|---|
+| 1 | Spearman ≤ 0 | ⚠️ **technically met (−0.176), but the threshold was too weak to be informative** — see below |
+| 2 | \|ρ\| ≥ 0.683 | ❌ **falsified decisively.** This was the substantive half and it is the answer. |
+| 3 | `clearance_microsome` (\|r\| = 0.09) shows positive $G_{\mathrm{self}}$ | ⚠️ technically met (+0.16%) and substantively failed — its CI includes zero and it sits **exactly on its floor** (−0.01). The inversion's sharpest single test did not fire. |
+| 4 | `hlm_fang` (\|r\| = 0.48) ≤ +1% | ❌ falsified — +1.99% |
+| 5 | ≥ 1 of the six with a CI excluding zero **and** > 55% helped **and** harm/benefit < 0.95 | ❌ failed on the conjunction — `rlm_fang` clears the CI (+1.93% [+0.35, +3.44]) and the tail ratio (0.89) but is at **52.0%** helped, not > 55% |
+| 6 | `null_random` floor within ±4% on all six | ✅ confirmed — −1.32% to +0.17% |
+| 7 | no cell reaches the 200-epoch budget | ✅ confirmed — max 69 |
+| 8 | if the §9.4 instability recurs it is on `ld50_zhu` | ✅ the aqsoldb-specific reading holds — **0 of 90 cells** uninterpretable here, against 5 of 30 `aqsoldb` cells. The "largest endpoint" half of the account is untested, since it did not recur at all. |
+
+**Predictions 1 and 3 are the cautionary ones, and the fault is mine.** Registering "Spearman ≤ 0"
+as the test of an inversion was badly calibrated: ρ = −0.176 satisfies it while meaning "no
+relationship", so the prediction could not have failed in the direction that mattered. The same for
+prediction 3 — "positive" is satisfied by +0.16% sitting on its own floor. Prediction 2 was the only
+one of the three that could discriminate, which is the reason it was registered separately, and it
+failed. **A one-sided threshold on a quantity whose null value is zero is not a test**, and the next
+protocol in this series should register an interval, not a sign.
+
+## 11.2 What is withdrawn, and what the nine points actually show
+
+**Withdrawn: the reversed dose-response of §7.3 and §9.3.** It was a three-point artifact. At n = 3
+Spearman takes four values and −1.00 means only "the order came out backwards"; with nine points it
+is −0.18. `docs/15` §7.3's own wording — *"what mean effect there is does not track
+|corr(cLogP, y)|"* — turns out to have been right, and this document's extension of it to "inverts"
+was wrong. §7.3 and §9.3 are marked as superseded by this section rather than edited, so the error
+and its correction both stay on the record.
+
+**What the nine points do show, pooled over all of them:**
+
+| | n | $G_{\mathrm{self}}$ | 95% CI |
+|---|---|---|---|
+| cLogP | 89 | **+1.39%** | **[+0.27, +2.51]** |
+| `null_random` floor | 90 | −1.06% | [−1.51, −0.65] |
+
+A **small, broad, +2.45-point separation from the floor**, with a positive mean on 8 of 9 endpoints
+and a CI excluding zero pooled. But the molecule-level evidence pooled is a coin flip — **51.9%
+helped, harm/benefit 0.97** — squarely inside the 48–55% / 0.90–1.05 null band `docs/15` §7.1 used
+to dissolve its own positives. CLAUDE.md's rule applies as written: a mean is not a benefit.
+
+So only **2 of 9** endpoints have a CI excluding zero — `mdr1_er_fang` (+4.93%) and `rlm_fang`
+(+1.93%) — and only **`mdr1_er_fang`** passes both the mean and the tail (56.1% helped,
+harm/benefit 0.84), and it is the one endpoint also replicated at fresh seeds (§9: +3.84%, 55.3%,
+0.90). `rlm_fang` clears the interval but its tail is a coin flip at 52.0%.
+
+**The honest statement of the graph-encoder arm, replacing §7.3 and §9.3:**
+
+> On a D-MPNN trained to convergence at its own re-selected split point, test-time training on
+> cLogP produces a small pooled improvement across nine endpoints (+1.39% [+0.27, +2.51], 2.45
+> points clear of its noise floor) whose molecule-level tail is nonetheless a coin flip (51.9%
+> helped, harm/benefit 0.97). The benefit does **not** track |corr(cLogP, y)| — Spearman −0.18
+> against +0.90 for the fingerprint MLP — and it concentrates in a single endpoint,
+> `mdr1_er_fang` (+4.93% [+3.34, +6.81], 56.1% helped, harm/benefit 0.84, replicated at fresh
+> seeds), which the correlation axis does not explain.
+
+**`mdr1_er_fang` is now the open question, not the dose-response.** It is the least cLogP-correlated
+endpoint of the nine, it is the only one with a replicated molecule-level benefit, and nothing in
+this document explains why. `clearance_microsome` at \|r\| = 0.09 is its nearest neighbour on the
+axis and shows exactly nothing (+0.16%, on its floor), which rules out "low \|r\| causes the
+benefit" as the account. Whatever distinguishes `mdr1_er_fang` is not its cLogP correlation.
