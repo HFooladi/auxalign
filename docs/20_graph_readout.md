@@ -597,3 +597,133 @@ paper's panel (b) does not claim specificity, so nothing in it is wrong — but 
 it that way, and the floor is already on the rows if it is worth drawing.
 
 Whether any of §10 enters the manuscript, and in what words, is the user's call.
+
+---
+
+## 11. The two encoders side by side
+
+§7–§10 measured the graph encoder against itself. This section sets it beside the MLP at each
+encoder's own selected recipe, because "the D-MPNN shows no benefit" and "the D-MPNN is a worse
+model that had benefit to show" are different claims and only one of them is true.
+
+Everything below comes from **`scripts/encoder_compare.py`**, which reads one frozen configuration
+per encoder and computes every statistic through the pipeline the paper already uses —
+`stats.pooled.pool` for the trunk-clustered bootstrap, `stats.pooled.divergent` for the paper's
+predefined divergence rule, and the `null_random` floor through the identical argmax. No number
+here is typed by hand; regenerate with
+
+```
+uv run python scripts/encoder_compare.py              # each encoder at its own recipe
+uv run python scripts/encoder_compare.py --steps 10   # step-matched
+uv run python scripts/encoder_compare.py --splits all # add the `random` split
+```
+
+Shifted splits (scaffold + umap), seeds 0–4, whole test fold, no main-head refit, 90 cells over
+90 trunks per arm.
+
+### 11.1 Each encoder at its own recipe
+
+**MLP, joint (2,2), K=30** — the paper's selected recipe:
+
+| endpoint | \|r\| | base MAE | TTT MAE | $G_{\mathrm{self}}$ | 95% CI | floor | helped | harm/ben |
+|---|---|---|---|---|---|---|---|---|
+| AqSolDB | 0.72 | 1.2526 | 1.1255 | **+10.88%** | [+7.12, +13.94] | −5.16% | 59.7% | 0.77 |
+| HLM | 0.48 | 0.4242 | 0.3950 | **+6.95%** | [+5.85, +8.00] | −0.81% | 59.1% | 0.64 |
+| Lipophilicity | 0.42 | 0.7248 | 0.6434 | **+10.99%** | [+9.38, +12.64] | −1.28% | 62.5% | 0.67 |
+| RLM | 0.42 | 0.4808 | 0.4520 | **+6.03%** | [+4.53, +7.42] | −7.04% | 58.1% | 0.75 |
+| Kinetic sol. | 0.35 | 0.3830 | 0.3737 | **+2.51%** | [+1.47, +3.74] | −0.65% | 52.2% | 0.67 |
+| Caco-2 | 0.33 | 0.4278 | 0.4243 | +0.81% | [−1.65, +3.26] | −4.19% | 50.1% | 0.94 |
+| LD50 | 0.22 | 0.5944 | 0.5942 | −0.04% | [−0.56, +0.59] | −3.34% | 50.6% | 1.02 |
+| Clearance | 0.09 | 0.4589 | 0.4563 | +0.59% | [−2.24, +3.15] | −1.37% | 50.6% | 0.91 |
+| MDR1-MDCK | 0.04 | 0.4205 | 0.4195 | +0.24% | [−0.05, +0.52] | −1.19% | 48.3% | 0.89 |
+| **pooled** | — | — | — | **+4.33%** | **[+3.25, +5.44]** | **−2.78%** | 54.6% | 0.81 |
+
+5/9 intervals exclude zero; Spearman(|corr|, gain) **+0.850**.
+
+**D-MPNN, `norm`, joint (2,2), K=10** — §7.3's table, repeated here for adjacency: pooled
+**−0.33% [−0.88, +0.19]**, floor −0.51%, 0/9 intervals excluding zero, Spearman **−0.100**, 49.3%
+helped at 1.06.
+
+### 11.2 Step-matched, which is the comparison to read
+
+The recipes differ in $K$ by selection, not oversight: the paper froze $K=30$ for the MLP, and
+`docs/15` §3 froze $K=10$ for the graph encoder after $K=30$ drove its null floor to −8.4% pooled.
+Comparing +4.33% against −0.33% therefore compares step budgets as well as encoders. At matched
+$K=10$:
+
+| | MLP, K=10 | D-MPNN `norm`, K=10 |
+|---|---|---|
+| pooled $G_{\mathrm{self}}$ | **+2.38%** [+1.87, +2.89] | **−0.33%** [−0.88, +0.19] |
+| `null_random` floor | −0.09% | −0.51% |
+| intervals excluding zero | **7/9** | **0/9** |
+| Spearman(\|corr\|, gain) | **+0.900** | **−0.100** |
+| molecules helped | 56.2% | 49.3% |
+| harm / benefit tail | 0.86 | 1.06 |
+
+The conclusion is unchanged and the margin is smaller: **+2.38% against −0.33%**, 7/9 against 0/9,
+and the dose-response axis present at +0.900 against absent at −0.100. Two incidental points worth
+keeping: the MLP's floor is far cleaner at $K=10$ (−0.09% against −2.78% at $K=30$), so the
+step-matched arm is the better-controlled one for *both* encoders; and the MLP's benefit tail is
+heavier than its harm tail (0.86) while the D-MPNN's are equal (1.06), which is the tail asymmetry
+`docs/12` requires reported and it points the right way only for the MLP.
+
+### 11.3 The comparison that reframes §11.2
+
+The two encoders are not equally good models, and it is the **worse** one that benefits:
+
+| endpoint | MLP base | MLP **+TTT** (K=30) | D-MPNN base | D-MPNN base vs MLP base | **vs MLP +TTT** |
+|---|---|---|---|---|---|
+| AqSolDB | 1.2526 | 1.1255 | **0.8405** | +32.9% | **+25.3%** |
+| Lipophilicity | 0.7248 | 0.6434 | **0.5094** | +29.7% | **+20.8%** |
+| MDR1-MDCK | 0.4205 | 0.4195 | **0.3160** | +24.8% | **+24.7%** |
+| HLM | 0.4242 | 0.3950 | **0.3480** | +18.0% | +11.9% |
+| RLM | 0.4808 | 0.4520 | **0.3962** | +17.6% | +12.3% |
+| Caco-2 | 0.4278 | 0.4243 | **0.3656** | +14.5% | +13.8% |
+| Kinetic sol. | 0.3830 | 0.3737 | **0.3375** | +11.9% | +9.7% |
+| Clearance | 0.4589 | 0.4563 | **0.4309** | +6.1% | +5.6% |
+| LD50 | 0.5944 | 0.5942 | **0.5684** | +4.4% | +4.3% |
+| **mean** | — | — | — | **+17.8%** | **+14.3%** |
+
+> **The unadapted D-MPNN beats the fully adapted MLP on 9 of 9 endpoints, by 14.3% on average**
+> (15.9% against the step-matched MLP). So the MLP's +4.33% recovers part of what a better
+> architecture supplies for free, and the architecture that supplies it has no adaptation headroom
+> left to show.
+
+This is the same pattern as `docs/19` §1's diagnosis, one level up. There, $G_{\mathrm{self}}$ was
+a ratio against each model's own baseline and it selected the weakest of seven split points. Here
+the same ratio, applied across encoders, favours the weaker of two encoders — and for the same
+reason, because its denominator is the model's own error. It is a property of the metric, not a
+finding about either encoder, and `docs/12` §2's rule ("gain over the baseline is three different
+questions") is the existing statement of it.
+
+It also fits §10's mechanism without adding anything: a model with more error has a larger
+auxiliary residual, and §10 measured that the `mean`-pooled D-MPNN — the *worse* graph model — had
+MLP-level gradient alignment (+0.0531 against +0.0527) while the better `norm` model had +0.0078.
+Alignment and headroom move together, and both move opposite to model quality.
+
+### 11.4 What this does and does not say
+
+**It does not withdraw the MLP result.** +2.38% at matched $K$, 7/9 intervals excluding zero and a
+Spearman of +0.900 against a −0.09% floor is a real, replicated, dose-responsive effect, and it has
+five seeds, a fresh-seed confirmation arm and the descriptor sweep behind it. Nothing in §11 is
+evidence against it.
+
+**What it bounds is the claim's reach.** Three statements are supported:
+
+1. The effect is **not architecture-independent**: measured on nine endpoints with a second
+   encoder, it is absent (0/9, Spearman −0.100).
+2. $G_{\mathrm{self}}$ **cannot be compared across models of different quality**, including across
+   encoders. Any cross-encoder claim must quote absolute MAE beside the gain.
+3. On these nine endpoints, **choosing the D-MPNN beats adapting the MLP**, by 14.3% against the
+   MLP's own adapted error. A practitioner's first question is which model to ship, and on this
+   evidence the answer is not "the MLP, adapted".
+
+**What it does not establish.** One graph encoder (GINE was never re-run at the corrected recipe);
+the D-MPNN arm has seeds 0–4 only at `norm`, with no fresh-seed confirmation (§9.5); the MLP's
+hyperparameters were selected on AqSolDB and the D-MPNN's independently on the same endpoint, so
+neither is tuned on the other's terms; and the D-MPNN's advantage in absolute MAE is a comparison
+of two separately-selected recipes, not a controlled architecture experiment — it was not the
+question either selection stage was built to answer.
+
+Whether any of §11 enters the manuscript, and in what words, is the user's call. §11.4's three
+statements are the form they would take if it does.
