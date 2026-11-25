@@ -1,0 +1,75 @@
+# Size-respecting graph readout on AqSolDB: pool = norm, against the mean-pooled baseline.
+#
+# EXPLORATORY, NOT PRE-REGISTERED. This is a search, like dmpnn_arch_select, and nothing measured
+# here may be quoted as a result. It asks one question: does a readout that respects molecule size
+# change the model, or the TTT behaviour, on the endpoint where both are currently worst?
+#
+# WHY A SIZE-RESPECTING READOUT MIGHT MATTER HERE, AND WHY AQSOLDB. `_pool` divided by the atom
+# count until 2026-11-25, so a 60-atom molecule and a 6-atom molecule produced representations of
+# the same magnitude. Aqueous solubility is the endpoint in this set where that is least obviously
+# right: logS falls with molecular size, so size is signal rather than nuisance. AqSolDB is also
+# where the graph encoder is furthest from its ceiling (unadapted MAE 0.92 at (2,2) against 0.37 on
+# mdr1), where TTT is mildly HARMFUL rather than merely null (-2.71%, 47.3% of molecules helped),
+# and the only endpoint where the (2,2) aux head is unstable (5 of 30 cells uninterpretable,
+# docs/19 section 9.4). If pooling is implicated in any of that, this is where it shows.
+#
+# WHAT 'sum' AND 'norm' ARE. `sum` adds the atom states, so the representation grows with the
+# molecule. `norm` is Chemprop v2's CLI DEFAULT -- the same sum divided by a fixed constant (100),
+# not by the atom count -- which keeps the size dependence while putting the magnitude back in
+# mean-like range for a ~100-atom molecule. CheMeleon overrides Chemprop's default to `mean`, which
+# is where this repo's choice came from. Both are run, because they differ only in scale and that
+# scale interacts with a fixed learning rate: `sum` is the aggressive version and may simply be
+# unstable, which is itself worth knowing.
+#
+# ALL THREE READOUTS ARE BATCH-INDEPENDENT, which is what makes them admissible at all: TTT takes
+# per-single-molecule gradients, so a readout reducing across the batch would make a molecule's
+# adapted prediction depend on what else was scored beside it. tests/test_pooling.py pins this
+# directly -- a molecule pools identically alone and in a batch -- and it is the same constraint
+# that rules out BatchNorm and that makes the graph encoders use LayerNorm.
+#
+# A SEPARATE FILE PER READOUT, enforced rather than remembered. Pooling is parameter-free, so it
+# changes the model at IDENTICAL key fields: `hidden`, `depth`, `branch_depth` and
+# `n_trunk_params` are all blind to it. It is therefore handled exactly like `eval_fold` --
+# written on the row only when non-default, not a key field, not in the provenance guard (either
+# would demand a backfill of every existing file, including MLP ones that pooling cannot reach),
+# and `run_sun` refuses a resume across it. The mean-pooled comparison arm is the existing
+# aqsoldb/(2,2) rows of results/dmpnn_transport_arch.jsonl, at the same seeds and splits.
+#
+# EVERYTHING ELSE IS THE FROZEN RECIPE, unchanged: split point (2,2), lambda 1.0, K=10 at lr 1e-3,
+# instance, encoder-only, joint, hidden 300, epochs 200 / patience 12, test folds, whole fold, no
+# main-head refit. Only the readout moves.
+#
+# 1 endpoint x 3 splits x 5 seeds x 2 aux = 30 cells over 30 trained models.
+
+name: dmpnn_pool_norm
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [dmpnn]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+eval_fold: test
+pool: norm
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  dmpnn: [[2, 2]]
+
+hidden: {dmpnn: 300}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 200
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

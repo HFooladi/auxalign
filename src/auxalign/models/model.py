@@ -118,6 +118,7 @@ def build_model(
     dropout: float | None = None,
     branch_depth: int = 0,
     seed: int | None = None,
+    pool: str | None = None,
 ) -> AuxAlignModel:
     """Build a model for one encoder and a collection of `AuxTask`s.
 
@@ -137,7 +138,9 @@ def build_model(
     """
     if seed is not None:
         torch.manual_seed(seed)
-    trunk = build_trunk(encoder, in_dim=in_dim, hidden=hidden, depth=depth, dropout=dropout)
+    trunk = build_trunk(
+        encoder, in_dim=in_dim, hidden=hidden, depth=depth, dropout=dropout, pool=pool
+    )
     # The main head is built HERE, immediately after the trunk and before any auxiliary head, so
     # that the pair the main task is actually trained with -- trunk plus main head -- depends only
     # on (encoder, capacity, seed). Building it after the aux heads made its initialisation a

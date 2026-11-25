@@ -50,6 +50,9 @@ case "$NAME" in
   # The nine-endpoint dose-response screen (docs/19 section 10). Gated: its predictions
   # must be on the record before it runs.
   dmpnn_dose_response)   PREREG="docs/19_dmpnn_architecture.md" ;;
+  # Exploratory readout comparison (docs/20). Ungated: a search, like dmpnn_arch_select --
+  # nothing measured there may be quoted as a result.
+  dmpnn_pool_sum|dmpnn_pool_norm) PREREG="" ;;
   *) echo "unknown config '$NAME': add it to the PREREG case so the gate is explicit" >&2; exit 1 ;;
 esac
 

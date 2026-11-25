@@ -44,7 +44,7 @@ from .measure.alignment import sample_alignment
 from .measure.design import build_context, target_stats
 from .measure.grads import eval_mode
 from .models.model import build_model
-from .models.trunks import DEFAULT_CAPACITY
+from .models.trunks import DEFAULT_CAPACITY, GRAPH_ENCODERS
 from .phase3 import (
     BIN_MEASURE_FIELDS,
     TTT_MEASURE_FIELDS,
@@ -144,6 +144,16 @@ SUN_FOLD_FIELDS = ["n_test_fold", "n_eval", "test_fold_sha"]
 # refuses a resume across it instead.
 EVAL_FOLDS = ("test", "val")
 
+# The graph-level readout, handled exactly like `eval_fold` above and for the same reasons. It
+# changes the model at IDENTICAL key fields -- pooling is parameter-free, so `hidden`, `depth`,
+# `branch_depth` and `n_trunk_params` are all blind to it -- so two pooling choices must never
+# share a file. It is written ONLY on a non-default row, leaving every legacy file's shape
+# untouched; it is not a key field and not in the provenance guard (either would demand a backfill
+# of every existing file, including the MLP ones, which pooling cannot reach); and `run_sun`
+# refuses a resume across it instead. `mean` is the default and what every row before 2026-11-25
+# used.
+POOLS = ("mean", "sum", "norm")
+
 SUN_AUX_FIT_FIELDS = [
     "aux_loss_train",
     "aux_loss_val",
@@ -195,6 +205,8 @@ def sun_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "
     rec["skip_reason"] = skip_reason
     if dims.get("eval_fold", "test") != "test":
         rec["eval_fold"] = dims["eval_fold"]
+    if dims.get("pool", "mean") != "mean":
+        rec["pool"] = dims["pool"]
     return rec
 
 
@@ -291,6 +303,9 @@ class SunSpec:
     refit_main_head: bool = True
     # The fold adaptation is scored on (see EVAL_FOLDS). "val" is for recipe selection only.
     eval_fold: str = "test"
+
+    # Graph-level readout; graph encoders only (see POOLS).
+    pool: str = "mean"
     device: str = "cpu"
     n_boot: int = 2000
     record_curves: bool = True
@@ -309,6 +324,13 @@ class SunSpec:
             raise ValueError(f"unknown regimes {bad}; valid are random, probe, joint")
         if self.eval_fold not in EVAL_FOLDS:
             raise ValueError(f"unknown eval_fold {self.eval_fold!r}; valid are {EVAL_FOLDS}")
+        if self.pool not in POOLS:
+            raise ValueError(f"unknown pool {self.pool!r}; valid are {POOLS}")
+        if self.pool != "mean" and any(e not in GRAPH_ENCODERS for e in self.encoders):
+            raise ValueError(
+                f"pool={self.pool!r} applies to the graph encoders only, but this config lists "
+                f"{self.encoders}; the mlp has no readout to change"
+            )
         bad = sorted(set(self.ttt_adapt) - set(TTT_ADAPT_SETS))
         if bad:
             raise ValueError(f"unknown ttt_adapt {bad}; valid are {sorted(TTT_ADAPT_SETS)}")
@@ -402,6 +424,14 @@ def _provenance_guard(ckpt, spec, *, log=print) -> None:
             f"{spec.checkpoint_path()} holds rows scored on the {sorted(other)} fold(s); this run "
             f"scores eval_fold={spec.eval_fold!r}. Write to a fresh results directory."
         )
+    # Not in SUN_PROVENANCE_FIELDS either (see POOLS): a row without the field was mean-pooled.
+    pools = {r.get("pool", "mean") for r in ckpt.records if not r.get("skip_reason")}
+    if pools - {spec.pool}:
+        raise ValueError(
+            f"{spec.checkpoint_path()} holds rows pooled with {sorted(pools)}; this run uses "
+            f"pool={spec.pool!r}. Pooling changes the model at identical key fields, so the two "
+            f"cannot share a file. Write to a fresh results directory."
+        )
 
 
 # ------------------------------------------------------------------------------ run --
@@ -449,6 +479,7 @@ def run_sun(spec: SunSpec, *, log=print) -> list[dict]:
                                     seed=seed,
                                     optimizer=spec.ttt_optimizer,
                                     eval_fold=spec.eval_fold,
+                                    pool=spec.pool,
                                     **_provenance(spec),
                                 )
                                 # Incompatible cells, and joint cells for tasks that cannot be a
@@ -583,6 +614,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
         depth=base["depth"],
         branch_depth=base["branch_depth"],
         seed=seed,
+        pool=base["pool"],
     )
     cfg = TrainConfig(
         device=spec.device,

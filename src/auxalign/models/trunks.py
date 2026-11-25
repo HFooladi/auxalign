@@ -50,10 +50,14 @@ class DMPNNEncoder(nn.Module):
         hidden: int = 300,
         depth: int = 3,
         dropout: float = 0.0,
+        pool: str = "mean",
     ):
         super().__init__()
+        if pool not in POOLS:
+            raise ValueError(f"unknown pool {pool!r}; have {POOLS}")
         self.depth = depth
         self.hidden = hidden
+        self.pool = pool
         self.W_i = nn.Linear(atom_fdim + bond_fdim, hidden, bias=False)
         self.W_m = nn.Linear(hidden, hidden, bias=False)
         self.W_a = nn.Linear(atom_fdim + hidden, hidden)
@@ -85,7 +89,7 @@ class DMPNNEncoder(nn.Module):
 
     def forward(self, batch: GraphBatch) -> torch.Tensor:
         h_atom = self.atom_embeddings(batch)
-        return _mean_pool(h_atom, batch, self.hidden)
+        return _pool(h_atom, batch, self.hidden, self.pool)
 
 
 class GINEEncoder(nn.Module):
@@ -104,10 +108,14 @@ class GINEEncoder(nn.Module):
         hidden: int = 300,
         depth: int = 3,
         dropout: float = 0.0,
+        pool: str = "mean",
     ):
         super().__init__()
+        if pool not in POOLS:
+            raise ValueError(f"unknown pool {pool!r}; have {POOLS}")
         self.depth = depth
         self.hidden = hidden
+        self.pool = pool
         self.node_init = nn.Linear(atom_fdim, hidden)
         self.edge_lin = nn.ModuleList([nn.Linear(bond_fdim, hidden) for _ in range(depth)])
         self.mlps = nn.ModuleList(
@@ -135,12 +143,34 @@ class GINEEncoder(nn.Module):
         return h
 
     def forward(self, batch: GraphBatch) -> torch.Tensor:
-        return _mean_pool(self.atom_embeddings(batch), batch, self.hidden)
+        return _pool(self.atom_embeddings(batch), batch, self.hidden, self.pool)
 
 
-def _mean_pool(h_atom: torch.Tensor, batch: GraphBatch, hidden: int) -> torch.Tensor:
+# The graph-level readouts. All three are functions of ONE molecule's atoms only, so a
+# single-molecule gradient cannot depend on what else is in the batch -- the same constraint that
+# rules out BatchNorm here and that makes `GINEEncoder` use LayerNorm. Do not add an option that
+# reduces across the batch dimension.
+#
+# `mean` is CheMeleon's choice and this repo's default. `sum` respects molecule size: a bigger
+# molecule gets a bigger representation, which matters for any extensive label. `norm` is
+# Chemprop v2's CLI default -- a plain sum divided by a FIXED constant, not by the atom count, so
+# it keeps the size dependence of `sum` while putting the magnitude back in mean-like range for a
+# ~100-atom molecule.
+POOLS = ("mean", "sum", "norm")
+
+# Chemprop v2's `--aggregation-norm` default.
+POOL_NORM = 100.0
+
+
+def _pool(h_atom: torch.Tensor, batch: GraphBatch, hidden: int, how: str = "mean") -> torch.Tensor:
     graph_emb = torch.zeros(batch.num_graphs, hidden, device=h_atom.device, dtype=h_atom.dtype)
     graph_emb.index_add_(0, batch.atom_batch, h_atom)
+    if how == "sum":
+        return graph_emb
+    if how == "norm":
+        return graph_emb / POOL_NORM
+    if how != "mean":
+        raise ValueError(f"unknown pool {how!r}; have {POOLS}")
     counts = torch.bincount(batch.atom_batch, minlength=batch.num_graphs).clamp_min(1)
     return graph_emb / counts.unsqueeze(1)
 
@@ -188,8 +218,8 @@ GRAPH_ENCODERS = ("dmpnn", "gine")
 # point of the width sweep, never a value to hardcode at a call site.
 DEFAULT_CAPACITY = {
     "mlp": {"hidden": 512, "depth": 2, "dropout": 0.25},
-    "dmpnn": {"hidden": 300, "depth": 3, "dropout": 0.0},
-    "gine": {"hidden": 300, "depth": 3, "dropout": 0.0},
+    "dmpnn": {"hidden": 300, "depth": 3, "dropout": 0.0, "pool": "mean"},
+    "gine": {"hidden": 300, "depth": 3, "dropout": 0.0, "pool": "mean"},
 }
 
 
@@ -197,6 +227,8 @@ def build_trunk(encoder: str, in_dim: int | None = None, **kw) -> nn.Module:
     """Build a trunk by name. ``in_dim`` is required for ``mlp`` and ignored for graph encoders."""
     cfg = {**DEFAULT_CAPACITY[encoder], **{k: v for k, v in kw.items() if v is not None}}
     if encoder == "mlp":
+        if cfg.pop("pool", "mean") != "mean":
+            raise ValueError("`pool` applies to the graph encoders only; the mlp has no readout")
         if in_dim is None:
             raise ValueError("the mlp trunk needs in_dim")
         return MLPTrunk(in_dim, **cfg)
