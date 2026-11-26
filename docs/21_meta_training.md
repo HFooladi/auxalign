@@ -371,6 +371,55 @@ learning per molecule. §3 described MolTTT as having "patched around this with 
 auxiliary term"; on this endpoint that patch is the **load-bearing part**, and the principled
 objective underneath it is the half that does not work.
 
+### Why $\lambda=0$ loses: the auxiliary head drifts off cLogP, and MTTT would not care
+
+Added after the fact, prompted by the question *"what is pure MTTT actually doing? I thought the
+inner loop is the aux loss and the outer loop the main task"* — which is exactly what $\lambda=0$
+computes (`_finish`: `loss = main`, the main MSE at the **adapted** encoder, and nothing else), and
+asking it exposed that the explanation above was incomplete.
+
+At $\lambda=0$ the only gradient the auxiliary head ever receives is the second-order one: *was
+your gradient direction useful*. **Nothing asks it to predict cLogP.** And it does not:
+
+| arm | aux val loss | / `aux_floor_val` |
+|---|---|---|
+| `joint` $\lambda=1$ | 0.309 | **0.273** |
+| `meta` $\lambda=0.1$ | 0.323–0.350 | 0.286–0.309 |
+| `probe` (ridge-fit head, frozen trunk) | 0.449 | 0.398 |
+| `meta` $\lambda=0$ | 0.713–0.752 | **0.631–0.666** |
+
+Pure MTTT produces the **worst cLogP predictor of any arm here** — worse than `probe`, whose trunk
+never saw an auxiliary loss at all. That is the objective working as written, not a defect.
+
+**And it is a divergence from MTTT, not a reproduction of it.** §2's table recorded that MTTT
+*learns the self-supervised task* ($\theta_g, \theta_\phi$ parameterize it) while we do not,
+because cLogP is fixed by the paper's design. The consequence was not drawn there and belongs here:
+in MTTT a head drifting away from "predict the SSL target" **costs nothing**, since the target is a
+free parameter and co-adapting task and head is the whole idea. With the target fixed, the same
+drift is pure loss — the head wanders off cLogP while the test-time loop still descends
+$(a(f(x)) - \mathrm{cLogP}(x))^2$ *through that drifted head*, which is CLAUDE.md's standing
+result that **an uncalibrated auxiliary head reports ≈0 alignment for every task**.
+
+So $\lambda$ is not a "stabilizer" in any vague sense, and calling MolTTT's term a patch
+undersells it: it is an **anchor that buys back what MTTT gets for free by learning its task.**
+
+Supporting evidence, and its limits. Across the 54 meta `clogp` cells, a better auxiliary fit goes
+with a larger gain — Spearman(aux fit / floor, $G_{\mathrm{self}}$) = −0.57 / −0.62 / −0.68 within
+$K=1/4/10$. Within $K$ the $\lambda$ axis is most of that spread, so with $\lambda$ **held fixed**
+(9 cells each): −0.48 / −0.57 / −0.48 at $\lambda=0$, and −0.03 / +0.02 / −0.32 at $\lambda=0.1$,
+median −0.40 and negative in 5 of 6. The relationship survives where there is spread to see it and
+flattens where the anchor removes the spread, which is the shape the mechanism predicts — but at
+$n=9$ per correlation this is **support, not proof**, and `docs/15` §9.2 applies.
+
+**What it does not settle: head or trunk?** Both move at $\lambda=0$. The records cannot separate
+"the head drifted off cLogP" from "the trunk stopped linearly encoding cLogP", and no state dict is
+saved, so it is not recoverable from this run. The decisive experiment is one ablation —
+$\lambda=0$ with the auxiliary head **ridge-refit on the frozen meta trunk** before the TTT stage
+(the `probe` head-fitting path, which already exists). If the refit head restores the gain, the
+drift is in the head and the anchor interpretation is right; if it does not, the trunk is what
+$\lambda$ protects. That is one cheap config and is the first thing to run if meta is revisited,
+ahead of any transport run.
+
 **4 held weakly.** The argmax is $K=10$, which satisfies "4 or 10, not 1", but the lift is
 **monotone** in $K$ (+0.04, +0.70, +0.76) and $K=10$ is the *edge* of the grid, so no interior
 optimum was demonstrated and MTTT's $T=4$ does not reproduce as one. The prediction's real content
@@ -432,6 +481,9 @@ Under the paper's protocol the selected recipe is **$K=10$, $\lambda=0.1$, secon
 argmax on the development endpoint's validation folds.
 
 **My recommendation is not to spend nine-endpoint GPU time on it, and the decision is the user's.**
+If anything is run next it should be the one-config head-refit ablation above, which costs ~1 GPU-h
+and would tell us whether $\lambda$ is protecting the head or the trunk — a transport run would
+not answer that at nine times the cost.
 The lift over `joint` at the selected cell is +0.76 points with a confidence interval spanning
 zero, measured on the development endpoint under a protocol that is *allowed* to search; the
 honest expectation at transport is zero, and `docs/12`'s selection history is the precedent for how
