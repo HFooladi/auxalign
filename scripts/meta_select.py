@@ -55,6 +55,8 @@ VARIANTS = {
     "joint01": ("", None),
     "k10_refit": ("refit", 10),
     "k10_warm": ("warm", 10),
+    # `meta` at lambda = 1 needs no tag either: no other file holds a meta row at that weight.
+    "k10_lam1": ("", 10),
 }
 
 # Every curve file, as `(stem, variant, meta_steps)`. `meta_steps` is not written on curve rows,
@@ -77,9 +79,15 @@ PREDICTIONS = {
 }
 
 
-def _load(name, var=""):
+def _load(name, var="", missing_ok=False):
     rows = []
-    for line in open(f"{STEM}{name}.jsonl"):
+    try:
+        f = open(f"{STEM}{name}.jsonl")
+    except FileNotFoundError:
+        if missing_ok:
+            return rows
+        raise
+    for line in f:
         r = json.loads(line)
         if r.get("skip_reason"):
             continue
@@ -93,6 +101,7 @@ def _load(name, var=""):
         r["aux_frac_floor"] = r["aux_loss_val"] / fl if fl else float("nan")
         r["_var"] = var
         rows.append(r)
+    f.close()
     return rows
 
 
@@ -146,7 +155,7 @@ def arms():
         for r in _load(f"k{k}"):
             out[("meta", r["aux_weight"], r["steps"], r["aux"], "")].append(r)
     for name, (var, _) in VARIANTS.items():
-        for r in _load(name, var):
+        for r in _load(name, var, missing_ok=True):
             out[(r["regime"], r["aux_weight"], r["steps"], r["aux"], var)].append(r)
     return dict(out)
 
@@ -423,6 +432,49 @@ def main() -> int:
         "warm - joint(lam=1.0)  [section-7 reference]",
         paired(arm("meta", 0.1, 10, var="warm"), arm("joint", 1.0, 10), "gain_self"),
     )
+
+    # Section 11. The lambda axis UNDER `meta`, which section 6's grid never opened: it swept
+    # lambda in {0, 0.1} from MolTTT's default, before section 9.2 showed the axis is worth -0.81
+    # points on its own under `joint`. meta(1.0) against joint(1.0) is the fully matched comparison
+    # at the paper's OWN auxiliary weight, and the first arm that could beat the recipe outright.
+    if A.get(("meta", 1.0, 10, "clogp", "")):
+        print("\n=== Section 11: the lambda axis under `meta` -- matched at lambda = 1 ===")
+        for lab, cells in (
+            ("meta lam=0.1", arm("meta", 0.1, 10)),
+            ("meta lam=1.0", arm("meta", 1.0, 10)),
+            ("joint lam=0.1", arm("joint", 0.1, 10)),
+            ("joint lam=1.0", arm("joint", 1.0, 10)),
+        ):
+            g = pool(cells, value_key="gain_self")
+            b = pool(cells, value_key="base_mae")
+            af = pool(cells, value_key="aux_frac_floor")
+            print(
+                f"  {lab:<16s} G_self {g['mean']:+7.2f}% [{g['ci_lo']:+6.2f},{g['ci_hi']:+6.2f}]"
+                f"   base MAE {b['mean']:.4f}   aux/floor {af['mean']:.3f}"
+            )
+        print("  -- the inner loop, at each lambda (the comparison MT3 makes):")
+        d01 = paired(arm("meta", 0.1, 10), arm("joint", 0.1, 10), "gain_self")
+        d10 = paired(arm("meta", 1.0, 10), arm("joint", 1.0, 10), "gain_self")
+        _p("meta(0.1) - joint(0.1)", d01)
+        _p("meta(1.0) - joint(1.0)  [the paper's weight]", d10)
+        print("  -- the lambda axis, within each regime:")
+        _p(
+            "joint(0.1) - joint(1.0)",
+            paired(arm("joint", 0.1, 10), arm("joint", 1.0, 10), "gain_self"),
+        )
+        _p(
+            "meta(0.1)  - meta(1.0)",
+            paired(arm("meta", 0.1, 10), arm("meta", 1.0, 10), "gain_self"),
+        )
+        print("  -- and the question this arm was built to answer:")
+        _p(
+            "BEST meta - joint(1.0)  [the paper's recipe]",
+            paired(
+                arm("meta", 1.0, 10) if d10["mean"] > d01["mean"] else arm("meta", 0.1, 10),
+                arm("joint", 1.0, 10),
+                "gain_self",
+            ),
+        )
 
     print("\n=== Verdicts ===")
     for i in sorted(verdicts):
