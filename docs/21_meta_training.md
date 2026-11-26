@@ -66,6 +66,27 @@ cLogP is fixed, because the $|r(\text{cLogP},y)|$ dose-response axis is the pape
 What our outer loop can shape is the auxiliary **head**, the analogue of $\theta_g$ — which is
 exactly why second order is not optional here (§3).
 
+### Correction, 2026-11-26: MTTT is the wrong anchor, and `docs/22` has the right ones
+
+Every quotation above is accurate and stands. The *framing* — MTTT as the matured form of Sun 2020,
+and therefore as this arm's reference point — does not, and the full literature review in
+`docs/22` is what corrected it:
+
+- **MTTT never compares against non-meta TTT.** There is no such baseline in any of its tables, so
+  it is not evidence that meta-training beats joint training for test-time adaptation. MTTT-MLP
+  (74.6) sits *below* plain self-attention (76.5) on its own ImageNet-from-patches benchmark.
+- **It is a sequence-modelling paper.** The inner "dataset" is one image's $n=196$ patch tokens,
+  and the contribution is TTT used as a layer in place of attention — in-context learning, not
+  distribution-shift adaptation.
+- **The sentence above about the learned task is the load-bearing one**, and §7 draws the
+  consequence that was missing here: because MTTT's auxiliary task is free, an auxiliary head that
+  drifts off its target costs MTTT nothing. With a fixed target it costs us directly.
+- **The comparable papers are MT3 (AISTATS'22), Point-TTA (ICCV'23) and Drug-TTA (ICML'25)** — the
+  last being `shen2025drugtta`, which `references.bib` already calls the closest published work to
+  this paper's setting. All three keep a direct auxiliary gradient on the auxiliary parameters, and
+  **MT3 carries $\gamma = 0.1$ on exactly our $\lambda$ term** for exactly the reason §7 measured.
+  6 of the 7 papers in `docs/22` §1 do this; MTTT is the only exception, for the reason just given.
+
 ## 3. Ported from MolTTT, with five declared divergences
 
 `src/auxalign/meta.py` carries the port header. `../MolTTT/molttt/core/meta_objective.py`
@@ -311,6 +332,15 @@ molecules and the seed. The registered interval was **+1 to +15**, so prediction
 the interval was written so that "below +1 the regime buys nothing it was built for", and that is
 where it landed.
 
+> **This comparison moves two axes, and the figure is provisional until one more run lands.**
+> `meta` at $\lambda = 0.1$ against `joint` at $\lambda = 1.0$ varies the inner loop *and* the
+> auxiliary weight. MT3 — the closest comparable paper (`docs/22` §2) — holds the loss fixed and
+> varies only the inner step: its JT baseline minimises exactly $L_{CE} + \gamma L_{\rm BYOL}$ at
+> $\gamma = 0.1$, the same number as our $\lambda = 0.1$. The matched arm for us is **joint at
+> $\lambda = 0.1$**, which §6's grid never included. It is running as
+> `experiments/configs/meta_select_joint01.yaml`; §9 reports it, and until then +0.76 is an upper
+> bound on the inner loop's contribution, not a measurement of it.
+
 **The ordering above is the finding, not the lift.** Read down the $K=10$ column: rehearsing the
 adaptation does beat never showing the trunk an auxiliary loss (`probe` +3.42 → `meta` $\lambda=0$
 +5.62), so the inner loop is doing real work. But a *plain* joint auxiliary term beats the
@@ -379,6 +409,13 @@ learning per molecule. §3 described MolTTT as having "patched around this with 
 auxiliary term"; on this endpoint that patch is the **load-bearing part**, and the principled
 objective underneath it is the half that does not work.
 
+**And "patch" was the wrong word, which the literature review settled** (`docs/22` §2): MolTTT was
+not working around a quirk of its own code, it was independently arriving at **MT3's published
+design**. MT3 carries $\gamma = 0.1$ on this exact term, states the same reason for it, and
+precedes MolTTT. So prediction 5's registered diagnosis is not a reading we happened to write down
+in advance — it is the reason the field already had, and the surprise is that §6 expected the
+effect to be *small*.
+
 ### Why $\lambda=0$ loses: the auxiliary head drifts off cLogP, and MTTT would not care
 
 Added after the fact, prompted by the question *"what is pure MTTT actually doing? I thought the
@@ -418,6 +455,37 @@ result that **an uncalibrated auxiliary head reports ≈0 alignment for every ta
 
 So $\lambda$ is not a "stabilizer" in any vague sense, and calling MolTTT's term a patch
 undersells it: it is an **anchor that buys back what MTTT gets for free by learning its task.**
+
+**This is also the one configuration no published meta-TTT work uses, and that is not a
+coincidence.** `docs/22` §1: 6 of 7 papers give the auxiliary-specific parameters a direct
+auxiliary gradient, and the exception is MTTT, which *learns* its auxiliary task. MT3 states the
+reason for its $\gamma = 0.1$ term in words that describe our measurement: "the BYOL-like loss
+function weighted by $\gamma$ is minimized here since $L_{CE}$ is not differentiable with respect
+to the parameter of the predictor $p$ and the projector $q$." So $\lambda = 0$ is best read as an
+**ablation of recipe item 1**, not as MTTT faithfully applied.
+
+**A sub-hypothesis I tested and withdrew.** I first proposed that the second-order signal is simply
+too weak to train the head: at $\lambda = 0$ its gradient norm is 1.5e-04 / 7.1e-04 / 1.8e-03 at
+$K = 1/4/10$ against 2.9e-01 for the direct auxiliary gradient, i.e. 3 orders of magnitude smaller
+(and `None` under first order, as §5 pins). But a norm ratio is the wrong statistic, because the
+outer optimizer is **Adam**, which divides by $\sqrt{v}$: a small *consistent* gradient still moves
+parameters. The deciding measurement is cross-batch directional consistency, and it does **not**
+support the weakness reading either way —
+
+| | direct $L_{\rm aux}$ | second order, $\lambda=0$ | aux val loss |
+|---|---|---|---|
+| at init | +0.096 (16/28 pairs) | **+0.570 (28/28)** | 0.947 |
+| after 5 meta epochs | +0.338 (19/28) | **+0.079 (17/28)** | 0.504 |
+| after 20 meta epochs | −0.017 (12/28) | **+0.105 (18/28)** | 0.535 |
+
+— mean pairwise cosine of the auxiliary-head gradient over 8 independent batches, AqSolDB/random/
+seed 0, $K=4$. The second-order signal's coherence is an **init artifact**: +0.57 with every pair
+agreeing at initialisation, collapsing to ≈chance (17 of 28) once training starts. And the head's
+cLogP fit improves and then *regresses* (0.947 → 0.504 → 0.535). So "coherent but pointed
+elsewhere" is withdrawn; a signal that is both 2–3 orders of magnitude smaller *and* directionally
+incoherent at trained parameters is the simpler reading, and it is closer to §6's registered
+risk 1 (one unit of learning per molecule). One seed, one split, 28 pairs — exploratory, and
+`docs/15` §9.2 applies.
 
 Supporting evidence, and its limits. Across the 54 meta `clogp` cells, a better auxiliary fit goes
 with a larger gain — Spearman(aux fit / floor, $G_{\mathrm{self}}$) = −0.57 / −0.62 / −0.68 within
@@ -497,9 +565,11 @@ Under the paper's protocol the selected recipe is **$K=10$, $\lambda=0.1$, secon
 argmax on the development endpoint's validation folds.
 
 **My recommendation is not to spend nine-endpoint GPU time on it, and the decision is the user's.**
-If anything is run next it should be the one-config head-refit ablation above, which costs ~1 GPU-h
-and would tell us whether $\lambda$ is protecting the head or the trunk — a transport run would
-not answer that at nine times the cost.
+Three ~1 GPU-h configs were launched instead on 2026-11-26, and §9 reports them: the matched
+`joint` baseline at $\lambda = 0.1$ (without which the +0.76 above is an upper bound, not a
+measurement), the head-refit ablation (head drift against trunk drift), and the **two-stage warm
+start** that `docs/22` identified as the one recipe item this implementation was missing. A
+transport run would answer none of those three questions at nine times the cost.
 The lift over `joint` at the selected cell is +0.76 points with a confidence interval spanning
 zero, measured on the development endpoint under a protocol that is *allowed* to search; the
 honest expectation at transport is zero, and `docs/12`'s selection history is the precedent for how

@@ -1,0 +1,61 @@
+# THE HEAD-DRIFT ABLATION `docs/21` §7 asks for, at the selected inner-loop budget K = 10.
+#
+# THE QUESTION. Under `meta` at lambda = 0 the auxiliary head receives only the second-order
+# gradient -- "was your direction useful" -- and nothing asks it to predict cLogP. It does not:
+# measured at 0.631-0.666 of its own `aux_floor_val`, the WORST cLogP head of any arm in the
+# selection stage, worse than `probe`'s ridge-fit head on a trunk that never saw an auxiliary loss
+# (0.398). But BOTH the head and the trunk moved, and the records cannot separate them.
+#
+# WHAT THIS SEPARATES. `refit_aux_head: true` refits the auxiliary head by ridge on the FROZEN meta
+# trunk after training -- the same `train.fit_aux_heads` call `probe` always makes -- and then runs
+# the TTT stage through the refit head. So:
+#
+#   gain RETURNS  -> the drift was in the HEAD, and lambda is an anchor on the head (MT3's reading)
+#   gain does NOT -> the trunk is what lambda protects, and the head was a symptom
+#
+# WHY lambda = 0 ONLY. That is where the drift is largest and the question is sharpest; at
+# lambda = 0.1 the head is already anchored (0.286-0.309 of floor) so there is nothing to restore.
+#
+# NOT A RECIPE ITEM. Refitting the auxiliary head is not part of any published meta-TTT recipe --
+# it is a diagnostic. `refit_aux_head` defaults False everywhere and is recorded on the row only
+# when set, with the resume guard beside `meta_steps`'. The row's `fit` field also changes from
+# "meta" to the fitting method, so a refit cell is self-identifying.
+#
+# NOTHING HERE IS QUOTABLE AS A RESULT: `eval_fold: val`, development endpoint, selection stage.
+#
+# 1 regime x 2 aux x 1 K x 3 splits x 3 seeds = 18 TTT cells over 18 trained trunks.
+
+name: meta_select_k10_refit
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [meta]
+aux_weights: [0.0]
+aux_tasks: [clogp, null_random]
+
+# Matched to the test-time budget, as every meta file here is.
+meta_steps: 10
+refit_aux_head: true
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

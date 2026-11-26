@@ -109,12 +109,31 @@ class MetaConfig:
     #: divergence 1. `SunSpec` refuses `first_order=True` at `aux_weight == 0`.
     first_order: bool = False
     #: lambda on the aux loss at the UN-adapted encoder. 0.0 is pure MTTT and the default.
+    #: NOTE (docs/22): 0.0 is the one setting no published meta-TTT work uses with a FIXED
+    #: auxiliary target. MT3 carries gamma = 0.1 on exactly this term, for exactly the reason
+    #: measured here; MTTT alone omits it, and MTTT *learns* its auxiliary task.
     aux_weight: float = 0.0
+    #: Epochs of plain `joint` training before the meta objective takes over, i.e. the two-stage
+    #: recipe of Point-TTA, Highlight-TTA and Drug-TTA, each of which initialises meta-training
+    #: from a jointly-trained model rather than from scratch (docs/22 recipe item 2). 0 keeps the
+    #: single-stage behaviour every row written before 2026-11-26 was measured with.
+    warm_start_epochs: int = 0
     path: str = "auto"
 
     def __post_init__(self) -> None:
         if self.steps < 0:
             raise ValueError(f"meta steps must be >= 0, got {self.steps}")
+        if self.warm_start_epochs < 0:
+            raise ValueError(f"meta warm_start_epochs must be >= 0, got {self.warm_start_epochs}")
+        if self.warm_start_epochs and self.aux_weight == 0.0:
+            raise ValueError(
+                "meta warm_start_epochs > 0 with aux_weight=0.0 is incoherent: the warm start IS "
+                "joint training, and at lambda = 0 the 'joint' phase has no auxiliary term at all, "
+                "so it would be plain main-task training that leaves the auxiliary head at its "
+                "random init -- the opposite of the warm start's purpose, which is to hand the "
+                "meta objective an auxiliary head that already predicts its target. Give "
+                "aux_weight > 0, or set warm_start_epochs=0."
+            )
         if self.path not in META_PATHS:
             raise ValueError(f"unknown meta path {self.path!r}; have {META_PATHS}")
         if self.first_order and self.aux_weight == 0.0:

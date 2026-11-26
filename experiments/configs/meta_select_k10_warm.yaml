@@ -1,0 +1,63 @@
+# THE TWO-STAGE WARM START -- the one recipe item the literature review (docs/22) found us missing.
+#
+# WHAT THE PAPERS DO. Point-TTA (ICCV 2023): "The model learned from Eq. 7 is then used as the
+# initialization for the meta-auxiliary learning." Highlight-TTA (2025) Algorithm 1 line 1:
+# "Initialize the model with joint-trained weights". Drug-TTA (ICML 2025, = `shen2025drugtta`,
+# which our own `references.bib` annotates as the closest published work to this paper's setting)
+# Algorithm 1 line 1: "Initialize the network with pre-trained weights". Three of three recent
+# applied meta-auxiliary TTT papers warm-start; `docs/21`'s selection stage trained meta from
+# scratch, which is the MTTT/MT3 choice and not the applied one.
+#
+# WHY IT SHOULD MATTER HERE SPECIFICALLY. `docs/21` §7 measured the auxiliary head under meta
+# ending up a poor cLogP predictor. A warm start hands the meta objective a head that ALREADY
+# predicts cLogP, which is the same problem MT3's gamma term addresses from the other direction.
+# If the drift diagnosis is right, the warm start should recover most of the lambda effect.
+#
+# WHY 15 EPOCHS. `joint` keeps epoch 13.1 of 26.1 run on this endpoint (meta_select_base, pooled
+# over 9 trunks), so 15 is "about where joint converges" rather than a tuned number. It is NOT
+# selected over -- one value, stated in advance, so this arm cannot be a search dressed as a test.
+# Warm-start epochs neither set `best` nor advance patience (train.py), so the kept epoch is always
+# a meta epoch and the arm cannot silently return the joint model it started from.
+#
+# lambda = 0 IS REFUSED HERE, by `SunSpec` and by `MetaConfig`: a warm start at lambda = 0 is plain
+# main-task training, which trains no auxiliary head at all -- the opposite of the point. So the
+# lambda axis is {0.1} and the comparison is against `meta_select_k10`'s lambda = 0.1 arm, which
+# differs ONLY in the warm start.
+#
+# NOTHING HERE IS QUOTABLE AS A RESULT: `eval_fold: val`, development endpoint, selection stage.
+#
+# 1 regime x 2 aux x 1 K x 3 splits x 3 seeds = 18 TTT cells over 18 trained trunks.
+
+name: meta_select_k10_warm
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [meta]
+aux_weights: [0.1]
+aux_tasks: [clogp, null_random]
+
+meta_steps: 10
+meta_warm_start: 15
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

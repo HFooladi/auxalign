@@ -215,6 +215,12 @@ def sun_record(dims: dict, measures: dict | None = None, *, skip_reason: str = "
         rec["meta_steps"] = int(dims["meta_steps"])
         rec["meta_lr"] = float(dims["meta_lr"])
         rec["meta_first_order"] = bool(dims["meta_first_order"])
+        # Both written only when non-default, like `eval_fold` and `pool`: a meta row from before
+        # 2026-11-26 carries neither, and absent must keep reading as "single-stage, no refit".
+        if dims.get("meta_warm_start"):
+            rec["meta_warm_start"] = int(dims["meta_warm_start"])
+        if dims.get("refit_aux_head"):
+            rec["refit_aux_head"] = True
     return rec
 
 
@@ -323,6 +329,14 @@ class SunSpec:
     meta_steps: int | None = None
     meta_lr: float | None = None
     meta_first_order: bool = False
+    # Epochs of plain joint training before the meta objective takes over -- the two-stage recipe
+    # that Point-TTA, Highlight-TTA and Drug-TTA all use (docs/22 item 2). Same scalar treatment,
+    # same reason, same guard: it changes the trunk at identical key fields. Requires lambda > 0
+    # (see `MetaConfig.__post_init__`): a warm start at lambda = 0 trains no auxiliary head at all.
+    meta_warm_start: int = 0
+    # Refit the AUX head by ridge on the frozen trunk after training (see
+    # `TrainConfig.refit_aux_head`). The head-drift-vs-trunk-drift ablation of `docs/21` §7.
+    refit_aux_head: bool = False
 
     # The most test molecules a cell is scored on; a larger fold is subsampled with a fixed RNG.
     # None scores the WHOLE test fold, which is what the paper reports (docs/13 §9): a cap is a
@@ -375,6 +389,21 @@ class SunSpec:
                 )
             if self.meta_steps is not None and int(self.meta_steps) < 0:
                 raise ValueError(f"meta_steps must be >= 0, got {self.meta_steps}")
+            if int(self.meta_warm_start) < 0:
+                raise ValueError(f"meta_warm_start must be >= 0, got {self.meta_warm_start}")
+            if self.meta_warm_start and 0.0 in [float(w) for w in self.aux_weights]:
+                raise ValueError(
+                    "meta_warm_start > 0 with aux_weight 0.0 is incoherent: the warm start IS "
+                    "joint training, and at lambda = 0 there is no auxiliary term in it, so the "
+                    "phase meant to hand the meta objective a TRAINED auxiliary head would leave "
+                    "it at its random init. Drop 0.0 from aux_weights, or set meta_warm_start: 0."
+                )
+            if self.meta_warm_start >= self.epochs:
+                raise ValueError(
+                    f"meta_warm_start={self.meta_warm_start} leaves no epochs for the meta "
+                    f"objective at epochs={self.epochs}: the arm would be labelled `meta` and be "
+                    f"pure joint training. Lower it, or raise `epochs`."
+                )
         if self.eval_fold not in EVAL_FOLDS:
             raise ValueError(f"unknown eval_fold {self.eval_fold!r}; valid are {EVAL_FOLDS}")
         if self.pool not in POOLS:
@@ -453,6 +482,7 @@ class SunSpec:
             lr=self.resolved_meta_lr(),
             first_order=bool(self.meta_first_order),
             aux_weight=float(aux_weight),
+            warm_start_epochs=int(self.meta_warm_start),
         )
 
     def checkpoint_path(self) -> str:
@@ -531,17 +561,31 @@ def _provenance_guard(ckpt, spec, *, log=print) -> None:
     # carry these, so the comparison is made over meta rows alone -- a file holding probe and joint
     # rows beside them is not a mix.
     if "meta" in spec.regimes:
-        want = (spec.resolved_meta_steps(), spec.resolved_meta_lr(), bool(spec.meta_first_order))
+        want = (
+            spec.resolved_meta_steps(),
+            spec.resolved_meta_lr(),
+            bool(spec.meta_first_order),
+            int(spec.meta_warm_start),
+            bool(spec.refit_aux_head),
+        )
         have = {
-            (r.get("meta_steps"), r.get("meta_lr"), r.get("meta_first_order"))
+            (
+                r.get("meta_steps"),
+                r.get("meta_lr"),
+                r.get("meta_first_order"),
+                # Absent means the default, which is what a pre-2026-11-26 meta row means.
+                int(r.get("meta_warm_start", 0)),
+                bool(r.get("refit_aux_head", False)),
+            )
             for r in ckpt.records
             if r.get("regime") == "meta" and not r.get("skip_reason")
         }
         if have - {want}:
             raise ValueError(
                 f"{spec.checkpoint_path()} holds meta rows trained with "
-                f"(steps, lr, first_order) in {sorted(have)}; this run uses {want}. The inner "
-                f"loop changes the trunk at identical key fields, so the two cannot share a file. "
+                f"(steps, lr, first_order, warm_start, refit_aux_head) in {sorted(have)}; this "
+                f"run uses {want}. Each of those changes the trunk (or, for refit_aux_head, the "
+                f"auxiliary head the inner loop descends) at identical key fields, so the two "
                 f"Write to a fresh results directory."
             )
 
@@ -600,6 +644,8 @@ def run_sun(spec: SunSpec, *, log=print) -> list[dict]:
                                         spec.resolved_meta_lr() if "meta" in spec.regimes else None
                                     ),
                                     meta_first_order=bool(spec.meta_first_order),
+                                    meta_warm_start=int(spec.meta_warm_start),
+                                    refit_aux_head=bool(spec.refit_aux_head),
                                     pool=spec.pool,
                                     **_provenance(spec),
                                 )
@@ -753,6 +799,7 @@ def _run_trunk(spec, ep, base, head_names, objective, pending, ckpt, bins, curve
         epochs=spec.epochs,
         patience=spec.patience,
         refit_main_head=bool(spec.refit_main_head),
+        refit_aux_head=bool(spec.refit_aux_head),
         meta=spec.meta_config(weight) if regime == "meta" else None,
     )
     res = train_model(ep, model, obj, encoder=encoder, cfg=cfg)

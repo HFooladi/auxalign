@@ -59,6 +59,10 @@ case "$NAME" in
   # as dmpnn_arch_select is. `meta_select_base` carries the probe/joint reference arms and trains
   # them ONCE; the per-K files are read against it, so no cell is trained twice.
   meta_select_base|meta_select_k1|meta_select_k4|meta_select_k10) PREREG="" ;;
+  # The follow-ups the literature review (docs/22) called for: the MATCHED joint baseline at
+  # lambda = 0.1 (MT3's comparison), the head-drift ablation, and the two-stage warm start.
+  # Ungated for the same reason -- all three are selection-stage, eval_fold: val.
+  meta_select_joint01|meta_select_k10_refit|meta_select_k10_warm) PREREG="" ;;
   # Nine endpoints at the re-selected readout (docs/20 section 6). Gated.
   dmpnn_norm_nine)       PREREG="docs/20_graph_readout.md" ;;
   dmpnn_norm_probe)      PREREG="docs/20_graph_readout.md" ;;

@@ -60,6 +60,14 @@ class TrainConfig:
     # Put the main head at its exact least-squares optimum after trunk training. See fit_main_head:
     # an unconverged main head depresses every `h` for reasons unrelated to the aux task.
     refit_main_head: bool = True
+    # Refit the AUX head by ridge on the frozen trunk after training, the way `probe` always does.
+    # The ablation `docs/21` §7 asks for: under `meta` at lambda = 0 the auxiliary head is shaped
+    # only by the second-order path and ends up the worst cLogP predictor of any arm (0.63-0.67 of
+    # its floor). Both the head and the trunk moved, and the records cannot separate them. Refitting
+    # the head on the FROZEN meta trunk does: if the gain returns, the drift was in the head.
+    # Default False -- this is not part of the published recipe, and `probe` reaches
+    # `fit_aux_heads` by its own branch regardless.
+    refit_aux_head: bool = False
 
 
 @dataclass
@@ -529,7 +537,34 @@ def train_model(
     best = {"val_mae": float("inf"), "epoch": -1, "state": None}
     since_improve = 0
 
+    # The two-stage recipe (docs/22 item 2): the first `warm_start_epochs` epochs are plain joint
+    # training, and the meta objective takes over after them. Zero everywhere unless asked for.
+    warm = cfg.meta.warm_start_epochs if meta else 0
+    if warm >= cfg.epochs:
+        # Otherwise every epoch is a warm-start epoch, `best["state"]` stays None, nothing is
+        # restored, and the function returns a JOINT model from a call labelled `meta` -- the same
+        # silent mislabelling the reset at the top of the loop exists to prevent, reached by a
+        # different route. `SunSpec` refuses this too; this is the invariant at its own level.
+        raise ValueError(
+            f"meta warm_start_epochs={warm} with epochs={cfg.epochs} leaves no epoch for the meta "
+            f"objective, so the result would be a joint model returned under aux_head_regime="
+            f"'meta'."
+        )
+
     for epoch in range(cfg.epochs):
+        # THE TRAP THIS CLOSES. Early stopping restores the best state dict, so if the warm start
+        # competed for `best` on equal terms a meta run could return the JOINT model it started
+        # from -- an arm labelled `meta` that is secretly `joint`, with no symptom in any recorded
+        # field. So the warm start neither sets `best` nor advances the patience counter (below),
+        # and both are reset here, once, at the switch. The warm start is an INITIALISATION, which
+        # is what the three papers that use it treat it as, not a candidate for selection.
+        if warm and epoch == warm:
+            best = {"val_mae": float("inf"), "epoch": -1, "state": None}
+            since_improve = 0
+        # Plain joint for the warm-start epochs: the SAME branch below, reached by turning the meta
+        # flag off for this epoch rather than by copying the loss. `joint` is already True-equivalent
+        # here because `meta` requires aux_weight > 0 to warm-start at all.
+        meta_epoch = meta and epoch >= warm
         model.train()
         losses, main_losses, aux_losses = [], [], []
         meta_diag: list[dict] = []
@@ -537,7 +572,7 @@ def train_model(
             endpoint, endpoint.train, encoder, device, cfg.batch_size, rng, model_dtype(model)
         ):
             opt.zero_grad(set_to_none=True)
-            if meta:
+            if meta_epoch:
                 # The outer loss IS the main loss, but measured after the inner loop rather than
                 # at the trained parameters, so `main` below is not comparable to the other
                 # regimes' `train_loss_main` -- it is the post-adaptation value. The curve records
@@ -554,10 +589,15 @@ def train_model(
                 continue
             main = ((model.forward_main(batch.inp) - batch.y) ** 2).mean()
             loss = main
+            # A warm-start epoch under `meta` IS a joint epoch, and reaches this branch for that
+            # reason: `cfg.aux_weight` and `cfg.meta.aux_weight` are the same lambda (sun.py passes
+            # one into the other), so the warm start descends exactly the objective the `joint`
+            # regime would at this lambda.
+            joint_epoch = joint or (meta and not meta_epoch)
             # NaN rather than 0.0 under probe: there was no aux term, which is a different
             # statement from "the aux loss was zero".
-            aux_raw = 0.0 if joint else float("nan")
-            if joint:
+            aux_raw = 0.0 if joint_epoch else float("nan")
+            if joint_epoch:
                 for task in tasks:
                     l_aux = task.loss(model, batch).loss
                     loss = loss + cfg.aux_weight * l_aux
@@ -606,6 +646,13 @@ def train_model(
             }
         )
 
+        # A warm-start epoch is neither selectable nor countable: see the reset at the top of the
+        # loop. Without this `continue` a warm start longer than `patience` would end the run
+        # before the meta objective ran for a single epoch, and the row would look like an
+        # ordinary early stop.
+        if warm and epoch < warm:
+            continue
+
         if val["mae"] < best["val_mae"] - 1e-6:
             best = {
                 "val_mae": val["mae"],
@@ -627,7 +674,9 @@ def train_model(
 
     aux_fit: dict = {}
     if tasks:
-        if cfg.aux_head_regime == "probe":
+        if cfg.aux_head_regime == "probe" or cfg.refit_aux_head:
+            # The row's `fit` field then reads "least-squares"/"sgd+least-squares" rather than the
+            # regime name, so a refit cell is self-identifying even before the provenance guard.
             aux_fit = fit_aux_heads(model, tasks, endpoint, cfg, encoder)
         else:
             aux_fit = {

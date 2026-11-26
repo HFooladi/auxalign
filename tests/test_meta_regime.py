@@ -578,3 +578,193 @@ def test_an_unset_inner_loop_refuses_a_swept_test_time_budget(tmp_path):
     spec = _sun_spec(tmp_path, regimes=["meta"], steps=[2, 10])
     with pytest.raises(ValueError, match="no single matched budget"):
         spec.resolved_meta_steps()
+
+
+# ----------------------------------------- 5. the two-stage warm start (docs/22 recipe item 2) --
+#
+# Point-TTA, Highlight-TTA and Drug-TTA all initialise meta-training from a jointly-trained model
+# rather than from scratch. `warm_start_epochs` is that, inside one `train_model` call so no
+# checkpoint I/O is needed. The failure mode these tests exist for is NOT a crash: it is an arm
+# labelled `meta` that silently returns the joint model it warm-started from.
+
+
+def test_a_warm_start_epoch_is_exactly_a_joint_epoch():
+    """The warm start must descend the SAME objective `joint` does at that lambda.
+
+    Compared on the training curve rather than the final weights: one warm epoch then meta epochs
+    diverges from pure joint immediately after the switch, so only the shared prefix can match.
+    """
+    w = _run(
+        "meta",
+        weight=1.0,
+        meta=MetaConfig(steps=2, lr=1e-2, aux_weight=1.0, warm_start_epochs=2),
+        epochs=4,
+    )
+    j = _run("joint", weight=1.0, epochs=4)
+    for k in ("train_loss", "train_loss_main", "train_loss_aux", "val_loss_main", "val_mae"):
+        assert w.history[0][k] == pytest.approx(j.history[0][k], rel=1e-12), (
+            f"the first warm-start epoch differs from a joint epoch in {k}"
+        )
+    # And the warm-start epochs are self-identifying: no inner loop ran, so no inner diagnostics.
+    assert "inner_aux_first" not in w.history[0]
+    assert "inner_aux_first" not in w.history[1]
+    assert np.isfinite(w.history[2]["inner_aux_first"]), "the meta objective never took over"
+
+
+def test_the_kept_epoch_is_never_a_warm_start_epoch():
+    """The arm must not return the joint model it started from. The whole point of the reset."""
+    res = _run(
+        "meta",
+        weight=1.0,
+        meta=MetaConfig(steps=2, lr=1e-2, aux_weight=1.0, warm_start_epochs=3),
+        epochs=6,
+    )
+    assert res.best_epoch >= 3, (
+        f"kept epoch {res.best_epoch} is inside the warm start, so this `meta` result is the "
+        f"joint model it was initialised from"
+    )
+
+
+def test_early_stopping_cannot_fire_inside_the_warm_start():
+    """Patience shorter than the warm start must not end the run before meta ever trains."""
+    res = _run(
+        "meta",
+        weight=1.0,
+        meta=MetaConfig(steps=1, lr=1e-2, aux_weight=1.0, warm_start_epochs=4),
+        epochs=6,
+    )
+    # patience == epochs in `_run`, so force the tight case explicitly below instead.
+    ep, tasks, model = _fixture()
+    tight = train_model(
+        ep,
+        model,
+        [tasks[0]],
+        encoder="mlp",
+        cfg=TrainConfig(
+            device="cpu",
+            seed=0,
+            epochs=6,
+            patience=1,
+            aux_head_regime="meta",
+            aux_weight=1.0,
+            meta=MetaConfig(steps=1, lr=1e-2, aux_weight=1.0, warm_start_epochs=4),
+        ),
+    )
+    assert len(tight.history) > 4, (
+        f"ran {len(tight.history)} epochs with a 4-epoch warm start and patience 1: early "
+        f"stopping fired inside the warm start, so the meta objective never trained"
+    )
+    assert np.isfinite(tight.history[4]["inner_aux_first"])
+    assert res.best_epoch >= 4
+
+
+def test_a_warm_start_changes_the_model():
+    """Complement: if the warm start did nothing the tests above would be vacuous."""
+    a = _run("meta", weight=1.0, meta=MetaConfig(steps=2, lr=1e-2, aux_weight=1.0), epochs=5)
+    b = _run(
+        "meta",
+        weight=1.0,
+        meta=MetaConfig(steps=2, lr=1e-2, aux_weight=1.0, warm_start_epochs=2),
+        epochs=5,
+    )
+    assert _checksum(a) != _checksum(b)
+
+
+def test_a_warm_start_at_zero_lambda_is_refused():
+    """At lambda = 0 the 'joint' phase has no aux term, so it trains no aux head at all."""
+    with pytest.raises(ValueError, match="incoherent"):
+        MetaConfig(steps=4, aux_weight=0.0, warm_start_epochs=5)
+    with pytest.raises(ValueError, match="must be >= 0"):
+        MetaConfig(steps=4, aux_weight=0.1, warm_start_epochs=-1)
+
+
+def test_a_warm_start_that_consumes_every_epoch_is_refused():
+    """It would return a joint model under `aux_head_regime='meta'` with nothing recording that."""
+    ep, tasks, model = _fixture()
+    with pytest.raises(ValueError, match="no epoch for the meta objective"):
+        train_model(
+            ep,
+            model,
+            [tasks[0]],
+            encoder="mlp",
+            cfg=TrainConfig(
+                device="cpu",
+                seed=0,
+                epochs=3,
+                patience=3,
+                aux_head_regime="meta",
+                aux_weight=1.0,
+                meta=MetaConfig(steps=1, aux_weight=1.0, warm_start_epochs=3),
+            ),
+        )
+
+
+def test_run_sun_records_the_warm_start_and_guards_a_resume(tmp_path):
+    from auxalign.sun import run_sun
+
+    run_sun(
+        _sun_spec(tmp_path, regimes=["meta"], meta_steps=1, aux_weights=[1.0], meta_warm_start=1),
+        log=lambda *a: None,
+    )
+    rows = [r for r in _rows(tmp_path) if not r.get("skip_reason")]
+    assert rows and all(r["meta_warm_start"] == 1 for r in rows)
+    n = len(open(f"{tmp_path}/t.jsonl").readlines())
+
+    # A resume at the SAME warm start appends nothing.
+    run_sun(
+        _sun_spec(tmp_path, regimes=["meta"], meta_steps=1, aux_weights=[1.0], meta_warm_start=1),
+        log=lambda *a: None,
+    )
+    assert len(open(f"{tmp_path}/t.jsonl").readlines()) == n
+
+    # A resume at a DIFFERENT one is refused: same key fields, different trunk.
+    with pytest.raises(ValueError, match="warm_start"):
+        run_sun(
+            _sun_spec(
+                tmp_path, regimes=["meta"], meta_steps=1, aux_weights=[1.0], meta_warm_start=2
+            ),
+            log=lambda *a: None,
+        )
+
+
+def test_a_meta_row_without_a_warm_start_omits_the_field(tmp_path):
+    """`eval_fold`/`pool` convention: absent means the default, so no legacy row shape moves."""
+    from auxalign.sun import run_sun
+
+    run_sun(_sun_spec(tmp_path, regimes=["meta"], meta_steps=1), log=lambda *a: None)
+    for r in _rows(tmp_path):
+        assert "meta_warm_start" not in r
+        assert "refit_aux_head" not in r
+
+
+# ------------------------------------- 6. refit_aux_head: the head-vs-trunk drift ablation --
+
+
+def test_refit_aux_head_refits_the_head_on_the_frozen_trunk(tmp_path):
+    """The row must say so, via `fit`, and the auxiliary loss must change."""
+    from auxalign.sun import run_sun
+
+    run_sun(
+        _sun_spec(tmp_path, regimes=["meta"], meta_steps=1, refit_aux_head=True),
+        log=lambda *a: None,
+    )
+    rows = [r for r in _rows(tmp_path) if not r.get("skip_reason")]
+    assert rows
+    for r in rows:
+        assert r["refit_aux_head"] is True
+        # `fit_aux_heads` names the method it used; the regime name would mean no refit happened.
+        assert r["fit"] != "meta", "the aux head was not refit"
+
+
+def test_refit_aux_head_leaves_probe_rows_alone(tmp_path):
+    """Under probe the heads are ALREADY ridge-fit, so the flag must be a no-op there."""
+    from auxalign.sun import run_sun
+
+    a, b = tmp_path / "off", tmp_path / "on"
+    a.mkdir()
+    b.mkdir()
+    run_sun(_sun_spec(a, regimes=["probe"]), log=lambda *a_: None)
+    run_sun(_sun_spec(b, regimes=["probe"], refit_aux_head=True), log=lambda *a_: None)
+    fa = {(r["aux"], r["fit"], r["aux_loss_train"]) for r in _rows(a) if not r.get("skip_reason")}
+    fb = {(r["aux"], r["fit"], r["aux_loss_train"]) for r in _rows(b) if not r.get("skip_reason")}
+    assert fa == fb

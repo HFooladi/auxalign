@@ -1,0 +1,59 @@
+# THE MATCHED BASELINE the meta selection stage was missing: `joint` at lambda = 0.1.
+#
+# WHY THIS EXISTS. `docs/21` §7's headline compares meta(lambda=0.1) against joint(lambda=1.0),
+# which moves TWO axes at once -- the inner loop AND the auxiliary weight -- so the +0.76 point
+# lift it reports cannot be attributed to meta-learning alone. MT3 (Bartler et al., AISTATS 2022),
+# the closest comparable paper, makes the comparison the other way: its JT baseline minimises
+# *exactly* the loss its meta arm does (L_CE + gamma * L_BYOL, gamma = 0.1) and differs only by
+# having no inner step. That is the comparison this file supplies. See `docs/22` §4.
+#
+# gamma = 0.1 IS lambda = 0.1. MT3's auxiliary weight and our `aux_weights: [0.1]` are the same
+# number on the same term -- the auxiliary loss at the UN-adapted encoder -- which is why this is
+# the matched arm and not merely another point on the lambda axis.
+#
+# A SEPARATE FILE, not a resumed `meta_select_base`. `aux_weight` IS a key field, so resuming the
+# base file would dedup correctly and train only these 18 new trunks -- but it would also rewrite a
+# merged artifact that `docs/21` §7 already quotes. Separate keeps that reproducible.
+#
+# COMPARABLE TO `meta_select_base` BY THE PREFIX RULE. Same `aux_tasks: [clogp, null_random]`, so
+# `prefix(objective)` matches and these joint trunks may be read beside that file's (CLAUDE.md,
+# "never pool or pair `joint` cells from two result files that build a different head prefix").
+# Every provenance field matches too: epochs 60, patience 12, instance_cap null, morgan, cuda,
+# refit_main_head false.
+#
+# NOTHING HERE IS QUOTABLE AS A RESULT: `eval_fold: val` on the development endpoint, and selection
+# is allowed to search.
+#
+# 1 regime x 2 aux x 3 K x 3 splits x 3 seeds = 54 TTT cells over 18 trained trunks (one per
+# objective per split per seed; K is a TTT axis on an already-trained trunk and costs no training).
+
+name: meta_select_joint01
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [joint]
+aux_weights: [0.1]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [1, 4, 10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true
