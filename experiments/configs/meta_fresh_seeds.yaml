@@ -1,0 +1,56 @@
+# Does +1.767 replicate on seeds it was never measured on?
+#
+# WHY. `docs/21` section 10.1's headline -- `meta`(1.0) - `joint`(1.0) = +1.767, CI [+0.551,
+# +2.959] -- rests on NINE cells (3 splits x 3 seeds) and 6 of 9 folds positive. That is the
+# thinnest part of the whole result: the fold count went DOWN from lambda = 0.1's 8 of 9 while the
+# mean went up, which is exactly the pattern a small-sample fluke produces. Seeds 3-7 are five
+# seeds this comparison has never seen, on the same endpoint, splits, architecture and lambda.
+#
+# This is the `docs/19` section 8 pattern (`dmpnn_transport_arch_confirm`) and the one from
+# `docs/12`'s stage B, where the AqSolDB recipe's ~+12-15% held at fresh seeds with Spearman 0.94.
+# A confirmation arm's predictions must be on the record before it runs, which is why this file is
+# gated on `docs/21_meta_training.md` in `scripts/run_dmpnn_arch.sh` -- see section 11, prediction
+# 3 (the lift in [+0.5, +3.0]) and prediction 4 (folds positive in [60%, 100%]).
+#
+# lambda = 1 ONLY, deliberately. This arm replicates a specific measured number, so it changes
+# exactly one thing -- the seeds -- and nothing else. The lambda curve is `meta_lam_curve`'s job.
+#
+# BOTH REGIMES, because seeds 3-7 have no `joint` arm on AqSolDB validation folds either, and the
+# comparison must be paired at matched (split, seed) to be the same comparison section 10.1 made.
+#
+# NOTHING HERE IS QUOTABLE AS A RESULT: `eval_fold: val` on the development endpoint.
+#
+# 2 regimes x 1 lambda x 2 aux x 3 splits x 5 seeds = 60 TTT cells over 60 trained trunks.
+
+name: meta_fresh_seeds
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [3, 4, 5, 6, 7]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [meta, joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+meta_steps: 10
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

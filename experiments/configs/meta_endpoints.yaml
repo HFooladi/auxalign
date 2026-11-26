@@ -1,0 +1,73 @@
+# Three new endpoints: pricing a nine-endpoint transport run at 1/9 the cost.
+#
+# WHY. `docs/21` section 10.3 priced the transport decision from the paper's own runs and the
+# arithmetic is uncomfortable. AqSolDB -- the development endpoint, where every meta number in
+# sections 7-10 was measured -- is the BEST of the nine by a factor of 2.7-2.8x under `joint`
+# (+8.43% against +2.97% pooled at lambda = 1; +9.00% against +3.33% at lambda = 3). At lambda = 3
+# only 6 of 9 endpoints have a CI excluding zero on the positive side, and TWO are significantly
+# negative. So a +1.767-point lift on AqSolDB prices at roughly +0.6 points pooled over nine
+# endpoints, for 25-75 GPU-h. This file buys most of that information for ~5.
+#
+# THE THREE ENDPOINTS ARE CHOSEN TO SPAN THE RANGE, not to flatter the result:
+#
+#   lipophilicity  joint +8.21% at lambda=3, CI excludes zero -- the second-best endpoint, so if
+#                  the lift transports anywhere it transports here
+#   hlm_fang       joint +5.24% -- the middle of the distribution
+#   ld50_zhu       joint -0.54% [-0.71, -0.38] -- one of the TWO endpoints where TTT actively
+#                  HURTS, and the subject of prediction 6, the riskiest of the six
+#
+# Prediction 6 is the one worth reading first: `meta` should NOT rescue `ld50_zhu`. The inner loop
+# descends the SAME auxiliary loss, so if cLogP's gradient is misaligned on that endpoint,
+# rehearsing the adaptation cannot make it aligned. Section 10.1 found `meta` at lambda = 1 better
+# even BEFORE TTT (`base_mae` -0.93%), so a reader could reasonably expect it to help everywhere --
+# which is what makes this a real test rather than a confirmation.
+#
+# lambda = 3 THROUGHOUT, matched rather than per-endpoint optimal. `paper_main_full`'s per-endpoint
+# `joint` argmaxes differ (10 on lipophilicity and hlm_fang, 0.3 on ld50_zhu), but the quantity here
+# is a WITHIN-endpoint, WITHIN-lambda paired difference, so matching is what matters and tuning
+# lambda per endpoint would be a search this file is not allowed to run.
+#
+# BOTH REGIMES, SAME FILE, SAME FOLD. The paper's `joint` baselines at these endpoints are on TEST
+# folds; these are validation folds, so they cannot be read against each other (CLAUDE.md on
+# `instance_cap` and fold identity is the same lesson in a different axis). The matched `joint` arm
+# is therefore trained here.
+#
+# Gated on `docs/21_meta_training.md` in the launcher: predictions 5 and 6 are on the record first.
+#
+# NOTHING HERE IS QUOTABLE AS A RESULT: `eval_fold: val`, and these endpoints' TEST folds remain
+# untouched by this file, which is what keeps a later transport run honest.
+#
+# 3 endpoints x 2 regimes x 1 lambda x 2 aux x 3 splits x 3 seeds = 108 cells over 108 trunks.
+
+name: meta_endpoints
+endpoints: [lipophilicity, hlm_fang, ld50_zhu]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [meta, joint]
+aux_weights: [3.0]
+aux_tasks: [clogp, null_random]
+
+meta_steps: 10
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

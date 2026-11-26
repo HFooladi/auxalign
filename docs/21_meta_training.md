@@ -974,3 +974,59 @@ $\lambda$ axis separates cleanly from the inner loop, so at the paper's weight m
 **beats** joint training on this endpoint by +1.77 points (§10.1). Five arms, ~5 GPU-h, and the
 headline reversed twice — once because a grid was missing a baseline, once because it was missing
 an axis.
+
+## 11. Pre-registered: the three arms that decide whether this transports
+
+Written and committed **2026-11-26, before the runs below started**, which is the only thing
+separating "registered in advance" from "written up afterwards". Three configs, **240 cells over
+240 trained trunks** (120 of them `meta`), all AqSolDB-or-ADME **validation** folds, all MLP (2,2)
+at hidden 512, all `aux_tasks: [clogp, null_random]`, `instance_cap: null`,
+`refit_main_head: false`, $K=10$ matched train-and-test. **Each file carries its own matched
+`joint` arm**, because §9.1's lesson was that a missing baseline is how a confound hides: no
+comparison below reaches across files or across folds.
+
+| config | what it settles | cells / trunks |
+|---|---|---|
+| `meta_lam_curve` | $\{$`meta`, `joint`$\} \times \lambda \in \{3, 10\}$, seeds 0–2 — the $\lambda$ curve under `meta`, matched | 72 / 72 |
+| `meta_fresh_seeds` | $\{$`meta`, `joint`$\} \times \lambda = 1$, **seeds 3–7** — does +1.767 replicate off its own seeds | 60 / 60 |
+| `meta_endpoints` | `lipophilicity`, `hlm_fang`, `ld50_zhu` $\times \{$`meta`, `joint`$\} \times \lambda = 3$ | 108 / 108 |
+
+### Predictions, as intervals
+
+Intervals rather than one-sided thresholds (`docs/19` §11.1: "Spearman $\leq 0$" was satisfied by
+$-0.176$ while meaning *no relationship at all*), and none of them sits at a ceiling the way §6's
+prediction 3 did.
+
+1. **The $\lambda$ curve under `meta` has the shape it has under `joint`.**
+   `meta`(3) − `meta`(1) in $[-0.5, +2.0]$ points (joint's 1→3 step on AqSolDB is +0.57), and
+   `meta`(10) − `meta`(3) in $[-1.5, +1.0]$ (joint's 3→10 is −0.10). Saturation, not a climb.
+2. **The separation survives outside the range it was fitted in.** §10.1 established
+   `meta`$(\lambda)$ − `joint`$(\lambda)$ at +1.571 ($\lambda=0.1$) and +1.767 ($\lambda=1$). It
+   should stay in $[+0.5, +3.0]$ at **both** $\lambda=3$ and $\lambda=10$. Below +0.5 at $\lambda=3$
+   means the inner loop and the auxiliary weight interact after all and §10.1 is too strong.
+3. **+1.767 replicates at seeds it was not measured on.** At seeds 3–7,
+   `meta`(1) − `joint`(1) in $[+0.5, +3.0]$. Below +0.5 means the effect is seed-specific and
+   nine cells were too few.
+4. **Fold consistency holds or improves.** The fraction of (split, seed) folds with a positive lift
+   in $[60\%, 100\%]$ at seeds 3–7; seeds 0–2 gave 6/9 = 67%.
+5. **The lift appears on endpoints other than the development one.** `meta`(3) − `joint`(3) is
+   positive on **at least 2 of 3** new endpoints, and pooled over the three lands in
+   $[+0.3, +2.5]$ points — the lower end being §10.3's prediction that a lift scaling with the base
+   gain shrinks by AqSolDB's 2.7× outlier factor.
+6. **`meta` does not rescue a misaligned endpoint.** `ld50_zhu`'s `joint` gain is **−0.54%**
+   [−0.71, −0.38] on test folds — one of the two endpoints where TTT actively hurts. The lift there
+   should be in $[-1.0, +1.0]$: indistinguishable. The mechanism: the inner loop descends the *same*
+   auxiliary loss, so if cLogP's gradient is misaligned on that endpoint, rehearsing the adaptation
+   cannot make it aligned. **This is the riskiest prediction of the six** — §10.1's +1.77 came with
+   a better un-adapted model too, so a reader could reasonably expect the regime to help everywhere.
+
+### What these three cannot establish
+
+- **Still the MLP, still validation folds.** None of this is a paper number, and the D-MPNN
+  remains unrunnable (§8).
+- **Six of nine endpoints are untouched**, so prediction 5 is a three-endpoint probe designed to
+  *price* a nine-endpoint run at 1/9 the cost, not to substitute for it.
+- **$\lambda$ is matched, not optimised per endpoint.** `paper_main_full`'s per-endpoint `joint`
+  argmaxes differ ($\lambda=10$ on lipophilicity and `hlm_fang`, $0.3$ on `ld50_zhu`), and the
+  quantity here is a **within-endpoint, within-$\lambda$ paired difference**, so matching is what
+  matters and $\lambda=3$ is used throughout.

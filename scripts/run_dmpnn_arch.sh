@@ -67,6 +67,15 @@ case "$NAME" in
   # the lambda axis worth -0.81 points on its own, so meta(1.0) vs joint(1.0) is the arm the
   # section-6 grid never opened). Ungated: selection stage, eval_fold: val.
   meta_select_k10_lam1) PREREG="" ;;
+  # The lambda curve under `meta` with its matched `joint` baseline (docs/21 section 11). Ungated:
+  # it extends an axis the paper's own nine-endpoint runs already bracket, on validation folds.
+  meta_lam_curve) PREREG="" ;;
+  # GATED, both of them. `meta_fresh_seeds` is a confirmation arm -- it replicates section 10.1's
+  # +1.767 on seeds 3-7, and a confirmation whose predictions are written afterwards confirms
+  # nothing. `meta_endpoints` prices a nine-endpoint transport run on three endpoints and carries
+  # prediction 6, the riskiest of the six. Section 11 of the doc holds both sets of predictions and
+  # must be committed and clean before either runs, exactly as dmpnn_transport_arch_confirm is.
+  meta_fresh_seeds|meta_endpoints) PREREG="docs/21_meta_training.md" ;;
   # Nine endpoints at the re-selected readout (docs/20 section 6). Gated.
   dmpnn_norm_nine)       PREREG="docs/20_graph_readout.md" ;;
   dmpnn_norm_probe)      PREREG="docs/20_graph_readout.md" ;;
