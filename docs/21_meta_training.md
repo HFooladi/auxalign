@@ -584,7 +584,7 @@ Under the paper's protocol the selected recipe is **$K=10$, $\lambda=0.1$, secon
 argmax on the development endpoint's validation folds.
 
 **My recommendation is not to spend nine-endpoint GPU time on it, and the decision is the user's.**
-(**Reversed in §10.3** — the arm that reversed it did not exist when this was written.)
+(**Reversed in §10.4** — the arm that reversed it did not exist when this was written.)
 Three ~1 GPU-h configs were launched instead on 2026-11-26, and §9 reports them: the matched
 `joint` baseline at $\lambda = 0.1$ (without which the +0.76 above is an upper bound, not a
 measurement), the head-refit ablation (head drift against trunk drift), and the **two-stage warm
@@ -796,7 +796,7 @@ no conclusion in either section.
    $K=10$. §7's heading — "it is a null against `joint`" — remains the right answer to the question
    §6 registered and the wrong summary of what the inner loop does; §9.2 is the reconciliation.
 2. ~~**The recommendation against a nine-endpoint transport run stands.**~~ **Superseded by
-   §10.3, which ran the arm this item said was not run.** The reasoning here was that adopting
+   §10.4, which ran the arm this item said was not run.** The reasoning here was that adopting
    `meta` as selected also means adopting $\lambda=0.1$, which §9.2 prices at −0.81, so transport
    would measure two effects that nearly cancel. §10.1 shows the two axes **separate**: at the
    paper's own $\lambda=1$ the lift is +1.767 with an interval excluding zero, so the cancellation
@@ -875,13 +875,19 @@ the head and the alignment geometry come out best.
   consistent* across folds; the pooled interval still excludes zero, but a reader should be told
   which way the fold count moved. $G_{\mathrm{self}}$'s own CI is also the widest of the four arms
   ([+6.90, +10.85]).
-- **The $\lambda$ axis is now unbracketed, exactly as $K$ is.** Gain is monotone increasing in
-  $\lambda$ over every grid tried — $\{0, 0.1, 1\}$ under `meta`, $\{0.1, 1\}$ under `joint` — so
-  $\lambda=1$ is the argmax *at the edge of the grid*, and $\lambda=10$ is untested. This is the
-  same pattern §7 recorded for $K$, and `docs/19` §11.1's lesson applies: an argmax at a grid edge
-  is not a located optimum. What keeps it from being a search artifact is that $\lambda=1$ is
-  **not an arbitrary edge** — it is the paper's weight and `SunSpec`'s default, so no new point was
-  invented to win. Pushing past it would be a fresh search and is not done here.
+- ~~**The $\lambda$ axis is now unbracketed, exactly as $K$ is.**~~ **Withdrawn the same day —
+  the axis was already bracketed, by the paper's own runs, and I had not looked.**
+  `paper_main_full` and `paper_adme_full` sweep `aux_weights: [0.3, 1.0, 3.0, 10.0]` under `joint`
+  across **all nine endpoints, 3 splits × 5 seeds, test folds** — 7,560 `clogp`/$K{=}10$ cells.
+  Pooled $G_{\mathrm{self}}$: **+2.18% / +2.97% / +3.33% / +3.44%** at $\lambda = 0.3/1/3/10$.
+  The increments are +0.79, +0.36, +0.11, so the axis **saturates** by $\lambda \approx 3$ rather
+  than climbing to an edge, and `base_mae` is flat across it (0.5437–0.5461), so $\lambda=10$ is
+  not drowning the main task. On AqSolDB specifically the argmax is $\lambda=3$ (+9.00%) with
+  $\lambda=10$ just below it (+8.90%) and $\lambda=1$ at +8.43%. So $\lambda=1$ is **not** at a
+  sharp edge, and `docs/19` §11.1's grid-edge lesson does not apply here the way I said it did.
+  What follows for `meta` is not "bracket the axis" but "**$\lambda=3$, not 1, is the cell worth
+  testing**" — §10.1 established that the $\lambda$ axis behaves the same in both regimes over
+  $\{0.1, 1\}$, and AqSolDB's `joint` optimum sits at 3.
 
 ### 10.2 Cost: the table's s/epoch column is unusable across these arms
 
@@ -898,7 +904,36 @@ anchor converges in roughly joint's budget plus three epochs, where $\lambda=0.1
 0 of 9 trunks reached the 60-epoch cap, and `auxleft%` is −3 against $\lambda=0.1$'s −24: early
 stopping is discarding almost none of the auxiliary descent here.
 
-### 10.3 This changes the recommendation
+### 10.3 The shrinkage prior, priced from the paper's own runs
+
+The transport question does not need a guess about how much of +1.767 survives nine endpoints,
+because the same two files say how much of the *base* effect does. Under `joint`/`clogp`/$K=10$ on
+**test** folds:
+
+| $\lambda$ | AqSolDB | all nine | the other eight | AqSolDB / pool |
+|---|---|---|---|---|
+| 1 | +8.43% | +2.97% | +2.29% | **2.84×** |
+| 3 | +9.00% | +3.33% | +2.62% | **2.70×** |
+
+**The development endpoint is the best of the nine, by a factor of 2.7–2.8.** And the nine-endpoint
+picture at $\lambda=3$ is not uniform: 6 of 9 endpoints have a CI excluding zero on the positive
+side, `caco2_wang` straddles zero, and **two are significantly negative** (`mdr1_er_fang` −0.25%
+[−0.47, −0.05], `ld50_zhu` −0.54% [−0.71, −0.38]).
+
+So if the meta lift scales with the base gain — the natural null, since it is a recipe change rather
+than a new mechanism — a +1.77-point lift on AqSolDB prices at **roughly +0.6 points pooled over
+nine endpoints**, against a base of +3.3%. That is the number a transport run would be trying to
+resolve, and it is small relative to what `fig:recipe`-scale pooling can separate.
+
+**Cost, from the same files rather than an estimate.** One arm at nine endpoints × 3 splits × 5
+seeds × 2 auxiliary tasks, $K=10$, is **270 trunks and 12.3 recorded GPU-h** under `joint`. A
+`meta` arm's training is 7.7× `joint`'s per epoch (§5, isolated) over a similar epoch count, while
+its TTT scoring is identical, so the whole arm plausibly lands at **2–6× that, ~25–75 GPU-h** — the
+contended wall clock in §10.2 cannot narrow it. **The baseline is free either way**: `joint` at
+$\lambda \in \{0.3, 1, 3, 10\}$ on all nine endpoints already exists, so a transport run would
+need only the `meta` arm, and that option does not expire.
+
+### 10.4 This changes the recommendation
 
 §7 and §9.6 recommended **against** spending nine-endpoint transport GPU time, on the ground that
 the lift was the sum of two separately-measured effects that nearly cancel. **That premise is
@@ -906,14 +941,31 @@ gone.** At the paper's own $\lambda$ the effects do not cancel; the lift is +1.7
 interval excluding zero, the un-adapted model is better too, and the arm costs roughly `joint`'s
 epoch budget.
 
-**The decision is still the user's, and two things should temper it.** This remains a
-development-endpoint validation-fold measurement under a protocol *allowed* to search, and
-`docs/12`'s selection history is the precedent for how little of a development-fold argmax
-survives transport — the honest prior is shrinkage, not replication. And the regime still cannot
-run on the D-MPNN at all (§8), which is the encoder that motivated it. So what is now on the table
-is a nine-endpoint **MLP** transport run of `meta` at $\lambda=1$, $K=10$, second order, with a
-real effect to transport rather than a null; the $\lambda=10$ bracket (one config, ~1 GPU-h) is the
-cheaper thing to do first if the unbracketed argmax is the worry.
+**But §10.3 prices it, and my recommendation is still not to run the transport yet.** The lift is
+real on this endpoint; the question is what it is worth on the other eight, and the answer is
+~+0.6 points pooled for 25–75 GPU-h, on a base effect that is negative on two of the nine. Against
+that, **one more 1 GPU-h config is worth more than the transport**: `meta` at $\lambda=3$.
+
+Three reasons it is the right next step and not a refinement:
+
+1. **It is probably the actual optimum.** AqSolDB's `joint` argmax is $\lambda=3$ (+9.00% against
+   $\lambda=1$'s +8.43%), and §10.1 showed the $\lambda$ axis behaves the same under `meta` as
+   under `joint`. If you ever transport, $\lambda=3$ is the cell you would want, so measuring it
+   first costs 1 GPU-h and prevents transporting the wrong one at 25–75.
+2. **It is a falsification test of §10.1, not a search.** §10.1's separation claim was established
+   over $\lambda \in \{0.1, 1\}$. $\lambda=3$ sits *outside* that range, where the `joint` axis
+   is already flattening. If the inner loop's +1.77 survives at $\lambda=3$ the separation holds
+   where it was not fitted; if it collapses, the two axes interact after all and §10.1 is too
+   strong. Both outcomes are informative and should be registered before it runs.
+3. **It cannot be a search artifact in the way §7's argmax was.** $\lambda=3$ is picked by the
+   *paper's own nine-endpoint test-fold run*, not by this endpoint's validation folds, so it is
+   chosen on evidence independent of the cells it would be scored on.
+
+The two things that would still temper a transport decision afterwards: this remains a
+development-endpoint validation-fold measurement under a protocol *allowed* to search
+(`docs/12`'s selection history is the precedent for how little of a development-fold argmax
+survives), and the regime still cannot run on the D-MPNN at all (§8) — the encoder that
+motivated it.
 
 **What the series as a whole established, in order:** the regime is implementable and works (§7);
 its apparent null was a confound (§9.1–9.2); $\lambda$ anchors the trunk and head drift is a
