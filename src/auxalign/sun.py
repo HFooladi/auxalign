@@ -241,6 +241,19 @@ def curve_record(dims: dict, row: dict, *, best_epoch: int, aux_floor_val=float(
         rec[k] = _clean(row.get(k, float("nan")))
     rec["is_best"] = bool(row["epoch"] == best_epoch)
     rec["aux_floor_val"] = _clean(aux_floor_val)
+    # Only under `meta`, and only then: the INNER loop's own aux trajectory, averaged over the
+    # epoch's batches. Conditional for the same reason `meta_steps` is conditional on the cell row
+    # -- no non-meta curve record shape moves, so no legacy file needs a backfill.
+    #
+    # These are the only aux-training evidence that exists under `meta` at lambda = 0: there is no
+    # pre-adaptation aux term there, so `train_loss_aux` above is NaN BY CONSTRUCTION and the aux
+    # loss reaches the trunk solely through the inner loop. `train.py` has always computed them;
+    # until 2026-11-26 this function dropped them on the floor, which is why `docs/21` section 7
+    # had to argue the inner loop was working from indirect evidence (the eval-time
+    # `aux_loss_first`/`_last`, which measure a DIFFERENT loop -- test time, not training time).
+    for k in ("inner_aux_first", "inner_aux_last"):
+        if row.get(k) is not None:
+            rec[k] = _clean(row[k])
     return rec
 
 

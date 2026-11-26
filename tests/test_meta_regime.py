@@ -377,7 +377,14 @@ def test_an_unknown_regime_is_refused_before_it_is_treated_as_non_joint():
 # ---------------------------------------------------------------------------- the curve --
 
 
-def test_the_curve_records_the_inner_loop_trajectory():
+def test_the_training_history_carries_the_inner_loop_trajectory():
+    """In MEMORY. Reaching the file is a separate claim -- see the `run_sun` test below.
+
+    This test was named `test_the_curve_records_...` and asserted only on `res.history`, which is
+    how `sun.curve_record` came to drop both fields on the floor without a single test failing:
+    "the curve" is the on-disk record, and nothing checked it. The selection stage of `docs/21`
+    ran without them because of that.
+    """
     res = _run("meta", meta=MetaConfig(steps=3, lr=1e-2), epochs=2)
     for row in res.history:
         assert np.isfinite(row["inner_aux_first"])
@@ -444,6 +451,78 @@ def test_run_sun_writes_meta_rows_with_their_inner_loop_recorded(tmp_path):
     # Both objectives trained their own trunk: `val_mae` would be identical if they shared one.
     by_aux = {r["aux"]: r["val_mae"] for r in rows}
     assert by_aux["clogp"] != by_aux["null_random"]
+
+
+def test_the_written_curve_file_carries_the_inner_loop_trajectory(tmp_path):
+    """The on-disk claim, which the in-memory test above does NOT make.
+
+    At `aux_weight = 0` there is no pre-adaptation aux term, so `train_loss_aux` on the curve is
+    NaN by construction: the inner loop's own trajectory is then the ONLY aux-training evidence in
+    the record, which is exactly why it has to survive the trip to disk.
+    """
+    import json
+
+    from auxalign.sun import run_sun
+
+    run_sun(
+        _sun_spec(tmp_path, regimes=["meta"], meta_steps=2, aux_weights=[0.0]),
+        log=lambda *a: None,
+    )
+    with open(f"{tmp_path}/t_curves.jsonl") as f:
+        curves = [json.loads(line) for line in f if line.strip()]
+    assert curves, "no curve rows written"
+    for r in curves:
+        assert np.isfinite(r["inner_aux_first"]), "the inner trajectory never reached the file"
+        assert np.isfinite(r["inner_aux_last"])
+        # `_clean` writes NaN as JSON null, so "no value" arrives as None here.
+        assert r["train_loss_aux"] is None, (
+            "at lambda = 0 there is no pre-adaptation aux term, so this must stay NaN rather "
+            "than quietly reporting the inner loop's value in a column that means something else"
+        )
+
+
+def test_probe_and_joint_curve_files_carry_no_inner_trajectory(tmp_path):
+    """Conditional, like `meta_steps`: no non-meta record shape moves, so no backfill is owed."""
+    import json
+
+    from auxalign.sun import run_sun
+
+    for regime in ("probe", "joint"):
+        d = tmp_path / regime
+        d.mkdir()
+        run_sun(_sun_spec(d, regimes=[regime]), log=lambda *a: None)
+        with open(f"{d}/t_curves.jsonl") as f:
+            for line in f:
+                if line.strip():
+                    assert "inner_aux_first" not in json.loads(line)
+
+
+def test_the_gate_reads_the_inner_trajectory_when_there_is_no_aux_term(tmp_path):
+    """`scripts/training_health.py` must not report `aux_train_falls` as unmeasurable at lambda=0.
+
+    The gate is what CLAUDE.md requires before any TTT number off a new trunk is read, so a column
+    that reads `-` for the whole meta arm makes it unable to do its job there.
+    """
+    import sys
+
+    from auxalign.sun import run_sun
+
+    run_sun(
+        _sun_spec(tmp_path, regimes=["meta"], meta_steps=2, aux_weights=[0.0]),
+        log=lambda *a: None,
+    )
+    sys.path.insert(0, "scripts")
+    try:
+        from training_health import gate_rows
+    finally:
+        sys.path.pop(0)
+    g = gate_rows(f"{tmp_path}/t")
+    assert g["rows"], "the gate found no settings"
+    assert g["n_no_curve"] == 0, "the gate could not join the curves to the cells"
+    for r in g["rows"]:
+        assert np.isfinite(r["checks"]["aux_train_falls"]), (
+            "aux_train_falls is unmeasurable for the meta arm, so the gate cannot judge it"
+        )
 
 
 def test_probe_rows_carry_no_meta_fields(tmp_path):

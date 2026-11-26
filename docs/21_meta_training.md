@@ -149,7 +149,8 @@ a fourth regime never has to rediscover them.
 
 ## 5. What is verified
 
-`tests/test_meta_regime.py`, 35 cases. The suite is **456 passing** (was 421). The one failure
+`tests/test_meta_regime.py`, 38 cases. The suite is **459 passing** (was 421). Three of the 38
+were added while writing §7, when scoring the stage exposed a field that never reached disk. The one failure
 under `-m ""`, `test_gate_0b_controls_bracket_and_clogp_aligns`, is **pre-existing**: verified by
 stashing this work and running it on the unmodified tree, where it fails identically.
 
@@ -167,7 +168,9 @@ stashing this work and running it on the unmodified tree, where it fails identic
   reason, first order at $\lambda=0$ is refused, and an unset inner loop refuses a *swept*
   test-time $K$ rather than silently picking one.
 - **The inner loop works.** On AqSolDB/scaffold at the paper's recipe, the per-molecule auxiliary
-  loss falls 0.52 → 0.073 within 4 inner steps.
+  loss falls 0.52 → 0.073 within 4 inner steps. This is measured in memory; §7 records that the
+  per-epoch *training*-time version of the same trajectory was being dropped by the curve writer,
+  and what that cost.
 
 ### Cost, measured
 
@@ -268,8 +271,174 @@ quantity whose null value is zero is not a test**.
 
 ## 7. Results
 
-*Pending — the selection stage has not been run. Nothing above this line was written with knowledge
-of its outcome.*
+Run 2026-11-25, scored 2026-11-26. Four configs, **216 cells over 135 trained models** (27 in
+`base` — 9 `probe` trunks shared across both auxiliary tasks plus 18 `joint`, one per objective —
+and 36 in each $K$ file, one per (split, seed, objective, $\lambda$)), AqSolDB **validation**
+folds, seeds 0–2 × {random, scaffold, umap}. Scored by `scripts/meta_select.py`, which reproduces
+§6's six predictions verbatim in `PREDICTIONS` so the scoring cannot drift toward the outcome.
+Nothing above this line was written with knowledge of it.
+
+**The gate first** (`scripts/training_health.py`, required by CLAUDE.md before any TTT number off
+new trunks is read). All four files pass for `clogp` at $\lambda=0.1$. Every failure is either
+`null_random` — which is *meant* to fail `aux_generalizes` and `ridge_interior` — or
+`aux_val_falls`, which the **`joint` reference arm also fails** at 89%, so it is a property of this
+recipe and not of the new regime. **2 of the 108 meta trunks** reached the 60-epoch cap
+(`clogp`, $\lambda=0$, at $K=4$/random/seed 2 and $K=10$/scaffold/seed 2), against 0 of 27 in
+`base`; §6 registered that as a risk and at 1.9% it is marginal rather than binding.
+
+### The headline: the regime works, and it is a null against `joint`
+
+$G_{\mathrm{self}}$ at matched $K$, pooled over 9 cells with a trunk-clustered bootstrap:
+
+| arm | $K=1$ | $K=4$ | $K=10$ |
+|---|---|---|---|
+| `probe` | +0.11% | +0.95% | +3.42% |
+| `meta`, $\lambda=0$ (pure MTTT) | +0.17% | +1.72% | +5.62% |
+| `joint`, $\lambda=1$ (the paper's) | +0.26% | +2.16% | **+7.39%** |
+| `meta`, $\lambda=0.1$ | +0.30% | +2.86% | **+8.15%** |
+
+The best meta cell beats joint by **+0.76 points, CI [−0.28, +1.71]**, 6 of 9 folds — paired at
+matched (split, seed), which is the tighter comparison because the two arms share the fold, the
+molecules and the seed. The registered interval was **+1 to +15**, so prediction 1 **fails low**:
+the interval was written so that "below +1 the regime buys nothing it was built for", and that is
+where it landed.
+
+**The ordering above is the finding, not the lift.** Read down the $K=10$ column: rehearsing the
+adaptation does beat never showing the trunk an auxiliary loss (`probe` +3.42 → `meta` $\lambda=0$
++5.62), so the inner loop is doing real work. But a *plain* joint auxiliary term beats the
+rehearsal (+7.39 against +5.62), and meta's only win over joint comes from **adding that joint term
+back** at $\lambda=0.1$. What moves the adaptation gain is whether the auxiliary loss reaches the
+trunk *before* adaptation — not whether the adaptation was rehearsed. Pure MTTT, the objective the
+2023 paper argues for on principle, is the *worse* of the two trunk-training regimes here at every
+$K$ (−0.09, −0.44, −1.78 points against joint).
+
+### The six predictions, scored
+
+| # | registered | measured | verdict |
+|---|---|---|---|
+| 1 | gain over joint in [+1, +15] pts | best +0.76, CI [−0.28, +1.71] | **failed low** |
+| 2 | un-adapted val MAE in [−2%, +8%] | +0.26% … +6.67% | **held** |
+| 3 | folds with cos > 0 up +5…+25 pts | **+0** — already 100% in every arm | **unfalsifiable** |
+| 4 | best $K$ is 4 or 10, not 1 | argmax $K=10$ | **held, weakly** |
+| 5 | $\lambda$ effect within 2 pts | +2.54 pts at $K=10$ | **failed** |
+| 6 | `null_random` floor within ±1.5% | max \|floor\| 0.21% | **held** |
+
+Of the three failures, **one is about my prediction and two are about the regime** — and 5's
+reading was pre-registered, which is the only reason it is informative rather than a surprise.
+
+**3 was not a test.** The fraction of folds with positive `mean_cosine` is **100% in every `clogp`
+arm**, `probe` and `joint` included, so there was no headroom for a +5-to-25-point rise. (The
+control behaves correctly and is the contrast: `null_random`'s sign *is* inconsistent, 11% of
+folds positive under `probe` and 44–78% under the other regimes. Sign consistency separates the
+real task from noise here; it just does not separate the regimes.) §6 registered this as "the
+sharpest test available" and it was unfalsifiable on arrival — which is `docs/19` §11.1's
+lesson recurring one level up: an *interval* is no more a test than a one-sided threshold when the
+quantity is already at its ceiling. The reason is in §8, written before the run: the
+sign-inconsistency that motivated all of this was measured on the **D-MPNN at `norm`** (70% of
+folds positive, signed mean +0.0078), and `SunSpec` refuses graph encoders for `meta`. I registered
+a prediction about an encoder the arm cannot run, on a quantity saturated on the encoder it can.
+
+Its second half did hold: the signed pooled `mean_cosine` rose (+0.1762 → +0.2137 at the best
+cell) with \|cos\| up 21.3%, inside the ±50% band.
+
+**But the floor ratio reverses part of that**, and CLAUDE.md is explicit that a bare cosine
+magnitude may not be read: use separation from the `null_random` floor measured in the same run.
+Against each arm's own floor —
+
+| arm | \|cos\| | own `null_random` \|cos\| | ratio |
+|---|---|---|---|
+| `probe` | 0.0921 | 0.0018 | **52.0×** |
+| `joint` $\lambda=1$ | 0.1762 | 0.0054 | 32.9× |
+| `meta` $\lambda=0.1$ | 0.2034–0.2254 | 0.0060–0.0081 | 25.0–37.5× |
+| `meta` $\lambda=0$ | 0.1481–0.1831 | 0.0162–0.0269 | **5.5–11.3×** |
+
+— pure MTTT raises its own *noise* floor's \|cos\| by up to **15×** over probe's (0.0269 against
+0.0018). So its apparent \|cos\| parity with joint is substantially floor inflation. §6 registered
+exactly this risk — "a meta-trained trunk adapting on pure noise has a second-order path to overfit
+it, so this is a real risk and not a formality" — and it materialized **in the cosine while
+costing nothing in gain**: prediction 6 holds at \|floor\| ≤ 0.21% $G_{\mathrm{self}}$. The two
+halves together are the useful statement: the second-order path does fit the noise target's
+geometry, and that fit does not translate into adaptation.
+
+**5 failed, and §6 wrote down what that would mean before it happened**: "A large $\lambda$ effect
+would mean the head is *not* being trained properly through the inner gradient." $\lambda$ moves
+the gain by +0.13 / +1.14 / **+2.54** points at $K=1/4/10$, monotone in $K$ and 8 of 9 folds at
+$K=10$. §5 verified that second-order gradients do reach the auxiliary head — `p.grad` is not
+`None`, unlike first order — but *reaching* it is not *training* it well from a single-sample inner
+gradient. That is registered risk 1, named in §2 and §6 before the run: MTTT averages its inner
+gradient over 196 tokens and Sun 2020 over an augmented batch, while we have exactly one unit of
+learning per molecule. §3 described MolTTT as having "patched around this with a pre-adaptation
+auxiliary term"; on this endpoint that patch is the **load-bearing part**, and the principled
+objective underneath it is the half that does not work.
+
+**4 held weakly.** The argmax is $K=10$, which satisfies "4 or 10, not 1", but the lift is
+**monotone** in $K$ (+0.04, +0.70, +0.76) and $K=10$ is the *edge* of the grid, so no interior
+optimum was demonstrated and MTTT's $T=4$ does not reproduce as one. The prediction's real content
+— that $K=1$ winning would mean the inner loop acts as a regularizer rather than a rehearsal — is
+satisfied, but weakly.
+
+**2 held, informatively.** At $\lambda=0$ the un-adapted validation MAE degrades +4.99% ($K=4$)
+and +6.67% ($K=10$) — MolTTT's gotcha #4 (divergence 4) in mild form, inside the registered band
+and **only at $\lambda=0$**; at $\lambda=0.1$ it is +0.26% to +1.19%. The objective does not
+optimize the un-adapted model and it shows, which is also why the $\lambda=0$ arm needs its gain
+read against its own degraded baseline rather than joint's.
+
+### Cost: this run's wall clock is contended and is an upper bound only
+
+All four configs ran concurrently on GPU 3 because 0/1/2 were saturated, so each arm's `secs`
+includes the others. The tell is internal: $K=10$ at $\lambda=0.1$ prints a *lower* s/epoch (1.86)
+than $K=4$ (2.88), which a longer inner loop cannot do. §5's isolated measurement (1.3× / 3.3× /
+7.7× for $K=1/4/10$) is the one to budget from. The epoch counts are not contended and supersede
+§5's single-cell diagnostic: over the full arms, `joint` keeps epoch 13.1 of 26.1 run and `meta`
+17–24 of 30–37 — so meta trains longer and stops in the interior, as §5 found, but joint's "epoch
+1 of 14" was a single unrepresentative cell, exactly as §5 flagged when quoting it.
+
+### A defect found while scoring, and fixed
+
+`sun.curve_record` **dropped `inner_aux_first` / `inner_aux_last` on the way to disk.** `train.py`
+had always computed them; the curve writer projects a fixed field list and they were not in it. So
+the diagnostic §5 introduced specifically so that "a reader cannot tell a meta run whose inner loop
+did nothing from one whose inner loop worked and did not help" does not exist for this run.
+
+How it survived all 456 tests that were passing at the time:
+`test_the_curve_records_the_inner_loop_trajectory` asserted on `res.history` — the in-memory
+object — while being *named* for the on-disk record. The two tests
+are now distinct (`..._the_training_history_carries...` vs `..._the_written_curve_file_carries...`),
+the fields are written conditionally on `regime == "meta"` like `meta_steps` so no legacy curve
+shape moves and no backfill is owed, and `scripts/training_health.py` now falls back to the inner
+trajectory for `aux_train_falls` when there is no pre-adaptation auxiliary term — before this it
+printed `-` for the entire $\lambda=0$ half of the meta arm, i.e. the gate could not judge the
+arm it was run on.
+
+For **this** run the inner loop's working is therefore argued from four indirect measurements
+rather than one direct one, and they agree:
+
+- the ***eval*-time** inner loop descends, 9/9 trunks at $K\in\{4,10\}$ — pooled `aux_loss_first`
+  → `aux_loss_last` 0.733 → 0.677 (−7.6%) at $K=4$ and 0.752 → 0.541 (**−28.1%**) at $K=10$,
+  $\lambda=0$. At $K=1$ the two are *equal in 9/9*, which is a recording convention and not an
+  inert loop: `ttt/adapt.py::_run_steps` appends the loss **before** each step, so one step yields
+  one entry and `first` **is** `last`. The same convention makes every other row's descent an
+  understatement by one step;
+- `aux_val_falls` holds in 56–100% of trunks and `aux_generalizes` in 89–100% for `clogp`;
+- the $\lambda=0$ arm beats `probe` by +2.2 points at $K=10$, which it could not do if the inner
+  loop were inert;
+- and $\lambda=0.1$ sits at a far lower absolute auxiliary loss throughout (0.350 → 0.208 at
+  $K=10$ against 0.752 → 0.541), which is the pre-adaptation term doing visibly what prediction 5
+  says it is doing.
+
+### What this stage selects, and the recommendation
+
+Under the paper's protocol the selected recipe is **$K=10$, $\lambda=0.1$, second order** — the
+argmax on the development endpoint's validation folds.
+
+**My recommendation is not to spend nine-endpoint GPU time on it, and the decision is the user's.**
+The lift over `joint` at the selected cell is +0.76 points with a confidence interval spanning
+zero, measured on the development endpoint under a protocol that is *allowed* to search; the
+honest expectation at transport is zero, and `docs/12`'s selection history is the precedent for how
+much of a development-fold argmax survives. What the stage does buy is the answer to the question
+§1 opened with — we cite `sun2023mttt` and `shen2025drugtta` as related work and never measured
+them — and it is now a measurement rather than an omission: meta-training is implementable here,
+costs 1.3–7.7× joint, works as specified, and does not beat the simpler regime on this endpoint.
 
 ## 8. What this will not establish
 

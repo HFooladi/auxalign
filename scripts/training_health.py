@@ -10,10 +10,12 @@ Six checks per (architecture, regime, lambda, aux), each of which has a distinct
 
   main_train_falls    the main task descended on the train fold at all
   main_val_falls      it descended on the VAL fold too, and is not rising at the kept epoch
-  aux_train_falls     the aux objective descended -- under `joint`/`meta` from the curve, under `probe`
+  aux_train_falls     the aux objective descended -- under `joint` from the curve, under `probe`
                       from the head's own SGD stage (`head_sgd_loss_first/last`), which is the only
                       aux trajectory that exists there because the aux head never enters the trunk
-                      optimizer
+                      optimizer, and under `meta` from the curve when a pre-adaptation aux term
+                      exists (lambda > 0) or from the INNER loop's own trajectory
+                      (`inner_aux_first`) when it does not
   aux_val_falls       the aux VAL loss descended (joint/meta only; NaN under probe by construction)
   aux_generalizes     `aux_loss_val < 0.9 * aux_floor_val` -- the memorization check
   ridge_interior      the selected head ridge is not at either end of RIDGE_GRID, which would mean
@@ -142,7 +144,16 @@ def gate_rows(stem: str = DEFAULT_STEM) -> dict:
         acc["main_train_falls"].append(_fell([r["train_loss_main"] for r in kept]))
         acc["main_val_falls"].append(_fell([r["val_loss_main"] for r in kept]))
         if joint:
-            acc["aux_train_falls"].append(_fell([r["train_loss_aux"] for r in kept]))
+            fell = _fell([r["train_loss_aux"] for r in kept])
+            if not np.isfinite(fell):
+                # Under `meta` at aux_weight = 0 there is no pre-adaptation aux term, so
+                # `train_loss_aux` is NaN BY CONSTRUCTION -- the aux loss reaches the trunk only
+                # through the inner loop. That loop's own trajectory is the aux-training evidence
+                # here, exactly as `head_sgd_loss_*` is the evidence under `probe`. NaN (printed
+                # `-`) on curves written before 2026-11-26, when `sun.curve_record` started
+                # keeping the field; that is "not recorded", which must not read as a failure.
+                fell = _fell([r.get("inner_aux_first") for r in kept])
+            acc["aux_train_falls"].append(fell)
             acc["aux_val_falls"].append(_fell([r["val_loss_aux"] for r in kept]))
         else:
             # No aux term ever reached the trunk, so there is no aux curve by construction; the
