@@ -1,0 +1,79 @@
+# THE FULLY MATCHED COMPARISON, at the paper's own auxiliary weight: `meta` at lambda = 1.
+#
+# WHY THIS EXISTS. `docs/21` section 9.2 decomposed the selection stage's +0.76-point null into two
+# effects of comparable size and opposite sign, both paired over the same 9 (split, seed) cells at
+# K = 10:
+#
+#   inner loop   meta(0.1) - joint(0.1)   +1.571  CI [+0.616, +2.538]  8/9 folds
+#   lambda axis  joint(0.1) - joint(1.0)  -0.811  CI [-1.678, +0.212]  1/9 folds
+#   sum                                   +0.760  = section 7's headline
+#
+# So the inner loop works at matched loss, and the regime only TIES the paper's recipe because
+# adopting it as selected also means moving lambda from 1.0 to 0.1 -- which costs 0.81 points by
+# itself, with no inner loop anywhere in that comparison.
+#
+# WHAT THIS SETTLES. Section 6's lambda grid was {0, 0.1}, taken from MolTTT's default and chosen
+# before anything was known about how the lambda axis behaves on its own. If `joint`'s preference
+# for 1.0 over 0.1 carries into `meta`, then meta(lambda=1) against joint(lambda=1) is
+#
+#   (a) the FULLY matched comparison -- same loss at the un-adapted encoder, differing only by the
+#       inner step, which is MT3's comparison made at the paper's weight instead of MT3's; and
+#   (b) the first arm in this series with a chance of beating the paper's recipe outright rather
+#       than tying it.
+#
+# Both readings are live and the config does not presume either. If meta(1.0) > joint(1.0) by about
+# the +1.57 that section 9.1 measured at lambda = 0.1, the two effects were separable and the
+# regime wins. If the lift shrinks toward zero, then lambda = 0.1 is doing something FOR the inner
+# loop specifically -- the anchor reading of section 9.3 -- and the two axes do not separate.
+#
+# NO WARM START, deliberately: section 9.4 measured it at -0.902, CI [-1.806, -0.046], 2/9 folds,
+# so it is a rejected recipe item here and carrying it in would confound this arm with it.
+#
+# MATCHED TRAIN AND TEST INNER LOOP (`docs/22` recipe item 3, which MT3 and Point-TTA both state):
+# `meta_steps: 10` with `steps: [10]`, as every meta file in this series does. That is why there is
+# no K sweep here -- `meta_steps` is a TRAINING axis, so each K would be 18 more trunks, and K = 10
+# is both the selection-stage argmax and where the effect is largest.
+#
+# THE BASELINE IS ALREADY TRAINED. `joint` at lambda = 1, K = 10 lives in `meta_select_base`, whose
+# `aux_tasks: [clogp, null_random]` this file copies so `prefix(objective)` matches and the two may
+# be read side by side (CLAUDE.md: "never pool or pair `joint` cells from two result files that
+# build a different head prefix"). Every provenance field matches too: epochs 60, patience 12,
+# instance_cap null, morgan, cuda, refit_main_head false.
+#
+# NOTHING HERE IS QUOTABLE AS A RESULT: `eval_fold: val` on the development endpoint, and selection
+# is allowed to search.
+#
+# 1 regime x 2 aux x 1 K x 3 splits x 3 seeds = 18 TTT cells over 18 trained trunks.
+
+name: meta_select_k10_lam1
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [meta]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+meta_steps: 10
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

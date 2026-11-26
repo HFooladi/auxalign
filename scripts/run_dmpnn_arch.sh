@@ -63,6 +63,10 @@ case "$NAME" in
   # lambda = 0.1 (MT3's comparison), the head-drift ablation, and the two-stage warm start.
   # Ungated for the same reason -- all three are selection-stage, eval_fold: val.
   meta_select_joint01|meta_select_k10_refit|meta_select_k10_warm) PREREG="" ;;
+  # The fully matched comparison at the paper's own auxiliary weight (docs/21 section 9.2 found
+  # the lambda axis worth -0.81 points on its own, so meta(1.0) vs joint(1.0) is the arm the
+  # section-6 grid never opened). Ungated: selection stage, eval_fold: val.
+  meta_select_k10_lam1) PREREG="" ;;
   # Nine endpoints at the re-selected readout (docs/20 section 6). Gated.
   dmpnn_norm_nine)       PREREG="docs/20_graph_readout.md" ;;
   dmpnn_norm_probe)      PREREG="docs/20_graph_readout.md" ;;
