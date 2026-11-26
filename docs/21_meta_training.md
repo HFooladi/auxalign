@@ -278,6 +278,14 @@ folds, seeds 0–2 × {random, scaffold, umap}. Scored by `scripts/meta_select.p
 §6's six predictions verbatim in `PREDICTIONS` so the scoring cannot drift toward the outcome.
 Nothing above this line was written with knowledge of it.
 
+**Every number in this section is the MLP at the paper's (2,2) split point, Morgan features,
+hidden 512** — `SunSpec` refuses graph encoders for `meta` (§8), so there is no D-MPNN meta cell
+anywhere in `results/`. The architecture is matched exactly across the four regimes
+(`n_trunk_params` 1,311,744 and `n_branch_params` 525,825 in all 216 cells), so regime-to-regime
+differences here are not capacity differences. **But the encoder that motivated the arm is the one
+it could not run**: `docs/20` §10 found the sign inconsistency on the **D-MPNN at `norm`**, and on
+the MLP there was no sign inconsistency to fix — which is prediction 3's whole problem below.
+
 **The gate first** (`scripts/training_health.py`, required by CLAUDE.md before any TTT number off
 new trunks is read). All four files pass for `clogp` at $\lambda=0.1$. Every failure is either
 `null_random` — which is *meant* to fail `aux_generalizes` and `ridge_interior` — or
@@ -390,6 +398,14 @@ your gradient direction useful*. **Nothing asks it to predict cLogP.** And it do
 
 Pure MTTT produces the **worst cLogP predictor of any arm here** — worse than `probe`, whose trunk
 never saw an auxiliary loss at all. That is the objective working as written, not a defect.
+
+Scope: these are MLP numbers like everything else in §7. The *mechanism* is a property of the
+objective rather than of the encoder — nothing in `loss = main` asks the auxiliary head to fit
+cLogP whatever $f$ is — so it should carry to any encoder, while the magnitudes above should not be
+assumed to. The D-MPNN at `norm` already sat at the weakest alignment measured
+(`docs/20` §10: $|\cos|$ 2.0× its floor, signed mean +0.0078), so if the drift is real there it
+starts from further behind; that is a prediction, not a measurement, and the regime cannot
+currently be run there to check it.
 
 **And it is a divergence from MTTT, not a reproduction of it.** §2's table recorded that MTTT
 *learns the self-supervised task* ($\theta_g, \theta_\phi$ parameterize it) while we do not,
