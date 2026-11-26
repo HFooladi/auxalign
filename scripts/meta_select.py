@@ -259,6 +259,8 @@ def main() -> int:
     rows_cost.append(_cost("joint lam=0.1", arm("joint", 0.1, 10)))
     rows_cost.append(_cost("meta K=10 refit", arm("meta", 0.0, 10, var="refit")))
     rows_cost.append(_cost("meta K=10 warm15", arm("meta", 0.1, 10, var="warm")))
+    if A.get(("meta", 1.0, 10, "clogp", "")):
+        rows_cost.append(_cost("meta K=10 lam=1", arm("meta", 1.0, 10)))
     for label, sec, n_ep, per, kept, at_cap in rows_cost:
         print(
             f"  {label:<18} {sec:>8.1f} {n_ep:>7.1f} {per:>8.2f} {per / jper:>7.2f}x "

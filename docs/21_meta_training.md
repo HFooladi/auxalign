@@ -584,6 +584,7 @@ Under the paper's protocol the selected recipe is **$K=10$, $\lambda=0.1$, secon
 argmax on the development endpoint's validation folds.
 
 **My recommendation is not to spend nine-endpoint GPU time on it, and the decision is the user's.**
+(**Reversed in §10.3** — the arm that reversed it did not exist when this was written.)
 Three ~1 GPU-h configs were launched instead on 2026-11-26, and §9 reports them: the matched
 `joint` baseline at $\lambda = 0.1$ (without which the +0.76 above is an upper bound, not a
 measurement), the head-refit ablation (head drift against trunk drift), and the **two-stage warm
@@ -794,13 +795,15 @@ no conclusion in either section.
 1. **The regime is not a null at matched loss.** +1.571 points, CI [+0.616, +2.538], 8 of 9 folds,
    $K=10$. §7's heading — "it is a null against `joint`" — remains the right answer to the question
    §6 registered and the wrong summary of what the inner loop does; §9.2 is the reconciliation.
-2. **The recommendation against a nine-endpoint transport run stands, and now for a sharper
-   reason.** Against the paper's *existing* recipe ($\lambda=1$) the selected meta cell is still
-   +0.76 with an interval spanning zero, because adopting `meta` as selected also means adopting
-   $\lambda=0.1$, and §9.2 prices that at −0.81 by itself. Transport would measure the sum of two
-   separately-measured effects that nearly cancel.
-3. **The cheapest open question is `meta` at $\lambda=1$** (§9.2) — ~1 GPU-h, 18 cells, not run,
-   and the only arm in sight that could beat the paper's recipe rather than tie it.
+2. ~~**The recommendation against a nine-endpoint transport run stands.**~~ **Superseded by
+   §10.3, which ran the arm this item said was not run.** The reasoning here was that adopting
+   `meta` as selected also means adopting $\lambda=0.1$, which §9.2 prices at −0.81, so transport
+   would measure two effects that nearly cancel. §10.1 shows the two axes **separate**: at the
+   paper's own $\lambda=1$ the lift is +1.767 with an interval excluding zero, so the cancellation
+   premise is gone.
+3. ~~**The cheapest open question is `meta` at $\lambda=1$**~~ — **run, §10.** It is the argmax,
+   and it beats the paper's recipe. The cheapest open question is now the $\lambda=10$ bracket,
+   because $\lambda=1$ is an argmax at the edge of every grid tried.
 4. **Two of `docs/22`'s ten recipe items now have local measurements rather than citations.**
    Item 1 (keep a direct auxiliary gradient) is confirmed and its mechanism is now located in the
    **trunk**, not the head (§9.3), which is more specific than MT3's stated reason for $\gamma$.
@@ -808,3 +811,114 @@ no conclusion in either section.
    recipe item here to be contradicted by measurement rather than deferred for cost.
 5. **Nothing in §9 is a paper number.** Validation folds, development endpoint, a selection stage
    allowed to search.
+
+## 10. The axis §6 never opened: `meta` at $\lambda = 1$
+
+Run and scored 2026-11-26, after §9. One config, **18 cells over 18 trained trunks**
+(`meta_select_k10_lam1`); the baseline needed no training, because `joint` at $\lambda=1$, $K=10$
+already exists in `meta_select_base` with a matching `prefix(objective)`. `eval_fold: val`:
+**not a paper number.**
+
+§6 swept $\lambda \in \{0, 0.1\}$, taken from MolTTT's default, before anything was known about
+how the $\lambda$ axis behaves on its own. §9.2 then priced that axis at **−0.811 points under
+`joint`, with no inner loop anywhere in the comparison** — which made $\lambda=1$ under `meta` both
+the fully matched comparison *at the paper's own auxiliary weight* and the first arm in this series
+with a chance of beating the paper's recipe rather than tying it. The config registered both
+outcomes before it ran.
+
+**The gate:** `clogp` passes every measurable check except `aux_val_falls` at 89% — which is
+**exactly what the base file's `joint` $\lambda=1$ arm does**, the same check at the same rate. So
+it is a property of $\lambda=1$ with early stopping on main validation MAE, not of this arm.
+`null_random` fails `aux_generalizes`, as it must.
+
+### 10.1 The two effects separate, and the regime wins at the paper's weight
+
+| arm ($K=10$) | $G_{\mathrm{self}}$ | CI | base MAE | aux/floor | $\lvert\cos\rvert$ / floor |
+|---|---|---|---|---|---|
+| `joint` $\lambda=0.1$ | +6.58% | [+5.13, +7.81] | 1.0781 | 0.295 | 22.8× |
+| `joint` $\lambda=1$ — the paper's | +7.39% | [+5.80, +8.76] | 1.0684 | 0.272 | 32.9× |
+| `meta` $\lambda=0.1$ — §7's selected cell | +8.15% | [+7.11, +9.13] | 1.0811 | 0.310 | 25.9× |
+| **`meta` $\lambda=1$** | **+9.16%** | **[+6.90, +10.85]** | **1.0584** | **0.264** | **40.5×** |
+
+Paired at matched (split, seed):
+
+| comparison | effect | CI | folds |
+|---|---|---|---|
+| the inner loop at $\lambda=0.1$ — `meta`(0.1) − `joint`(0.1) | +1.571 | [+0.616, +2.538] | 8/9 |
+| **the inner loop at $\lambda=1$ — `meta`(1.0) − `joint`(1.0)** | **+1.767** | **[+0.551, +2.959]** | 6/9 |
+| the $\lambda$ axis under `joint` — (0.1) − (1.0) | −0.811 | [−1.678, +0.212] | 1/9 |
+| the $\lambda$ axis under `meta` — (0.1) − (1.0) | −1.007 | [−2.027, +0.316] | 1/9 |
+
+**The axes separate.** The $\lambda$ axis costs the same under `meta` as under `joint` (−1.01
+against −0.81, 1 of 9 folds positive in both), and the inner loop is worth the same at either
+$\lambda$ (+1.77 against +1.57). Neither interaction that §9.2 left open is present: $\lambda=0.1$
+was **not** doing something for the inner loop specifically, which is the alternative §9.3's
+anchor reading would have predicted.
+
+So **`meta` at $\lambda=1$ beats the paper's recipe by +1.767 points of $G_{\mathrm{self}}$, CI
+[+0.551, +2.959], at the paper's own auxiliary weight and matched inner-loop budget.** That
+interval excludes zero. §7's +0.76 null was an artifact of a grid that happened to pair the inner
+loop with a worse $\lambda$ than the paper uses.
+
+**And it is better before TTT runs at all.** `base_mae` 1.0584 against `joint`'s 1.0684 is
+**−0.93%** — the only arm in this series whose *un-adapted* model beats `joint`'s, where §6's
+prediction 2 registered a $[-2\%, +8\%]$ interval and every other meta cell landed on the positive
+(worse) side, up to +6.67% at $\lambda=0$. It also produces the **best cLogP head of any arm**
+(0.264 of floor, against `joint` $\lambda=1$'s 0.272) and the **highest floor separation of any
+trunk trained with an auxiliary loss** (40.5×, beaten only by `probe`'s 52.0× on a trunk that never
+saw one). The $\lambda=0$ drift story runs entirely backwards here: with the strongest anchor, both
+the head and the alignment geometry come out best.
+
+**Two honest qualifications.**
+
+- **6 of 9 folds, not 8 of 9.** The effect is larger in the mean than $\lambda=0.1$'s and *less
+  consistent* across folds; the pooled interval still excludes zero, but a reader should be told
+  which way the fold count moved. $G_{\mathrm{self}}$'s own CI is also the widest of the four arms
+  ([+6.90, +10.85]).
+- **The $\lambda$ axis is now unbracketed, exactly as $K$ is.** Gain is monotone increasing in
+  $\lambda$ over every grid tried — $\{0, 0.1, 1\}$ under `meta`, $\{0.1, 1\}$ under `joint` — so
+  $\lambda=1$ is the argmax *at the edge of the grid*, and $\lambda=10$ is untested. This is the
+  same pattern §7 recorded for $K$, and `docs/19` §11.1's lesson applies: an argmax at a grid edge
+  is not a located optimum. What keeps it from being a search artifact is that $\lambda=1$ is
+  **not an arbitrary edge** — it is the paper's weight and `SunSpec`'s default, so no new point was
+  invented to win. Pushing past it would be a fresh search and is not done here.
+
+### 10.2 Cost: the table's s/epoch column is unusable across these arms
+
+`meta K=10 lam=1` prints **0.72× joint's** s/epoch, which a strictly longer inner loop cannot do.
+The reason is already in `scripts/meta_select.py`'s comment and is worth restating because this arm
+makes it unmissable: the column is **wall clock on a contended card**, and this arm ran on GPUs 1
+and 3 while §7's four arms shared one saturated GPU 3. The s/epoch column therefore compares
+*contention*, not inner loops, and must not be quoted. §5's isolated measurement (1.3× / 3.3× /
+7.7× at $K=1/4/10$) remains the budget number.
+
+**Epoch counts are not contended and are usable.** `meta` $\lambda=1$ runs 29.4 epochs keeping
+16.4, against $\lambda=0.1$'s 35.7/22.7 and `joint` $\lambda=1$'s 26.1/13.1 — so the strongest
+anchor converges in roughly joint's budget plus three epochs, where $\lambda=0.1$ needed ten more.
+0 of 9 trunks reached the 60-epoch cap, and `auxleft%` is −3 against $\lambda=0.1$'s −24: early
+stopping is discarding almost none of the auxiliary descent here.
+
+### 10.3 This changes the recommendation
+
+§7 and §9.6 recommended **against** spending nine-endpoint transport GPU time, on the ground that
+the lift was the sum of two separately-measured effects that nearly cancel. **That premise is
+gone.** At the paper's own $\lambda$ the effects do not cancel; the lift is +1.767 points with an
+interval excluding zero, the un-adapted model is better too, and the arm costs roughly `joint`'s
+epoch budget.
+
+**The decision is still the user's, and two things should temper it.** This remains a
+development-endpoint validation-fold measurement under a protocol *allowed* to search, and
+`docs/12`'s selection history is the precedent for how little of a development-fold argmax
+survives transport — the honest prior is shrinkage, not replication. And the regime still cannot
+run on the D-MPNN at all (§8), which is the encoder that motivated it. So what is now on the table
+is a nine-endpoint **MLP** transport run of `meta` at $\lambda=1$, $K=10$, second order, with a
+real effect to transport rather than a null; the $\lambda=10$ bracket (one config, ~1 GPU-h) is the
+cheaper thing to do first if the unbracketed argmax is the worry.
+
+**What the series as a whole established, in order:** the regime is implementable and works (§7);
+its apparent null was a confound (§9.1–9.2); $\lambda$ anchors the trunk and head drift is a
+symptom (§9.3); the warm start every recent applied paper uses is negative here (§9.4); and the
+$\lambda$ axis separates cleanly from the inner loop, so at the paper's weight meta-training
+**beats** joint training on this endpoint by +1.77 points (§10.1). Five arms, ~5 GPU-h, and the
+headline reversed twice — once because a grid was missing a baseline, once because it was missing
+an axis.
