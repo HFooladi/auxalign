@@ -317,6 +317,11 @@ recipe and not of the new regime. **2 of the 108 meta trunks** reached the 60-ep
 
 ### The headline: the regime works, and it is a null against `joint`
 
+> **Superseded as a summary by §9.1, not as a scoring.** "Null against `joint`" is the correct
+> answer to the comparison §6 registered (`meta` $\lambda=0.1$ against `joint` $\lambda=1.0$) and
+> the wrong summary of what the inner loop does: at matched $\lambda$ it is +1.57 points with an
+> interval excluding zero. Everything in this subsection is left exactly as it was scored.
+
 $G_{\mathrm{self}}$ at matched $K$, pooled over 9 cells with a trunk-clustered bootstrap:
 
 | arm | $K=1$ | $K=4$ | $K=10$ |
@@ -340,6 +345,12 @@ where it landed.
 > $\lambda = 0.1$**, which §6's grid never included. It is running as
 > `experiments/configs/meta_select_joint01.yaml`; §9 reports it, and until then +0.76 is an upper
 > bound on the inner loop's contribution, not a measurement of it.
+>
+> **Resolved, §9.1: it was an upper bound, and a loose one.** At matched $\lambda = 0.1$ the inner
+> loop is worth **+1.571 points, CI [+0.616, +2.538], 8 of 9 folds** — an interval excluding zero,
+> inside §6's registered $[+1, +15]$. §7's +0.76 is the sum of that and a **−0.811** cost for
+> moving $\lambda$ from 1.0 to 0.1 at all, which §9.2 measures with no inner loop in the
+> comparison. The two parts nearly cancel; the null below is their sum, not a small effect.
 
 **The ordering above is the finding, not the lift.** Read down the $K=10$ column: rehearsing the
 adaptation does beat never showing the trunk an auxiliary loss (`probe` +3.42 → `meta` $\lambda=0$
@@ -463,6 +474,14 @@ reason for its $\gamma = 0.1$ term in words that describe our measurement: "the 
 function weighted by $\gamma$ is minimized here since $L_{CE}$ is not differentiable with respect
 to the parameter of the predictor $p$ and the projector $q$." So $\lambda = 0$ is best read as an
 **ablation of recipe item 1**, not as MTTT faithfully applied.
+
+**Resolved, §9.3: the drift is real and it is a symptom.** Refitting the auxiliary head by ridge
+on the frozen $\lambda=0$ trunk removes most of the drift (0.678 → 0.429 of floor) and the gain
+does **not** return — it falls 1.28 points, and stays 3.8 points behind $\lambda=0.1$ in 9 of 9
+folds. So $\lambda$ anchors the **trunk**, not the head: a ridge fit on the $\lambda=0$ trunk
+cannot even reach `probe`'s head quality (0.429 against 0.405), which says the inner loop leaves no
+cLogP structure in the trunk for a head to read. The paragraphs above are accurate about what the
+head does and wrong to read it as the cause.
 
 **A sub-hypothesis I tested and withdrew.** I first proposed that the second-order signal is simply
 too weak to train the head: at $\lambda = 0$ its gradient norm is 1.5e-04 / 7.1e-04 / 1.8e-03 at
@@ -592,3 +611,200 @@ costs 1.3–7.7× joint, works as specified, and does not beat the simpler regim
   it.
 - **Paper wording.** Table `tab:regimes` becoming "three regimes" and the `si:methods:regimes`
   paragraph are the user's sentences to write.
+
+## 9. The three settling arms: the matched baseline, the head refit, the warm start
+
+Run and scored 2026-11-26, after §7 and after `docs/22`. Three configs, **90 cells over 54 trained
+trunks** — `meta_select_joint01` (54 cells / 18 trunks; $K$ is a TTT axis on an already-trained
+trunk and costs no training), `meta_select_k10_refit` (18/18), `meta_select_k10_warm` (18/18).
+Same endpoint, splits, seeds, architecture and `aux_tasks: [clogp, null_random]` as §7, so the
+`prefix(objective)` rule holds and these trunks may be read beside that file's. `eval_fold: val`
+throughout: **nothing here is quotable as a paper number.**
+
+One deviation from the plan, worth stating because it is a design decision and not an omission: the
+warm-start arm is **$\lambda=0.1$ only**, 18 cells rather than the 36 the plan tabled. A warm start
+at $\lambda=0$ is plain main-task training, which trains no auxiliary head at all, and both
+`MetaConfig.__post_init__` and `SunSpec.__post_init__` refuse the combination as incoherent rather
+than running it.
+
+**The gate** (`scripts/training_health.py`, before any number below was read). All three pass for
+`clogp` on every check that is measurable in their regime, apart from one fold each:
+`joint01` and `k10_warm` fail `main_val_falls` at 89% — 1 of 9 folds whose main validation loss
+ends above where it started, which the **base file's `joint`/`null_random` arm also does** at the
+same 89%, so it is sporadic across the whole sweep rather than a property of either new arm.
+`k10_refit` reproduces `meta_select_k10`'s $\lambda=0$ arm **exactly** on every training check
+(`aux_val_falls` 56%, 24/37 epochs, `auxleft%` −31), which is the first of the two controls below.
+`null_random` fails `aux_generalizes` everywhere, as it must.
+
+**Two controls, both of which had to hold before §9.3 and §9.4 could be read at all:**
+
+- **The refit arm is the same trunk.** `refit_aux_head` runs after training, so it must not touch
+  the main path — and it does not: epochs run (36.7), kept epoch (23.7), `base_mae` (1.1396) and
+  every training-curve check are identical to the as-trained $\lambda=0$ arm. So §9.3 is a
+  head-only intervention, measured against its own trunk.
+- **The warm-start arm is not the joint model it started from.** This is the silent failure the
+  implementation had to close (§3 of the commit; early stopping restores the best state dict, so a
+  warm start competing for `best` on equal terms could return a *joint* model under
+  `regime = "meta"` with no symptom in any recorded field). Verified on all 18 trunks: the kept
+  epoch is $\geq 15$ in **18/18**, **zero** curve rows below epoch 15 carry inner-loop diagnostics,
+  and the number that do equals $n_{\mathrm{epochs}} - 15$ exactly.
+
+### 9.1 The matched baseline: at matched loss the inner loop is not a null
+
+$G_{\mathrm{self}}$ at $K=10$, pooled over 9 cells, trunk-clustered bootstrap. `aux/floor` is
+$\mathrm{aux\_loss\_val} / \mathrm{aux\_floor\_val}$ **per cell, then pooled**:
+
+| arm ($K=10$) | $G_{\mathrm{self}}$ | base MAE | aux/floor | $\lvert\cos\rvert$ over own floor |
+|---|---|---|---|---|
+| `probe` | +3.42% | 1.0818 | 0.405 | 52.0× |
+| `meta` $\lambda=0$ | +5.62% | 1.1396 | 0.678 | 11.3× |
+| `meta` $\lambda=0$, aux head refit | +4.34% | 1.1396 | 0.429 | 24.0× |
+| **`joint` $\lambda=0.1$ — the matched baseline** | **+6.58%** | 1.0781 | 0.295 | 22.8× |
+| `meta` $\lambda=0.1$, warm start 15 | +7.25% | 1.0819 | 0.282 | 22.8× |
+| `joint` $\lambda=1$ — the paper's | +7.39% | 1.0684 | 0.272 | 32.9× |
+| `meta` $\lambda=0.1$ — §7's selected cell | **+8.15%** | 1.0811 | 0.310 | 25.9× |
+
+Paired at matched (split, seed), `meta`$(\lambda=0.1)$ − `joint`$(\lambda=0.1)$:
+
+| $K$ | effect | CI | folds |
+|---|---|---|---|
+| 1 | +0.082 | [+0.030, +0.146] | 8/9 |
+| 4 | +1.027 | [+0.389, +1.780] | 8/9 |
+| 10 | **+1.571** | **[+0.616, +2.538]** | 8/9 |
+
+**All three intervals exclude zero, and 8 of 9 folds move the same way at every $K$.** Against
+§6's registered $[+1, +15]$, $K=10$'s +1.57 and $K=4$'s +1.03 both land inside it.
+
+**The registered verdict still stands as "failed low", and that is deliberate.** Prediction 1 was
+registered against the arm that existed when §6 was written; rescoring a pre-registered prediction
+against an arm chosen *after* seeing the result is precisely what the verbatim `PREDICTIONS` block
+in `scripts/meta_select.py` exists to prevent, and `scripts/meta_select.py` therefore scores §9 in
+its own sections below the six rather than folding it in. What has changed is not the verdict but
+the measurement the verdict was reaching for: **what the inner loop buys at matched loss is +1.57
+points, not +0.76.**
+
+### 9.2 §7's null was two effects of opposite sign, nearly cancelling
+
+The decomposition, all three paired over the same 9 (split, seed) cells at $K=10$:
+
+| component | effect | CI | folds |
+|---|---|---|---|
+| **total** — `meta`(0.1) − `joint`(1.0), §7's headline | +0.760 | [−0.282, +1.712] | 6/9 |
+| the inner loop — `meta`(0.1) − `joint`(0.1) | **+1.571** | [+0.616, +2.538] | 8/9 |
+| the $\lambda$ axis — `joint`(0.1) − `joint`(1.0) | **−0.811** | [−1.678, +0.212] | 1/9 |
+
+Residual $3\times10^{-16}$. The two parts sum to the whole *exactly* by construction — a mean of
+differences is linear and the three comparisons share their pair set — so that line is an
+arithmetic check on the code, not a finding.
+
+So §7's null was **not** a small effect. It was a +1.57 and a −0.81 of comparable size pointing in
+opposite directions. Dropping $\lambda$ from 1.0 to 0.1 costs 0.81 points of adaptation gain **on
+its own, with no inner loop anywhere in the comparison** (8 of 9 folds negative, though the
+interval's upper end just reaches +0.21), and the inner loop returns 1.57. §7's selected cell pays
+the first to get the second and nets +0.76 with an interval spanning zero.
+
+**The axis §6's grid never opened is therefore $\lambda=1$ *under* `meta`.** $\lambda \in \{0,
+0.1\}$ was chosen from MolTTT's default, before anything was known about how the $\lambda$ axis
+behaves on its own; §9.1 now shows `joint` prefers 1.0 to 0.1 by +0.81, and if that preference
+carries into `meta` then `meta`$(\lambda=1)$ against `joint`$(\lambda=1)$ is both the fully matched
+comparison *at the paper's own auxiliary weight* and the first arm with a chance of beating the
+paper's recipe outright. It is one config, 18 cells, ~1 GPU-h. **I have not run it** — it is
+outside the approved scope — and it is the single cheapest open question this document has.
+
+### 9.3 Head drift was a symptom: $\lambda$ protects the trunk, not the head
+
+`meta_select_k10_refit`'s config registered both branches in advance:
+
+> gain RETURNS → the drift was in the HEAD, and $\lambda$ is an anchor on the head (MT3's reading)
+> gain does NOT → the trunk is what $\lambda$ protects, and the head was a symptom
+
+**It is the second branch.** The refit does what it was built to do — `aux/floor` 0.678 → 0.429,
+so most of the drift §7 measured is genuinely removed — and the gain **does not come back**:
+
+| comparison | effect | CI | folds |
+|---|---|---|---|
+| refit − as trained, both $\lambda=0$ | −1.278 | [−2.822, +0.093] | 3/9 |
+| refit$(\lambda=0)$ − `meta`$(\lambda=0.1)$ | **−3.815** | **[−4.948, −2.739]** | **0/9** |
+
+Giving $\lambda=0$ a well-fitted auxiliary head leaves it 3.8 points behind $\lambda=0.1$, in 9 of
+9 folds. Two further pieces of evidence that the trunk is the locus:
+
+- **A ridge fit on the frozen $\lambda=0$ trunk cannot reach `probe`'s head quality.** It gets to
+  0.429 of floor; `probe`'s ridge head, on a trunk that **never saw an auxiliary loss at all**,
+  reaches 0.405. So after training with 10 inner steps of cLogP descent per example, the
+  $\lambda=0$ trunk's features are *no more* cLogP-predictive than a trunk trained on the main task
+  alone. The inner loop does not leave cLogP structure in the trunk; the pre-adaptation term does.
+  This is §7's conclusion — "what moves the gain is whether the auxiliary loss reaches the trunk
+  *before* adaptation" — promoted from an inference about an ordering to a direct measurement.
+- **$\lambda=0$ loses in `base_mae`, which the refit cannot touch by construction.** 1.1396 against
+  `joint`'s 1.0684 (+6.67%, prediction 2's worst cell) and $\lambda=0.1$'s 1.0811. The un-adapted
+  model is 6.7% worse before TTT runs at all.
+
+**And the refit inverts the alignment proxy, cleanly.** It *raised* floor separation from 11.3× to
+24.0× while *lowering* realized gain by 1.28 points. The mechanism is CLAUDE.md's: an uncalibrated
+head inflates the `null_random` floor, so refitting both heads dropped the floor's
+$\lvert\cos\rvert$ from 0.0162 to 0.0048 (3.4×) against the `clogp` head's 0.1831 to 0.1146
+(1.6×). The refit made the
+**instrument** better and the **outcome** worse — a local instance of the standing warning that
+alignment is a proxy (MolTTT: Spearman ≈ −0.4) and that level (c) must always be reported.
+
+### 9.4 The warm start hurts here, and it is not a budget artifact
+
+The one recipe item `docs/22` found this implementation missing, used by **3 of 3** recent applied
+meta-auxiliary TTT papers (Point-TTA, Highlight-TTA, Drug-TTA), is **negative on this endpoint**:
+
+| comparison | effect | CI | folds |
+|---|---|---|---|
+| warm − cold `meta`$(\lambda=0.1)$ — the recipe item | **−0.902** | **[−1.806, −0.046]** | 2/9 |
+| warm − `joint`$(\lambda=0.1)$ — the matched baseline | +0.670 | [−0.046, +1.314] | 6/9 |
+| warm − `joint`$(\lambda=1.0)$ — §7's reference | −0.142 | [−1.017, +0.662] | 5/9 |
+
+The interval excludes zero, just. And it removes most of what §9.1 measured: the matched lift falls
+from +1.57 to +0.67, whose interval now includes zero.
+
+**It is not the epoch budget.** Neither arm reached the 60-epoch cap (0 of 9 in both), and patience
+is reset at the switch so the warm arm's 12 epochs of patience run entirely in meta-time. What
+differs is how long the meta phase keeps improving: the warm arm's kept epoch is 23.2, i.e. **8.2
+meta epochs past the switch**, against the cold arm's **22.7**. Two of nine warm trunks never
+improved on their first meta epoch at all (`scaffold`/seed 0 and `umap`/seed 2, kept epoch 15 with
+28 run). The meta objective applied to a joint optimum stalls almost immediately.
+
+**A reading, offered as a reading.** All three papers that warm-start do it onto a large pretrained
+backbone with a short meta phase, and two of the three adapt a *small* surface — Drug-TTA's is
+LayerNorm affines plus the auxiliary heads (`docs/22` recipe item 5, deferred). Here the meta phase
+retrains the whole 1.31M-parameter trunk starting from a joint optimum, and the two objectives'
+optima are evidently far enough apart that early stopping cuts the transit. Distinguishing "the
+warm start is wrong for this architecture" from "the warm start needs a longer-patience meta phase"
+is one more config; the lever is `patience` or the meta learning rate, **not** the cap, which was
+never binding.
+
+### 9.5 A measurement-convention note, so §7 and §9 do not look contradictory
+
+§7's drift table reports `meta` $\lambda=0$ at **0.631–0.666** of floor and $\lambda=0.1$ at
+0.286–0.309; §9.1's table reports 0.678 and 0.310 for the same cells. Both are right and neither is
+a correction. §7 divided the **pooled loss by the pooled floor**; §9 pools the **per-cell ratio**.
+They differ because `aux_floor_val` varies by nearly 50% across the three splits (0.971 random /
+1.124 scaffold / 1.424 umap), so a ratio of means weights the high-floor split's loss against a
+pooled floor that is not its own. The per-cell ratio is the correct statistic — CLAUDE.md's rule is
+to compare within a run, against the floor measured in that run — and the gap is ≤0.02 and changes
+no conclusion in either section.
+
+### 9.6 What §9 changes, and what it does not
+
+1. **The regime is not a null at matched loss.** +1.571 points, CI [+0.616, +2.538], 8 of 9 folds,
+   $K=10$. §7's heading — "it is a null against `joint`" — remains the right answer to the question
+   §6 registered and the wrong summary of what the inner loop does; §9.2 is the reconciliation.
+2. **The recommendation against a nine-endpoint transport run stands, and now for a sharper
+   reason.** Against the paper's *existing* recipe ($\lambda=1$) the selected meta cell is still
+   +0.76 with an interval spanning zero, because adopting `meta` as selected also means adopting
+   $\lambda=0.1$, and §9.2 prices that at −0.81 by itself. Transport would measure the sum of two
+   separately-measured effects that nearly cancel.
+3. **The cheapest open question is `meta` at $\lambda=1$** (§9.2) — ~1 GPU-h, 18 cells, not run,
+   and the only arm in sight that could beat the paper's recipe rather than tie it.
+4. **Two of `docs/22`'s ten recipe items now have local measurements rather than citations.**
+   Item 1 (keep a direct auxiliary gradient) is confirmed and its mechanism is now located in the
+   **trunk**, not the head (§9.3), which is more specific than MT3's stated reason for $\gamma$.
+   Item 2 (warm-start) is **rejected for this setting** with an effect size (§9.4) — the first
+   recipe item here to be contradicted by measurement rather than deferred for cost.
+5. **Nothing in §9 is a paper number.** Validation folds, development endpoint, a selection stage
+   allowed to search.

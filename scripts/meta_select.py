@@ -15,6 +15,13 @@ construction, since each K file pins `steps: [K]`. MolTTT's screen is the eviden
 matters: the same checkpoints scored -0.097 against the trained-for inner loop and +0.039 against
 the default one.
 
+THREE SETTLING ARMS were added after the selection stage, from the literature review in `docs/22`
+section 4, and are scored in sections 7-10 BELOW the six registered predictions rather than folded
+into them. The predictions were registered against the arms that existed when they were written;
+rescoring them against arms chosen after seeing the result would be exactly the drift the verbatim
+`PREDICTIONS` block exists to prevent. So prediction 1 still reads against joint at lambda = 1.0,
+and the matched baseline gets its own section.
+
 CLUSTERING. `stats.pooled.pool` resamples trunks, and under `TRUNK_SEES_AUX` a meta trunk is one
 per objective, so the 9 cells of an arm (3 splits x 3 seeds) are 9 clusters. Arm-vs-arm differences
 are additionally reported PAIRED at matched (split, seed), which is the tighter and more honest
@@ -37,6 +44,27 @@ STEM = "results/meta_select_"
 KS = (1, 4, 10)
 LAMS = (0.0, 0.1)
 
+# The settling runs, as `file stem -> (variant tag, meta_steps)`. THE TAG IS LOAD-BEARING:
+# `refit_aux_head` and `meta_warm_start` are deliberately NOT key fields (adding either to
+# `SUN_KEY_FIELDS` would raise `KeyError` on every legacy row -- CLAUDE.md), so a
+# `meta_select_k10_warm` row carries the same `(regime, aux_weight, steps, aux)` as a
+# `meta_select_k10` row and the two arms would silently merge into one 18-cell pool without it.
+# `joint01` needs no tag of its own -- `aux_weight = 0.1` under `regime = joint` is already unique
+# -- but it is listed here so its curve file is read for the epoch counts.
+VARIANTS = {
+    "joint01": ("", None),
+    "k10_refit": ("refit", 10),
+    "k10_warm": ("warm", 10),
+}
+
+# Every curve file, as `(stem, variant, meta_steps)`. `meta_steps` is not written on curve rows,
+# so it is supplied here and `_ekey` sees it exactly as a cell row carries it.
+CURVE_FILES = (
+    [("base", "", None)]
+    + [(f"k{k}", "", k) for k in KS]
+    + [(n, v, ms) for n, (v, ms) in VARIANTS.items()]
+)
+
 # Verbatim from `docs/21` §6, which was committed before the sweep ran (b74a95e).
 PREDICTIONS = {
     1: "G_self for meta at matched K exceeds joint's by +1 to +15 points",
@@ -49,7 +77,7 @@ PREDICTIONS = {
 }
 
 
-def _load(name):
+def _load(name, var=""):
     rows = []
     for line in open(f"{STEM}{name}.jsonl"):
         r = json.loads(line)
@@ -58,6 +86,12 @@ def _load(name):
         r["gain_self"] = -100.0 * r["delta_mae"] / r["base_mae"]
         r["abs_cosine"] = abs(r["mean_cosine"])
         r["pos_cosine"] = 100.0 * float(r["mean_cosine"] > 0)
+        # `aux_loss_val / aux_floor_val`: how well the auxiliary head actually predicts cLogP,
+        # as a fraction of its own trivial-predictor floor. This is the quantity the head-drift
+        # diagnosis in `docs/21` section 7 rests on, so it is computed here rather than by eye.
+        fl = r.get("aux_floor_val")
+        r["aux_frac_floor"] = r["aux_loss_val"] / fl if fl else float("nan")
+        r["_var"] = var
         rows.append(r)
     return rows
 
@@ -77,7 +111,7 @@ def epochs_per_trunk():
     otherwise identical fields.
     """
     out = {}
-    for name in ("base",) + tuple(f"k{k}" for k in KS):
+    for name, var, ms in CURVE_FILES:
         try:
             f = open(f"{STEM}{name}_curves.jsonl")
         except FileNotFoundError:
@@ -88,24 +122,32 @@ def epochs_per_trunk():
                 r = json.loads(line)
                 # The curve writer records `aux: ""` under probe -- one trunk serves every task --
                 # so a probe cell's own `aux` must be dropped to find its curve.
-                per[_ekey({**r, "meta_steps": None if name == "base" else int(name[1:])})].append(r)
+                per[(var,) + _ekey({**r, "meta_steps": ms})].append(r)
             for key, rows in per.items():
                 best = next((x["epoch"] for x in rows if x.get("is_best")), rows[-1]["epoch"])
                 out[key] = (best, len(rows))
-                if key[3] == "":  # probe: register it under every aux name a cell may carry
+                if key[4] == "":  # probe: register it under every aux name a cell may carry
                     for aux in ("clogp", "null_random"):
-                        out[key[:3] + (aux,) + key[4:]] = (best, len(rows))
+                        out[key[:4] + (aux,) + key[5:]] = (best, len(rows))
     return out
 
 
+def _ckey(r):
+    """A cell row's key into `epochs_per_trunk`, variant tag included."""
+    return (r.get("_var", ""),) + _ekey(r)
+
+
 def arms():
-    """Every arm as `(regime, lam, K, aux) -> [9 cells]`, from all four files at once."""
+    """Every arm as `(regime, lam, K, aux, variant) -> [9 cells]`, from all seven files."""
     out = defaultdict(list)
     for r in _load("base"):
-        out[(r["regime"], r["aux_weight"], r["steps"], r["aux"])].append(r)
+        out[(r["regime"], r["aux_weight"], r["steps"], r["aux"], "")].append(r)
     for k in KS:
         for r in _load(f"k{k}"):
-            out[("meta", r["aux_weight"], r["steps"], r["aux"])].append(r)
+            out[("meta", r["aux_weight"], r["steps"], r["aux"], "")].append(r)
+    for name, (var, _) in VARIANTS.items():
+        for r in _load(name, var):
+            out[(r["regime"], r["aux_weight"], r["steps"], r["aux"], var)].append(r)
     return dict(out)
 
 
@@ -142,8 +184,8 @@ def main() -> int:
     A = arms()
     verdicts = {}
 
-    def arm(regime, lam, k, aux="clogp"):
-        return A[(regime, lam, k, aux)]
+    def arm(regime, lam, k, aux="clogp", var=""):
+        return A[(regime, lam, k, aux, var)]
 
     # ---------------------------------------------------------------- the arms, as measured ----
     # `floor x` is |cos| divided by the |cos| of the SAME arm's `null_random` cells. CLAUDE.md:
@@ -153,21 +195,23 @@ def main() -> int:
     # so a bare |cos| comparison across regimes credits that inflation as alignment.
     print("=== Arms (AqSolDB validation folds, 3 splits x 3 seeds = 9 cells each) ===")
     print(
-        f"{'regime':>6} {'lam':>4} {'K':>3} {'aux':>12} {'n':>3} {'G_self':>9} "
-        f"{'[ CI ]':>18} {'base MAE':>9} {'cos':>8} {'|cos|':>7} {'floor x':>8} {'cos>0':>6}"
+        f"{'regime':>6} {'var':>5} {'lam':>4} {'K':>3} {'aux':>12} {'n':>3} {'G_self':>9} "
+        f"{'[ CI ]':>18} {'base MAE':>9} {'cos':>8} {'|cos|':>7} {'floor x':>8} {'cos>0':>6} "
+        f"{'aux/fl':>7}"
     )
-    for key in sorted(A, key=lambda k: (k[3], k[0], k[2], k[1])):
-        regime, lam, k, aux = key
+    for key in sorted(A, key=lambda k: (k[3], k[0], k[4], k[2], k[1])):
+        regime, lam, k, aux, var = key
         c = A[key]
         g, b = pool(c, value_key="gain_self"), pool(c, value_key="base_mae")
         cs, ca = pool(c, value_key="mean_cosine"), pool(c, value_key="abs_cosine")
         pc = np.mean([r["pos_cosine"] for r in c])
-        fl = A.get((regime, lam, k, "null_random"))
+        fl = A.get((regime, lam, k, "null_random", var))
         ratio = ca["mean"] / pool(fl, value_key="abs_cosine")["mean"] if fl else float("nan")
+        af = pool(c, value_key="aux_frac_floor")["mean"]
         print(
-            f"{regime:>6} {lam:>4g} {k:>3d} {aux:>12} {len(c):>3d} {g['mean']:>+8.2f}% "
-            f"[{g['ci_lo']:>+7.2f},{g['ci_hi']:>+7.2f}] {b['mean']:>9.4f} "
-            f"{cs['mean']:>+8.4f} {ca['mean']:>7.4f} {ratio:>7.1f}x {pc:>5.0f}%"
+            f"{regime:>6} {var or '-':>5} {lam:>4g} {k:>3d} {aux:>12} {len(c):>3d} "
+            f"{g['mean']:>+8.2f}% [{g['ci_lo']:>+7.2f},{g['ci_hi']:>+7.2f}] {b['mean']:>9.4f} "
+            f"{cs['mean']:>+8.4f} {ca['mean']:>7.4f} {ratio:>7.1f}x {pc:>5.0f}% {af:>7.3f}"
         )
 
     # Cost and the epoch budget, both registered as risks in section 6.
@@ -192,7 +236,7 @@ def main() -> int:
 
     def _cost(label, cells):
         sec = float(np.mean([r["secs"] for r in cells]))
-        e = [ep.get(_ekey(r), (np.nan, np.nan)) for r in cells]
+        e = [ep.get(_ckey(r), (np.nan, np.nan)) for r in cells]
         n_ep = float(np.nanmean([x[1] for x in e]))
         kept = float(np.nanmean([x[0] for x in e]))
         at_cap = int(sum(x[1] >= 60 for x in e if np.isfinite(x[1])))
@@ -203,6 +247,9 @@ def main() -> int:
     for k in KS:
         for lam in LAMS:
             rows_cost.append(_cost(f"meta K={k} lam={lam:g}", arm("meta", lam, k)))
+    rows_cost.append(_cost("joint lam=0.1", arm("joint", 0.1, 10)))
+    rows_cost.append(_cost("meta K=10 refit", arm("meta", 0.0, 10, var="refit")))
+    rows_cost.append(_cost("meta K=10 warm15", arm("meta", 0.1, 10, var="warm")))
     for label, sec, n_ep, per, kept, at_cap in rows_cost:
         print(
             f"  {label:<18} {sec:>8.1f} {n_ep:>7.1f} {per:>8.2f} {per / jper:>7.2f}x "
@@ -302,6 +349,80 @@ def main() -> int:
     mxf = max(abs(v) for v in fl.values())
     verdicts[6] = f"{'HELD' if mxf <= 1.5 else 'FAILED'} (max |floor| {mxf:.3f}%)"
     print(f"  {verdicts[6]}")
+
+    # ====================================================================================
+    # The three settling arms. Scored BELOW the registered predictions, never folded into
+    # them -- see the header. Each answers one question the selection stage left open.
+    # ====================================================================================
+
+    # Section 7. MT3's comparison, which is the one we were missing. Its JT baseline minimises
+    # EXACTLY the loss its meta arm does (L_CE + gamma * L_BYOL, gamma = 0.1) and differs only by
+    # having no inner step; gamma = 0.1 is our lambda = 0.1 on the same term. `docs/21` section 7's
+    # headline instead compared meta(lambda = 0.1) against joint(lambda = 1.0), moving the inner
+    # loop and the auxiliary weight together, so it could not attribute its +0.76 to either.
+    print("\n=== Section 7: the matched comparison -- meta(lam=0.1) - joint(lam=0.1) ===")
+    s7 = {}
+    for k in KS:
+        d = paired(arm("meta", 0.1, k), arm("joint", 0.1, k), "gain_self")
+        s7[k] = d
+        _p(f"K={k:<2d} meta(lam=0.1) - joint(lam=0.1)", d)
+
+    # Section 8. The headline, decomposed. Both differences are paired on the same 9 (split, seed)
+    # cells, and a mean of differences is linear, so the two parts sum to the whole EXACTLY -- the
+    # residual is printed as an arithmetic check, not as a finding.
+    print("\n=== Section 8: decomposing the section-7 headline at K=10 ===")
+    d_tot = paired(arm("meta", 0.1, 10), arm("joint", 1.0, 10), "gain_self")
+    d_inner = paired(arm("meta", 0.1, 10), arm("joint", 0.1, 10), "gain_self")
+    d_lam = paired(arm("joint", 0.1, 10), arm("joint", 1.0, 10), "gain_self")
+    _p("TOTAL   meta(0.1) - joint(1.0)  [the headline]", d_tot)
+    _p("  inner loop   meta(0.1) - joint(0.1)", d_inner)
+    _p("  lambda axis  joint(0.1) - joint(1.0)", d_lam)
+    resid = d_tot["mean"] - d_inner["mean"] - d_lam["mean"]
+    print(f"  {'residual (must be 0)':<44s} {resid:+8.2e}")
+
+    # Section 9. Head drift vs trunk drift at lambda = 0. `refit_aux_head` refits the auxiliary
+    # head by ridge on the FROZEN meta trunk, then runs TTT through it -- so the trunk is held and
+    # only the head changes. Gain returning means lambda was anchoring the HEAD; gain not returning
+    # means the head was a symptom and lambda protects the trunk.
+    print("\n=== Section 9: head drift -- refit the aux head on the frozen lam=0 trunk ===")
+    for lab, cells in (
+        ("meta lam=0   (as trained)", arm("meta", 0.0, 10)),
+        ("meta lam=0   + refit head", arm("meta", 0.0, 10, var="refit")),
+        ("meta lam=0.1 (as trained)", arm("meta", 0.1, 10)),
+    ):
+        af = pool(cells, value_key="aux_frac_floor")
+        g = pool(cells, value_key="gain_self")
+        print(
+            f"  {lab:<28s} aux/floor {af['mean']:.3f} [{af['ci_lo']:.3f},{af['ci_hi']:.3f}]"
+            f"   G_self {g['mean']:+7.2f}%"
+        )
+    _p(
+        "refit - as trained (lam=0)",
+        paired(arm("meta", 0.0, 10, var="refit"), arm("meta", 0.0, 10), "gain_self"),
+    )
+    _p(
+        "refit(lam=0) - meta(lam=0.1)",
+        paired(arm("meta", 0.0, 10, var="refit"), arm("meta", 0.1, 10), "gain_self"),
+    )
+
+    # Section 10. The two-stage warm start: 15 epochs of plain joint training, then the meta
+    # objective. Point-TTA, Highlight-TTA and Drug-TTA all do this and `docs/21`'s selection stage
+    # did not. The kept epoch is verified to be a meta epoch on all 18 trunks (warm-start epochs
+    # neither set `best` nor advance patience), so this arm cannot be the joint model it started
+    # from -- which is the silent failure the implementation had to close.
+    print("\n=== Section 10: the two-stage warm start (15 joint epochs, then meta) ===")
+    _p(
+        "warm - meta(lam=0.1) cold [the recipe item]",
+        paired(arm("meta", 0.1, 10, var="warm"), arm("meta", 0.1, 10), "gain_self"),
+    )
+    _p(
+        "warm - joint(lam=0.1)  [matched baseline]",
+        paired(arm("meta", 0.1, 10, var="warm"), arm("joint", 0.1, 10), "gain_self"),
+    )
+    _p(
+        "warm - joint(lam=1.0)  [section-7 reference]",
+        paired(arm("meta", 0.1, 10, var="warm"), arm("joint", 1.0, 10), "gain_self"),
+    )
 
     print("\n=== Verdicts ===")
     for i in sorted(verdicts):
