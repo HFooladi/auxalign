@@ -1,0 +1,78 @@
+# Nine endpoints at META'S OWN lambda -- the arm a manuscript sentence would quote.
+#
+# WHY lambda = 1. `docs/21` section 12.1 measured the inner loop's lift against its own matched
+# `joint` baseline at four auxiliary weights on identical cells: +1.571 (0.1), +1.767 (1), +1.330
+# (3), +0.420 (10, CI including zero). It PEAKS near lambda = 1 and decays to nothing by 10, so the
+# two regimes have different optima -- `joint` wants 3-10, `meta` wants ~1. Every cross-endpoint
+# number in section 12.2 is at lambda = 3, which is PAST meta's peak, which makes the +0.737 pooled
+# there a LOWER BOUND on what the regime does at its own optimum. This file measures the matched
+# thing instead.
+#
+# WHY ALL NINE, AqSolDB INCLUDED, when AqSolDB already has lambda = 1. Two reasons, both cheap at
+# 18 extra trunks:
+#
+#   (a) the nine-endpoint pool then comes from ONE file, so it needs no cross-file pooling and no
+#       `prefix(objective)` argument to defend it (CLAUDE.md: "never pool or pair `joint` cells
+#       from two result files that build a different head prefix" -- the prefix does match here,
+#       but not needing the argument at all is better than needing it and winning it); and
+#   (b) the MLP path is deterministic, so these AqSolDB cells must reproduce
+#       `meta_select_k10_lam1`'s EXACTLY -- a free cross-file reproducibility check of exactly the
+#       kind CLAUDE.md reserves for the MLP path ("golden-diff exact values only on the MLP path").
+#
+# BOTH REGIMES, SAME FILE, SAME FOLD. Section 9.1's lesson: a missing baseline is how a confound
+# hides. The paper's `joint` baselines at these endpoints are on TEST folds and cannot be read
+# against validation cells, so the matched arm is trained here. The joint half is near-free --
+# `meta` costs 7.7x per epoch at K = 10 (section 5, isolated).
+#
+# MATCHED TRAIN AND TEST INNER LOOP (`docs/22` recipe item 3): `meta_steps: 10`, `steps: [10]`.
+#
+# Gated on `docs/21_meta_training.md` in the launcher: section 13's four predictions must be on the
+# record before this runs, since this is the arm whose number would be quoted.
+#
+# NOTHING HERE IS A PAPER NUMBER. Nine endpoints is the BREADTH of the paper's main table but not
+# its protocol: the paper reports TEST folds at 5 seeds, this is VALIDATION folds at 3. These
+# endpoints' test folds stay untouched, which is what keeps a later transport run honest.
+#
+# 9 endpoints x 2 regimes x 1 lambda x 2 aux x 3 splits x 3 seeds = 324 cells over 324 trunks.
+
+name: meta_endpoints_lam1
+endpoints:
+  - aqsoldb
+  - caco2_wang
+  - clearance_microsome
+  - hlm_fang
+  - ld50_zhu
+  - lipophilicity
+  - mdr1_er_fang
+  - rlm_fang
+  - solubility_fang
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [meta, joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+meta_steps: 10
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

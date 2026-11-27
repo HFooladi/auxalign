@@ -1146,8 +1146,57 @@ invite, without restructuring the method. Three things must travel with any such
 number here is a test-fold claim; and the $\lambda$ at which it holds is **not** the $\lambda$ the
 paper's `joint` recipe uses.
 
-**The one cheap thing still undone**, if anything is: `meta` at $\lambda=1$ on the remaining six
-endpoints (~2 GPU-h, validation folds) would turn "+0.737 on three endpoints at $\lambda=3$" into a
+**The one cheap thing still undone**, if anything is: `meta` at $\lambda=1$ on the endpoints that
+lack it (validation folds) would turn "+0.737 on three endpoints at $\lambda=3$" into a
 nine-endpoint number at meta's *own* optimum, which is the arm the manuscript sentence would
 ideally quote. §12.1 is the reason it is worth considering at all: every cross-endpoint number
 above is at $\lambda=3$, which §12.1 now shows is **past** meta's peak.
+
+> **Correction: "the remaining six endpoints" was wrong, and it under-counted the work.** At
+> $\lambda=1$ on validation folds only **AqSolDB** exists — `lipophilicity`, `hlm_fang` and
+> `ld50_zhu` ran at $\lambda=3$, not 1. So it is **eight** endpoints that lack $\lambda=1$, not
+> six, and §13 runs all **nine** (AqSolDB included, deliberately — see there).
+
+## 13. Pre-registered: nine endpoints at meta's own $\lambda$
+
+Written and committed **2026-11-27, before the run started**. One config,
+`meta_endpoints_lam1`: **324 cells over 324 trained trunks** (162 of them `meta`), all nine paper
+endpoints × $\{$`meta`, `joint`$\}$ × $\lambda=1$ × seeds 0–2 × 3 splits × 2 auxiliary tasks,
+$K=10$ matched train-and-test, validation folds, MLP (2,2) hidden 512, `instance_cap: null`,
+`refit_main_head: false`.
+
+**Why $\lambda=1$ and not $\lambda=3$.** §12.1 measured the inner loop's lift at four weights and
+found it **peaks near $\lambda=1$** (+1.767) and decays to nothing by $\lambda=10$ (+0.420, CI
+including zero). Every cross-endpoint number in §12.2 is at $\lambda=3$, which is **past** that
+peak — so +0.737 is a lower bound on what `meta` does at its own optimum, and this run replaces it
+with the matched thing. It is also the λ that any manuscript sentence would have to quote, since
+§12.1 is the reason `meta`'s optimum differs from `joint`'s.
+
+**Why AqSolDB is included even though it already has $\lambda=1$.** Two reasons, both cheap at 18
+extra trunks. The nine-endpoint pool then comes from **one file**, so no cross-file pooling and no
+`prefix(objective)` argument is needed to defend it. And the MLP path is deterministic, so
+AqSolDB's new cells must reproduce `meta_select_k10_lam1`'s **exactly** — a free cross-file
+reproducibility check, of the kind CLAUDE.md reserves for the MLP path.
+
+### Predictions, as intervals
+
+1. **The nine-endpoint pooled lift at $\lambda=1$ is in $[+0.4, +1.6]$ points.** Two forces
+   oppose: $\lambda=1$ is meta's peak and should *raise* the +0.737 measured at $\lambda=3$, while
+   the six new endpoints include `caco2_wang` and `mdr1_er_fang`, whose `joint` gains are ~0 and
+   negative, and which should *dilute* it.
+2. **$\lambda=1$ beats $\lambda=3$ on the three endpoints measured at both**, by $0$ to $+1.5$
+   points — §12.1's "past the peak" claim, tested on endpoints where it was not established.
+3. **The lift is positive on at least 6 of 9 endpoints.** It was 3 of 3 at $\lambda=3$, but those
+   three were not the hard ones.
+4. **On the endpoints with no useful alignment the lift stays in $[-1.0, +1.0]$** —
+   `caco2_wang`, `mdr1_er_fang` and `ld50_zhu`, whose `joint` test-fold gains are +0.57%, −0.25%
+   and −0.54%. §12.3's claim that `meta` *multiplies* an alignment rather than creating one, now
+   tested on two endpoints where it has never been tested. A lift above +1.0 on any of them would
+   contradict §12.3 and would be the more interesting outcome.
+
+### What this still cannot establish
+
+**Validation folds, MLP only.** Nine endpoints is the *breadth* of the paper's main table but not
+its protocol: the paper reports test folds at 5 seeds, and this is val folds at 3. It makes the
+~+0.7 figure a nine-endpoint figure at the right $\lambda$; it does not make it a paper number, and
+the D-MPNN still cannot run the regime (§8).

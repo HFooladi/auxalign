@@ -76,6 +76,9 @@ case "$NAME" in
   # prediction 6, the riskiest of the six. Section 11 of the doc holds both sets of predictions and
   # must be committed and clean before either runs, exactly as dmpnn_transport_arch_confirm is.
   meta_fresh_seeds|meta_endpoints) PREREG="docs/21_meta_training.md" ;;
+  # Nine endpoints at meta's own lambda = 1 (docs/21 section 13). GATED: this is the arm whose
+  # number a manuscript sentence would quote, so its four predictions go on the record first.
+  meta_endpoints_lam1) PREREG="docs/21_meta_training.md" ;;
   # Nine endpoints at the re-selected readout (docs/20 section 6). Gated.
   dmpnn_norm_nine)       PREREG="docs/20_graph_readout.md" ;;
   dmpnn_norm_probe)      PREREG="docs/20_graph_readout.md" ;;
