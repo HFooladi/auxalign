@@ -40,7 +40,22 @@ PREDICTIONS = {
     6: "meta does NOT rescue ld50_zhu: its lift is in [-1.0, +1.0]",
 }
 
-FILES = ("meta_lam_curve", "meta_fresh_seeds", "meta_endpoints", "meta_select_k10_lam1")
+FILES = (
+    "meta_lam_curve",
+    "meta_fresh_seeds",
+    "meta_endpoints",
+    "meta_select_k10_lam1",
+    "meta_endpoints_lam1",
+)
+
+# §13's four, verbatim. Scored in their own block below §11's six, never folded in.
+PREDICTIONS_13 = {
+    1: "the nine-endpoint pooled lift at lam=1 is in [+0.4, +1.6] points",
+    2: "lam=1 beats lam=3 by 0 to +1.5 pts on the three endpoints measured at both",
+    3: "the lift is positive on at least 6 of 9 endpoints",
+    4: "on caco2_wang, mdr1_er_fang and ld50_zhu the lift stays in [-1.0, +1.0]",
+}
+NO_ALIGNMENT = ("caco2_wang", "mdr1_er_fang", "ld50_zhu")
 
 
 def load(name):
@@ -199,6 +214,90 @@ def main() -> int:
     print(f"  {verdicts[6]}")
     print("  reading: HELD = the inner loop cannot fix a misaligned auxiliary gradient, as argued.")
     print("           FAILED HIGH = it CAN, which would be a bigger result than anything in §10.")
+
+    # =============================== §13: nine endpoints at meta's own lambda = 1 ===============
+    L1 = A.get("meta_endpoints_lam1", {})
+    if L1:
+        eps1 = sorted({k[0] for k in L1})
+        print(f"\n\n{'=' * 30} docs/21 §13: nine endpoints at lambda = 1 {'=' * 30}")
+
+        # The reproducibility check the config was built to allow: AqSolDB's cells here must
+        # reproduce `meta_select_k10_lam1`'s EXACTLY, because the MLP path is deterministic.
+        old = {
+            (r["split"], r["seed"]): r
+            for r in cells("meta_select_k10_lam1", "aqsoldb", "meta", 1.0)
+        }
+        new = {
+            (r["split"], r["seed"]): r for r in cells("meta_endpoints_lam1", "aqsoldb", "meta", 1.0)
+        }
+        shared = sorted(set(old) & set(new))
+        if shared:
+            worst = max(abs(old[u]["base_mae"] - new[u]["base_mae"]) for u in shared)
+            worstd = max(abs(old[u]["delta_mae"] - new[u]["delta_mae"]) for u in shared)
+            ok = worst == 0.0 and worstd == 0.0
+            print(
+                f"  cross-file reproducibility (AqSolDB meta lam=1, {len(shared)} cells): "
+                f"max |d base_mae| {worst:.3e}, max |d delta_mae| {worstd:.3e}  "
+                f"-> {'EXACT' if ok else 'DIFFERS -- investigate before reading anything below'}"
+            )
+
+        print(f"\n=== §13 Prediction 1: {PREDICTIONS_13[1]} ===")
+        per1, am, aj = {}, [], []
+        for ep in eps1:
+            m = cells("meta_endpoints_lam1", ep, "meta", 1.0)
+            j = cells("meta_endpoints_lam1", ep, "joint", 1.0)
+            per1[ep] = paired(m, j, "gain_self")
+            am += m
+            aj += j
+            gj = pool(j, value_key="gain_self")["mean"] if j else float("nan")
+            _p(f"{ep} (its own joint base {gj:+.2f}%)", per1[ep])
+        d1 = paired(am, aj, "gain_self")
+        _p("POOLED over nine endpoints", d1)
+        verdicts["13.1"] = _in(d1["mean"], 0.4, 1.6) + f" ({d1['mean']:+.3f})"
+        print(f"  {verdicts['13.1']}")
+
+        print(f"\n=== §13 Prediction 2: {PREDICTIONS_13[2]} ===")
+        both_eps = sorted({k[0] for k in A.get("meta_endpoints", {})} & set(eps1))
+        diffs = []
+        for ep in both_eps:
+            d3 = paired(
+                cells("meta_endpoints", ep, "meta", 3.0),
+                cells("meta_endpoints", ep, "joint", 3.0),
+                "gain_self",
+            )
+            delta = per1[ep]["mean"] - d3["mean"]
+            diffs.append(delta)
+            print(
+                f"  {ep:<22} lam=1 {per1[ep]['mean']:+7.3f}  lam=3 {d3['mean']:+7.3f}  "
+                f"diff {delta:+7.3f}"
+            )
+        md = float(np.mean(diffs)) if diffs else float("nan")
+        verdicts["13.2"] = _in(md, 0.0, 1.5) + f" (mean diff {md:+.3f} over {len(diffs)})"
+        print(f"  {verdicts['13.2']}")
+
+        print(f"\n=== §13 Prediction 3: {PREDICTIONS_13[3]} ===")
+        npos = sum(1 for d in per1.values() if np.isfinite(d["mean"]) and d["mean"] > 0)
+        print(f"  {npos} of {len(per1)} endpoints have a positive lift")
+        verdicts["13.3"] = (
+            "PENDING" if len(per1) < 9 else ("HELD" if npos >= 6 else "FAILED")
+        ) + f" ({npos}/{len(per1)})"
+        print(f"  {verdicts['13.3']}")
+
+        print(f"\n=== §13 Prediction 4: {PREDICTIONS_13[4]} ===")
+        vs4 = []
+        for ep in NO_ALIGNMENT:
+            d = per1.get(ep)
+            if d is None:
+                vs4.append("PENDING")
+                print(f"  {ep:<22} (not present)")
+                continue
+            v = _in(d["mean"], -1.0, 1.0)
+            vs4.append(v)
+            _p(f"{ep}", d)
+        verdicts["13.4"] = f"{_roll(vs4)} ({', '.join(vs4)})"
+        print(f"  {verdicts['13.4']}")
+        print("  reading: HELD = meta multiplies an alignment, it does not create one (§12.3).")
+        print("           FAILED HIGH would contradict §12.3 and be the more interesting outcome.")
 
     print("\n=== Verdicts ===")
     for i in sorted(verdicts):
