@@ -299,9 +299,103 @@ def main() -> int:
         print("  reading: HELD = meta multiplies an alignment, it does not create one (§12.3).")
         print("           FAILED HIGH would contradict §12.3 and be the more interesting outcome.")
 
+        # ------------------------------------------------- section 14: two things §13 did not ask --
+        # Both are post-hoc and labelled as such in `docs/21` §14.3-14.4. They live here, in the
+        # committed scorer, rather than in a throwaway script, because the doc quotes them.
+        print("\n=== §14.3 (post-hoc): is the gap out-of-sample, or just alignment strength? ===")
+        NEW_TO_META = (
+            "caco2_wang",
+            "clearance_microsome",
+            "mdr1_er_fang",
+            "rlm_fang",
+            "solubility_fang",
+        )
+        prior = tuple(e for e in eps1 if e not in NEW_TO_META)
+
+        def _lift(group):
+            m = [r for e in group for r in cells("meta_endpoints_lam1", e, "meta", 1.0)]
+            j = [r for e in group for r in cells("meta_endpoints_lam1", e, "joint", 1.0)]
+            return paired(m, j, "gain_self")
+
+        d_new, d_old = _lift(NEW_TO_META), _lift(prior)
+        _p("five endpoints NEW to meta", d_new)
+        _p(f"four with a prior meta number ({', '.join(prior)})"[:52], d_old)
+
+        base = np.array(
+            [
+                pool(cells("meta_endpoints_lam1", e, "joint", 1.0), value_key="gain_self")["mean"]
+                for e in eps1
+            ]
+        )
+        lft = np.array([per1[e]["mean"] for e in eps1])
+        ok = np.isfinite(base) & np.isfinite(lft)
+        if ok.sum() >= 3:
+            from scipy import stats as _ss
+
+            sl, ic = np.polyfit(base[ok], lft[ok], 1)
+            print(
+                f"  OLS lift ~ joint base over {int(ok.sum())} endpoints: slope {sl:+.3f} pts "
+                f"per pt, intercept {ic:+.3f}"
+            )
+            for lbl, grp, meas in (("new five", NEW_TO_META, d_new), ("prior four", prior, d_old)):
+                b = float(np.mean([base[eps1.index(e)] for e in grp if e in eps1]))
+                print(
+                    f"    {lbl:<11} mean joint base {b:+.3f} -> fit predicts {sl * b + ic:+.3f}, "
+                    f"measured {meas['mean']:+.3f}"
+                )
+            pr, sr = _ss.pearsonr(base[ok], lft[ok]), _ss.spearmanr(base[ok], lft[ok])
+            print(
+                f"  Pearson r {pr[0]:+.3f} (p={pr[1]:.4f})   "
+                f"Spearman rho {sr[0]:+.3f} (p={sr[1]:.4f})"
+            )
+
+        print("\n=== §14.4 (post-hoc): the lift against each endpoint's OWN null_random floor ===")
+        print("  (CLAUDE.md: never threshold an absolute cosine -- use separation from the floor)")
+        print(
+            f"  {'endpoint':<22}{'n_test':>7}{'floor x':>9}{'aux/floor':>10}"
+            f"{'joint':>8}{'meta':>8}{'lift':>8}{'folds':>7}"
+        )
+        nulls = [
+            r
+            for r in load("meta_endpoints_lam1")
+            if r["regime"] == "joint" and r["aux"] == "null_random"
+        ]
+        seps, lfs = [], []
+        for e in eps1:
+            jr = cells("meta_endpoints_lam1", e, "joint", 1.0)
+            nr = [r for r in nulls if r["endpoint"] == e]
+            if not jr or not nr:
+                continue
+            mc = float(np.mean([abs(r["mean_cosine"]) for r in jr]))
+            mn = float(np.mean([abs(r["mean_cosine"]) for r in nr]))
+            af = float(np.mean([r["aux_loss_val"] / r["aux_floor_val"] for r in jr]))
+            jg = pool(jr, value_key="gain_self")["mean"]
+            mg = pool(cells("meta_endpoints_lam1", e, "meta", 1.0), value_key="gain_self")["mean"]
+            d = per1[e]
+            seps.append(mc / mn)
+            lfs.append(d["mean"])
+            print(
+                f"  {e:<22}{sorted({r['n_test_fold'] for r in jr})[0]:>7}{mc / mn:>9.1f}"
+                f"{af:>10.3f}{jg:>+8.2f}{mg:>+8.2f}{d['mean']:>+8.3f}"
+                f"{str(d['n_pos']) + '/' + str(d['n']):>7}"
+            )
+        if len(seps) >= 3:
+            from scipy import stats as _ss
+
+            rr = _ss.spearmanr(np.array(seps), np.array(lfs))
+            print(f"  Spearman(floor separation, lift) rho {rr[0]:+.3f} (p={rr[1]:.4f})")
+            print(
+                "  NOTE: `solubility_fang` sits AT its own floor (no measurable cLogP alignment)\n"
+                "  and still lifts; it was not one of §13 prediction 4's three. See §14.4."
+            )
+
     print("\n=== Verdicts ===")
-    for i in sorted(verdicts):
-        print(f"  {i}. {verdicts[i]}")
+    # Section 11 keys its predictions by int (1-6) and section 13 by string ("13.1"), so a bare
+    # `sorted` raises TypeError comparing str to int. Sort on the dotted number instead, which
+    # also orders 13.2 before 13.10 should either section ever grow past nine predictions.
+    for i in sorted(verdicts, key=lambda k: tuple(int(p) for p in str(k).split("."))):
+        label = f"\u00a711 pred {i}" if isinstance(i, int) else f"\u00a7{i}"
+        print(f"  {label}: {verdicts[i]}")
     return 0
 
 

@@ -340,7 +340,7 @@ where it landed.
 > **This comparison moves two axes, and the figure is provisional until one more run lands.**
 > `meta` at $\lambda = 0.1$ against `joint` at $\lambda = 1.0$ varies the inner loop *and* the
 > auxiliary weight. MT3 — the closest comparable paper (`docs/22` §2) — holds the loss fixed and
-> varies only the inner step: its JT baseline minimises exactly $L_{CE} + \gamma L_{\rm BYOL}$ at
+> varies only the inner step: its JT baseline minimizes exactly $L_{CE} + \gamma L_{\rm BYOL}$ at
 > $\gamma = 0.1$, the same number as our $\lambda = 0.1$. The matched arm for us is **joint at
 > $\lambda = 0.1$**, which §6's grid never included. It is running as
 > `experiments/configs/meta_select_joint01.yaml`; §9 reports it, and until then +0.76 is an upper
@@ -1106,6 +1106,15 @@ Three points do not establish a law and no proportionality is claimed. What they
 qualitative shape prediction 6 registered: **`meta` multiplies an alignment that is already there;
 it does not create one.**
 
+> **Superseded as the headline by §14 (2026-11-27), and the shape above is now fitted.** The
+> +0.737 here is three endpoints at $\lambda=3$, which §12.1 had already shown is past `meta`'s
+> peak. §14 measures **nine** endpoints at $\lambda=1$: pooled **+1.054** [+0.778, +1.333], 64 of
+> 81 folds, positive on 9 of 9. **Quote +1.054.** The +0.737 stands as the $\lambda=3$ arm of
+> §13's prediction 2, where the $\lambda$ step is worth +0.584 on average and +1.473 on
+> `hlm_fang`. §14.3 also replaces "no proportionality is claimed" with a fitted one over nine
+> endpoints: **+0.253 points of lift per point of base gain**, intercept +0.443, Spearman
+> $\rho = +0.917$.
+
 ### 12.3 Prediction 6 held, with one caveat about how I registered it
 
 `ld50_zhu` gets **+0.068 points** [−0.133, +0.310] — indistinguishable from zero, as predicted. The
@@ -1120,6 +1129,17 @@ actively **hurts**", quoting −0.54% [−0.71, −0.38]. That is the **test**-f
 contradict each other, and the prediction still tested what it was meant to test (an endpoint with
 no useful auxiliary alignment). But "hurts" was the wrong word for the fold the arm actually ran
 on, and a reader checking the number would have found it.
+
+> **Narrowed by §14.4 (2026-11-27).** The claim holds for `ld50_zhu` (+0.085 at 1.6× its floor) and
+> for `mdr1_er_fang` (+0.135 at 1.5×), both re-measured at $\lambda=1$. It does **not** survive as
+> stated on the two endpoints this section never covered: `solubility_fang` sits *at* its own
+> `null_random` floor (0.9×, i.e. cLogP is not distinguishable from noise on that trunk) and still
+> lifts **+0.637** [+0.037, +1.293], 7/9 folds, and `clearance_microsome` lifts **+1.205** 9/9 at
+> 3.9× separation while having the worst-learned auxiliary task of the nine. The defensible wording
+> is **"cannot manufacture a lift where the auxiliary gradient is orthogonal"**, not "where no
+> alignment is measurable" — those differ, because a floor ratio near 1 bounds what the cosine
+> resolves rather than what the gradient contains (CLAUDE.md: the trunk moves $|h|$ on its own).
+> §14.4 names the ~0.5 GPU-h run that would settle which it is.
 
 ### 12.4 Recommendation: the measurement program is finished; what is left is editorial
 
@@ -1156,6 +1176,15 @@ above is at $\lambda=3$, which §12.1 now shows is **past** meta's peak.
 > $\lambda=1$ on validation folds only **AqSolDB** exists — `lipophilicity`, `hlm_fang` and
 > `ld50_zhu` ran at $\lambda=3$, not 1. So it is **eight** endpoints that lack $\lambda=1$, not
 > six, and §13 runs all **nine** (AqSolDB included, deliberately — see there).
+
+> **Done, and the effect size in this section is superseded (§14, 2026-11-27).** The cheap arm ran:
+> nine endpoints at $\lambda=1$, 324 trunks, ~6 GPU-h. **Pooled +1.054** [+0.778, +1.333], 64 of 81
+> folds, 9 of 9 endpoints positive, 4 of 4 predictions held. So **"roughly +0.7 points" above
+> should read +1.054**, and the interval is less than half as wide as the one it replaces. Two
+> things in this section survive intact: the recommendation **against** the transport run (§14.5
+> argues it is now weaker still, since breadth has been bought at 1/5 the cost), and all three
+> caveats that must travel with any sentence — MLP-only, validation-fold, and a $\lambda$ the
+> paper's `joint` recipe does not use.
 
 ## 13. Pre-registered: nine endpoints at meta's own $\lambda$
 
@@ -1200,3 +1229,170 @@ reproducibility check, of the kind CLAUDE.md reserves for the MLP path.
 its protocol: the paper reports test folds at 5 seeds, and this is val folds at 3. It makes the
 ~+0.7 figure a nine-endpoint figure at the right $\lambda$; it does not make it a paper number, and
 the D-MPNN still cannot run the regime (§8).
+
+## 14. §13 scored: nine endpoints, 4 of 4 predictions held, pooled +1.054
+
+Scored 2026-11-27 from `results/meta_endpoints_lam1.jsonl` — 324 cells, 324 trunks, 0 duplicate
+keys — by `scripts/meta_followups.py`, whose `PREDICTIONS_13` reproduces §13's four verbatim. One
+command reruns everything in §12 and §14: `./scripts/meta_followups.sh`.
+
+**The reproducibility check first, because §13 said it gates everything below it.** AqSolDB's
+`meta`, $\lambda=1$ cells in this file against the same cells in `meta_select_k10_lam1`, over the
+9 shared (split, seed) pairs:
+
+```
+max |Δ base_mae| 0.000e+00   max |Δ delta_mae| 0.000e+00   -> EXACT
+```
+
+Bitwise identical across two separately launched sweeps, two different shard layouts and two
+different GPUs. That is the invariant CLAUDE.md reserves for the MLP path, and it is the reason the
+nine-endpoint pool can be read as one measurement rather than nine.
+
+### 14.1 The four predictions
+
+| # | prediction | interval | measured | verdict |
+|---|---|---|---|---|
+| 1 | nine-endpoint pooled lift | $[+0.4, +1.6]$ | **+1.054** [+0.778, +1.333], 64/81 | **HELD** |
+| 2 | $\lambda=1$ beats $\lambda=3$ | $[0, +1.5]$ | **+0.584** mean over 3 endpoints | **HELD** |
+| 3 | positive on $\geq 6$ of 9 endpoints | — | **9 of 9** | **HELD** |
+| 4 | `caco2_wang`/`mdr1_er_fang`/`ld50_zhu` lift | $[-1.0, +1.0]$ | +0.353 / +0.135 / +0.085 | **HELD** |
+
+Per endpoint, paired on the same (endpoint, split, seed) cells, `meta` − `joint` at $\lambda=1$:
+
+| endpoint | $n_\text{test}$ | `joint` $G_\text{self}$ | `meta` $G_\text{self}$ | lift | CI | folds + |
+|---|---|---|---|---|---|---|
+| `aqsoldb` | 880 | +7.39% | +9.16% | **+1.767** | [+0.551, +2.959] | 6/9 |
+| `hlm_fang` | 234 | +3.69% | +5.88% | **+2.194** | [+1.467, +2.918] | 9/9 |
+| `lipophilicity` | 344 | +4.38% | +6.06% | **+1.683** | [+0.785, +2.634] | 8/9 |
+| `rlm_fang` | 239 | +3.44% | +4.87% | **+1.426** | [+0.932, +1.912] | 9/9 |
+| `clearance_microsome` | 108 | +0.77% | +1.98% | **+1.205** | [+0.788, +1.646] | 9/9 |
+| `solubility_fang` | 167 | +0.95% | +1.59% | **+0.637** | [+0.037, +1.293] | 7/9 |
+| `caco2_wang` | 64 | +0.69% | +1.04% | +0.353 | [−0.447, +1.248] | 5/9 |
+| `mdr1_er_fang` | 264 | +0.12% | +0.26% | +0.135 | [−0.152, +0.397] | 6/9 |
+| `ld50_zhu` | 683 | +0.32% | +0.40% | +0.085 | [−0.308, +0.468] | 5/9 |
+| **pooled** | — | — | — | **+1.054** | **[+0.778, +1.333]** | **64/81** |
+
+**The number to quote is now +1.054, not +0.737.** §12.2's +0.737 was three endpoints at
+$\lambda=3$, which §12.1 had already shown is past `meta`'s peak; this is nine endpoints at the
+peak, on 81 matched folds instead of 27, and the interval is less than half as wide
+([+0.778, +1.333] against [+0.324, +1.166]). §12.2 is superseded as the headline and stands as the
+$\lambda=3$ entry in prediction 2's comparison.
+
+**Prediction 2 is where the λ argument paid.** On the three endpoints measured at both weights,
+moving $\lambda=3 \to 1$ gained `hlm_fang` +1.473 (+0.722 → +2.194, a 3× lift), `lipophilicity`
++0.261 and `ld50_zhu` +0.017. So the $\lambda=1$ choice is worth roughly the whole difference
+between §12.2's headline and this one, and it is concentrated on the endpoint with the most room.
+
+### 14.2 The health gate
+
+Run before any number above was read, as CLAUDE.md requires. The pattern is **the same as the
+$\lambda=3$ arm §12 already reports**, so nothing here is new:
+
+| check | `clogp` | `null_random` | reading |
+|---|---|---|---|
+| `main_train_falls` | 100% | 100% | — |
+| `main_val_falls` | 95–96% | 95–96% | the gate demands 100%; 4 cells in 81 plateau |
+| `aux_train_falls` | 100% | 99–100% | a big trunk fits noise as readily — not evidence |
+| `aux_val_falls` | 96% | **4–5%** | the discriminating check |
+| `aux_generalizes` | **100%** | **0%** | cLogP generalizes everywhere; noise never does |
+
+`null_random` failing `aux_generalizes` in 0 of 81 cells is the designed outcome — a noise target
+that generalized would be a leak — and the verdict column's `FAIL` is the 100% bar, not a defect.
+
+### 14.3 Post-hoc: the five genuinely new endpoints, and why their number is lower
+
+Not registered; labelled post-hoc in the scorer and here. Five of the nine had **never** carried a
+`meta` number before this run (`caco2_wang`, `clearance_microsome`, `mdr1_er_fang`, `rlm_fang`,
+`solubility_fang`); four did (§§10, 12).
+
+- five new to `meta`: **+0.751** [+0.466, +1.051], 36/45 folds
+- four with a prior number: **+1.432** [+0.935, +1.934], 28/36 folds
+
+That looks like §12.2's shrinkage story a third time, and **it is not.** Regressing the per-endpoint
+lift on the endpoint's own `joint` gain over all nine gives slope +0.253 points of lift per point of
+base and intercept +0.443, and that one-regressor fit reproduces both groups to within 0.01:
+
+| group | mean `joint` base | fit predicts | measured |
+|---|---|---|---|
+| five new to `meta` | +1.196% | +0.745 | **+0.751** |
+| four with a prior number | +3.944% | +1.440 | **+1.432** |
+
+The two groups differ by 3.3× in `joint` base — the prior four are the well-aligned endpoints,
+because that is why they were chosen first — and alignment strength accounts for the whole gap.
+Spearman $\rho = +0.917$ ($p = 0.0005$), Pearson $r = +0.804$ ($p = 0.0089$); leave-one-out keeps
+$\rho$ in $[+0.881, +0.952]$ and the slope in $[+0.228, +0.398]$, so no single endpoint carries it.
+
+**This is a different finding from §12.2's and does not weaken it.** §12.2's shrinkage was across
+*seeds* on a fixed endpoint — +1.767 → +0.962, with nothing but sampling to explain it. The
+old/new gap here is across *endpoints* and is explained, so there is no evidence of further
+out-of-sample decay once alignment strength is controlled for. §10.3's "divide by AqSolDB's outlier
+factor" model should be read as the special case of this regression at AqSolDB's base.
+
+### 14.4 Post-hoc: one endpoint strains §12.3, and it was not in the registered set
+
+Prediction 4 held on all three endpoints it named. But measuring every endpoint's lift against
+**its own `null_random` floor in the same run** — the only legitimate alignment comparison
+(CLAUDE.md) — shows the two endpoints it did not name are the awkward ones:
+
+| endpoint | floor ×| aux/floor | lift | folds + |
+|---|---|---|---|---|
+| `aqsoldb` | 32.9 | 0.272 | +1.767 | 6/9 |
+| `lipophilicity` | 11.0 | 0.325 | +1.683 | 8/9 |
+| `rlm_fang` | 8.3 | 0.316 | +1.426 | 9/9 |
+| `hlm_fang` | 7.6 | 0.303 | +2.194 | 9/9 |
+| **`clearance_microsome`** | **3.9** | 0.503 | **+1.205** | **9/9** |
+| `ld50_zhu` | 1.6 | 0.278 | +0.085 | 5/9 |
+| `caco2_wang` | 1.5 | 0.315 | +0.353 | 5/9 |
+| `mdr1_er_fang` | 1.5 | 0.345 | +0.135 | 6/9 |
+| **`solubility_fang`** | **0.9** | 0.355 | **+0.637** | **7/9** |
+
+Spearman(floor separation, lift) $= +0.750$ ($p = 0.0199$), so the headline ordering holds: the
+lift tracks alignment. The two exceptions:
+
+- **`solubility_fang` sits *at* its floor** — $|\cos|$ 0.0132 against its own `null_random`'s
+  0.0148, i.e. cLogP is **not distinguishable from noise** on that trunk — and still lifts +0.637,
+  CI [+0.037, +1.293], 7/9 folds. The lower bound clears zero by 0.037, so this is the weakest
+  possible version of the claim, but it is the wrong sign for §12.3 read strictly.
+- **`clearance_microsome`** has the *worst-learned* auxiliary task of the nine (0.503 of floor,
+  where every other endpoint is 0.27–0.36) and only 3.9× separation, yet `meta` more than doubles
+  `joint`'s entire gain (+0.77% → +1.98%) with **9/9 folds positive**.
+
+**So §12.3's wording needs narrowing, and this is the honest statement of it:** the inner loop
+cannot manufacture a lift where the auxiliary gradient is *orthogonal* to the main one — `ld50_zhu`
+(+0.085 at 1.6×) and `mdr1_er_fang` (+0.135 at 1.5×) are as flat as registered — but "no
+*measurable* alignment" is a weaker condition than "no alignment", and at `solubility_fang`'s
+0.9× the per-sample cosine is simply not the instrument that can tell the two apart. CLAUDE.md
+already says why: the trunk moves $|h|$ on its own, so a floor ratio near 1 bounds what the cosine
+resolves, not what the gradient contains.
+
+Two cautions against reading too much into either exception. Both have small folds (108 and 167
+molecules, against `ld50_zhu`'s 683), so their per-cell gains are the noisiest in the file — though
+the pairing removes fold variance and 9/9 and 7/9 are the relevant evidence. And with nine
+endpoints, one point 1.3 residual-SDs above a fitted line is not an outlier worth a mechanism.
+
+**What would settle it**, and it is cheap: `meta` on `solubility_fang` and `clearance_microsome`
+with `null_random` as the *objective* rather than as the floor. If the lift survives a noise
+auxiliary task, it is not alignment at all but a regularization effect of the inner loop, which
+would be a different and larger claim than anything in this document. If it vanishes, §12.3 holds
+and the cosine was just blind at that separation. ~0.5 GPU-h, 36 trunks, validation folds.
+
+### 14.5 What the measurement program now says, in full
+
+Nine endpoints, 81 matched folds, at the $\lambda$ the regime actually prefers:
+
+> At matched $\lambda$, per-molecule meta-training of the auxiliary objective beats joint training
+> by **+1.054 points** of $G_\text{self}$ [+0.778, +1.333], positive on 9 of 9 endpoints and 64 of
+> 81 folds, with the per-endpoint lift tracking that endpoint's own TTT gain at about a quarter
+> point per point.
+
+Every caveat from §12.4 still travels with it, unchanged and none of them weakened by breadth:
+**MLP-only** (the D-MPNN cannot run the regime, §8), **validation folds** throughout, $K=10$
+matched train-and-test, 3 seeds, and it holds at $\lambda=1$ where the paper's `joint` recipe uses
+3–10 — so adopting it means adopting a different auxiliary weight, which §9.2 priced at −0.811
+points for `joint`. It is a methods/appendix result. **The sentences are the user's to write.**
+
+**The transport run is still not recommended**, and this run strengthens that rather than weakening
+it: the question transport would answer — does the effect hold across endpoints — now has a
+nine-endpoint answer with an interval half the width of §12.2's, for ~6 GPU-h instead of 25–75.
+What transport would add is test folds and 5 seeds, i.e. a paper-protocol number, and that is a
+decision about whether `meta` enters the manuscript at all, not a measurement question.
