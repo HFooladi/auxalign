@@ -1030,3 +1030,124 @@ prediction 3 did.
   argmaxes differ ($\lambda=10$ on lipophilicity and `hlm_fang`, $0.3$ on `ld50_zhu`), and the
   quantity here is a **within-endpoint, within-$\lambda$ paired difference**, so matching is what
   matters and $\lambda=3$ is used throughout.
+
+## 12. §11 scored: the effect is real, replicates, and is about half what AqSolDB said
+
+Run 2026-11-26, scored 2026-11-27. All 11 shards exited 0; 240/240 cells. Gates: `meta_lam_curve`
+passes **4 of 4** `clogp` settings outright; the other two files fail only `main_val_falls` (88–96%)
+and `aux_val_falls`, both of which their own matched `joint` arms fail at the same rates, so they
+are properties of the recipe and not of the regime. `null_random` fails `aux_generalizes`
+everywhere, as it must. Scored by `scripts/meta_followups.py`, which reproduces §11's six
+predictions verbatim.
+
+| # | registered | measured | verdict |
+|---|---|---|---|
+| 1 | meta(3)−meta(1) in [−0.5,+2.0]; meta(10)−meta(3) in [−1.5,+1.0] | −0.206; −0.471 | **held** |
+| 2 | meta−joint in [+0.5,+3.0] at **both** λ=3 and λ=10 | +1.330; **+0.420** | **failed** |
+| 3 | seeds 3–7 lift in [+0.5,+3.0] | **+0.962** [+0.271,+1.717] | **held** |
+| 4 | folds positive in [60%,100%] | 11/15 = 73% | **held** |
+| 5 | ≥2 of 3 endpoints positive, pooled in [+0.3,+2.5] | 3/3; **+0.737** [+0.324,+1.166] | **held** |
+| 6 | `ld50_zhu` lift in [−1.0,+1.0] | **+0.068** [−0.133,+0.310] | **held** |
+
+### 12.1 Prediction 2 failed, and the failure is the most useful thing here
+
+The inner loop's lift against its own matched `joint` baseline, now measured at four values of
+$\lambda$ on the same endpoint, splits and seeds:
+
+| $\lambda$ | 0.1 | 1 | 3 | 10 |
+|---|---|---|---|---|
+| `meta`−`joint` | +1.571 | **+1.767** | +1.330 | **+0.420** |
+| CI | [+0.616,+2.538] | [+0.551,+2.959] | [+0.414,+2.216] | **[−0.121,+1.093]** |
+| folds | 8/9 | 6/9 | 8/9 | 6/9 |
+
+**The lift peaks near $\lambda=1$ and decays to nothing by $\lambda=10$**, where the interval
+includes zero. So §10.1's separation claim — "the inner loop is worth the same at either
+$\lambda$" — is **too strong**, and it was too strong in exactly the way prediction 2 was written
+to catch: it was fitted over $\lambda \in \{0.1, 1\}$ and does not extend past it. The axes
+interact; they merely happen to look independent across the two points §6's grid contained.
+
+**Stated positively, this is a finding rather than a retraction: the two regimes have different
+$\lambda$ optima.** `joint` wants $\lambda = 3$–$10$ (its own curve here: +7.62% at 3, +8.06% at
+10, and §10.1's withdrawn-caveat table has the nine-endpoint version). `meta` wants
+$\lambda \approx 1$: prediction 1 held because meta's curve is **flat-to-declining** past 1
+(−0.206 from 1→3, −0.471 from 3→10) where joint's still rose. The reason is mechanical and matches
+§9.3 — $\lambda$ anchors the trunk, and the inner loop *also* pulls the trunk toward the auxiliary
+task, so past some point the two are redundant and the inner loop's marginal contribution goes to
+zero. **If `meta` ever enters the paper it enters at $\lambda=1$, not at the $\lambda$ `joint`
+prefers.**
+
+### 12.2 Two independent shrinkages, both pointing the same way
+
+§10.1's +1.767 was measured on 9 cells at one endpoint. Both ways of leaving those cells cut it
+roughly in half:
+
+- **Fresh seeds (3–7), same endpoint, same $\lambda$: +0.962** [+0.271, +1.717], 11 of 15 folds —
+  **54% of the development-seed estimate**, with a CI that still excludes zero. Prediction 3 held,
+  but at the low end of its interval, and the honest reading is that nine cells were too few and
+  +1.767 was optimistic. Fold consistency did improve (73% against 67%), so the direction is solid
+  even as the magnitude falls.
+- **Three new endpoints, $\lambda=3$: pooled +0.737** [+0.324, +1.166], 19 of 27 folds, positive on
+  **3 of 3**.
+
+**§10.3's shrinkage model was nearly exact, which is worth recording because it was a prediction
+and not a hedge.** It argued that a lift scaling with the base gain would price at "roughly +0.6
+points pooled over nine endpoints" after dividing by AqSolDB's 2.7× outlier factor. Measured on
+three endpoints it never saw: **+0.737**.
+
+Per endpoint, the lift is smallest where the base gain is smallest:
+
+| endpoint | `joint` $G_{\mathrm{self}}$ (val) | `meta` | lift | CI |
+|---|---|---|---|---|
+| `lipophilicity` | +4.33% | +5.75% | **+1.421** | [+0.415, +2.257] |
+| `hlm_fang` | +4.68% | +5.40% | +0.722 | [+0.115, +1.298] |
+| `ld50_zhu` | +0.31% | +0.37% | **+0.068** | [−0.133, +0.310] |
+
+Three points do not establish a law and no proportionality is claimed. What they do show is the
+qualitative shape prediction 6 registered: **`meta` multiplies an alignment that is already there;
+it does not create one.**
+
+### 12.3 Prediction 6 held, with one caveat about how I registered it
+
+`ld50_zhu` gets **+0.068 points** [−0.133, +0.310] — indistinguishable from zero, as predicted. The
+inner loop descends the *same* auxiliary loss, so where cLogP's gradient carries no useful signal,
+rehearsing the adaptation during training cannot manufacture one. This was the riskiest of the six
+and the one whose failure would have been the bigger result.
+
+**The caveat is mine, not the measurement's.** §11 described `ld50_zhu` as an endpoint where "TTT
+actively **hurts**", quoting −0.54% [−0.71, −0.38]. That is the **test**-fold number from
+`paper_main_full`; this arm ran on **validation** folds, where `joint` measures **+0.31%** [−0.06,
++0.64] — not negative, merely indistinguishable from zero. Different folds, so the two do not
+contradict each other, and the prediction still tested what it was meant to test (an endpoint with
+no useful auxiliary alignment). But "hurts" was the wrong word for the fold the arm actually ran
+on, and a reader checking the number would have found it.
+
+### 12.4 Recommendation: the measurement program is finished; what is left is editorial
+
+**Do not run the nine-endpoint transport.** The three-endpoint probe already answered what transport
+would answer, at 1/9 the cost, and the answer is *real but small*: **+0.737 points pooled, CI
+excluding zero**, on a `joint` base of +3.33% pooled at $\lambda=3$ across nine endpoints. A full
+transport run would tighten that interval; it would not change any decision that follows from it.
+That is 25–75 GPU-h for precision nobody needs.
+
+**What the series established, in one line each.** The regime is implementable and works (§7); its
+apparent null was a missing baseline (§9.1–9.2); $\lambda$ anchors the trunk and head drift is a
+symptom (§9.3); the warm start every recent applied paper uses is **negative** here (§9.4); at the
+paper's own $\lambda$ it beats `joint` by +1.77 on the development endpoint (§10.1); the $\lambda$
+axis and the inner loop **interact**, so `meta`'s optimum is $\lambda=1$ while `joint`'s is 3–10
+(§12.1); and the effect replicates off its own seeds and onto three new endpoints at **about half**
+the development estimate (§12.2).
+
+**My recommendation for the manuscript — and the words are the user's, not mine.** This is a
+methods/appendix result, not a headline: meta-training was implemented, pre-registered, and
+measured at roughly **+0.7 points of $G_{\mathrm{self}}$ over joint training at matched $\lambda$**,
+which answers the reviewer question the paper's own citations of `sun2023mttt` and `shen2025drugtta`
+invite, without restructuring the method. Three things must travel with any such sentence: it is
+**MLP-only** and the D-MPNN cannot run the regime (§8); it is **validation-fold** throughout, so no
+number here is a test-fold claim; and the $\lambda$ at which it holds is **not** the $\lambda$ the
+paper's `joint` recipe uses.
+
+**The one cheap thing still undone**, if anything is: `meta` at $\lambda=1$ on the remaining six
+endpoints (~2 GPU-h, validation folds) would turn "+0.737 on three endpoints at $\lambda=3$" into a
+nine-endpoint number at meta's *own* optimum, which is the arm the manuscript sentence would
+ideally quote. §12.1 is the reason it is worth considering at all: every cross-endpoint number
+above is at $\lambda=3$, which §12.1 now shows is **past** meta's peak.

@@ -160,14 +160,27 @@ def arms():
     return dict(out)
 
 
+def _pkey(r):
+    """A cell's pairing identity: the fold it was scored on.
+
+    `endpoint` IS LOAD-BEARING even though every arm in `meta_select.py` is AqSolDB-only. Without
+    it, pooling across endpoints collapses onto 9 (split, seed) keys and the dict comprehension
+    below keeps only the LAST endpoint's rows -- so a three-endpoint pool silently reports one
+    endpoint's number, with its CI and its fold count. That is exactly what
+    `scripts/meta_followups.py` prediction 5 printed on 2026-11-26 before this was fixed: a
+    "pooled over the three endpoints" line identical to `lipophilicity`'s, down to the 7/9.
+    """
+    return (r.get("endpoint"), r["split"], r["seed"])
+
+
 def paired(a, b, key):
-    """`mean(a - b)` over cells matched on (split, seed), with a bootstrap CI over the pairs.
+    """`mean(a - b)` over cells matched on (endpoint, split, seed), with a bootstrap CI.
 
     Each pair is its own cluster -- the fold is shared between the two arms, so there is nothing
     left to cluster BY, and the pairing is what removes the fold variance.
     """
-    ia = {(r["split"], r["seed"]): r for r in a}
-    ib = {(r["split"], r["seed"]): r for r in b}
+    ia = {_pkey(r): r for r in a}
+    ib = {_pkey(r): r for r in b}
     both = sorted(set(ia) & set(ib))
     if not both:
         return {"n": 0, "mean": float("nan"), "ci_lo": float("nan"), "ci_hi": float("nan")}
