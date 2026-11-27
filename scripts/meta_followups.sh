@@ -11,7 +11,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 RUN="${RUN:-uv run auxalign}"
 PYRUN="${PYRUN:-uv run python}"
-NAMES=(meta_endpoints meta_lam_curve meta_fresh_seeds)
+NAMES=(meta_endpoints meta_lam_curve meta_fresh_seeds meta_endpoints_lam1)
 
 if [[ "${1:-}" == "--status" ]]; then
   for n in "${NAMES[@]}"; do
