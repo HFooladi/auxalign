@@ -1396,3 +1396,101 @@ it: the question transport would answer — does the effect hold across endpoint
 nine-endpoint answer with an interval half the width of §12.2's, for ~6 GPU-h instead of 25–75.
 What transport would add is test folds and 5 seeds, i.e. a paper-protocol number, and that is a
 decision about whether `meta` enters the manuscript at all, not a measurement question.
+
+## 15. Pre-registered: the inner-loop budget, and whether the λ peak is general
+
+Written and committed **2026-11-27, before either run started.** Two axes, 180 cells over 180
+trunks, both `eval_fold: val`, MLP (2,2) hidden 512, `instance_cap: null`, `refit_main_head: false`,
+matched train-and-test inner loop throughout.
+
+**First, a question §14.4 asked and the existing files already answer — so it is not being run.**
+§14.4 proposed `meta` with `null_random` as the *objective* to test whether the lift is alignment or
+inner-loop regularization. That arm already exists: under `joint`/`meta` the trunk is trained
+through **one** auxiliary head, so an `aux: null_random` row *is* that arm (CLAUDE.md: `_trunk_key`
+appends `aux` for `TRUNK_SEES_AUX`). Over the same nine endpoints and 81 matched folds:
+
+| objective | pooled lift | CI | folds + |
+|---|---|---|---|
+| `clogp` | **+1.054** | [+0.778, +1.333] | 64/81 |
+| `null_random` | **−0.037** | [−0.166, +0.086] | 42/81 |
+
+`solubility_fang` gives **−0.124** [−0.47, +0.24] with a noise objective against **+0.637** with
+cLogP, and `clearance_microsome` **−0.217** against **+1.205**. So the inner loop's lift is
+**specific to a real auxiliary task**; it is not a regularization effect of adapting per molecule,
+and §14.4's open question is closed in the negative without a new run. That is the second time in
+this series that checking the existing files beat paying for an axis (§10.1 was the first), and it
+is now twice worth the habit.
+
+### 15.1 Axis A: `K` at λ = 1 — `meta_k1_lam1`, `meta_k4_lam1` (ungated, selection stage)
+
+`docs/22` recipe item 4 records the divergence: every comparable paper uses few inner steps (MT3
+$M{=}1$, PointMAC 1, MTTT 4, Point-TTA 5) and our argmax was $K=10$ at the **edge** of a
+$\{1,4,10\}$ grid — a grid that ran only at $\lambda \in \{0, 0.1\}$. §12.1 then showed λ and the
+inner loop **interact**, and §9.2 priced λ=0.1 at −0.811 points for `joint`. So the K argmax was
+selected on the wrong slice, and K at λ=1 has never been measured.
+
+The only prior, λ=0.1 on AqSolDB, paired on the same 9 cells:
+
+| K | `joint` gain | `meta` gain | lift | CI | folds + |
+|---|---|---|---|---|---|
+| 1 | +0.22% | +0.30% | +0.082 | [+0.03, +0.15] | 8/9 |
+| 4 | +1.83% | +2.86% | +1.027 | [+0.39, +1.78] | 8/9 |
+| 10 | +6.58% | +8.15% | +1.571 | [+0.62, +2.54] | 8/9 |
+
+At λ=1, `joint`'s own gain by K is +0.26% / +2.16% / +7.39% (`meta_select_base`), and the K=10 lift
+is +1.767 (§10.1). **K=20 is deliberately not run:** the inner loop is a *training* cost, so K=20
+is ~15× `joint` by §5's isolated pricing, the literature argues for *fewer* steps, and it is the
+only arm that would not finish the window. The edge stays unbracketed from above, recorded here
+rather than silently skipped.
+
+**Predictions, as intervals.**
+
+1. **The K=1 lift is in $[-0.2, +0.6]$.** There is almost nothing to lift: `joint` itself gains
+   only +0.26% at K=1, and §14.3's cross-endpoint regression (+0.253 points of lift per point of
+   base gain, intercept +0.443) would put it near +0.51 — while the λ=0.1 prior says +0.082. The
+   interval deliberately spans both readings, because they disagree and that disagreement is the
+   point: if the intercept is real, a near-zero base should still lift.
+2. **The K=4 lift is in $[+0.4, +1.8]$** — the λ=0.1 value (+1.027) scaled by the 1.13× that λ=1
+   bought at K=10 (+1.767 / +1.571) is ≈ +1.16.
+3. **The lift is monotone increasing in K over $\{1, 4, 10\}$**, as it was at λ=0.1. So **K=10
+   remains the argmax and the grid edge is still the argmax** — which would confirm the divergence
+   from the literature is *not* an artifact of having selected it at λ=0.1. A non-monotone result,
+   with K=4 at or above K=10, would be the more useful outcome: it would make the recipe ~2.3×
+   cheaper for the same effect.
+4. **Lift per inner step is highest at K=4**, as it is at λ=0.1 (0.082 / 0.257 / 0.157 per step for
+   K=1/4/10). This is the practical question behind the axis, and it can hold while 3 holds.
+
+### 15.2 Axis B: is the λ peak general? — `meta_lam_curve_hlm` (gated)
+
+"`meta` wants λ≈1 while `joint` wants 3–10" is now load-bearing: it is why §13 ran nine endpoints at
+λ=1 rather than 3, and why the headline is +1.054 rather than +0.737. But the **curve** behind it is
+AqSolDB alone (+1.571 / +1.767 / +1.330 / +0.420 at λ = 0.1 / 1 / 3 / 10). Everywhere else there are
+two points, and §13's prediction 2 — λ=1 beats λ=3 on 3 of 3 endpoints — is equally consistent with
+a peak at 1 and a peak anywhere *below* 1. **Two points cannot locate a maximum.** This is the same
+exposure §10.1 had when it called the axis separable over λ ∈ {0.1, 1} and was wrong outside that
+range.
+
+`hlm_fang` at λ ∈ {0.1, 0.3, 10}, which with the existing λ=1 (+2.194) and λ=3 (+0.722) cells gives
+a **five-point curve** on a second endpoint. Chosen because it has the largest lift of the nine and
+the steepest measured fall to λ=3, so the peak is easiest to resolve, and because it is cheap.
+
+**Predictions, as intervals.**
+
+1. **The λ=10 lift is in $[-0.5, +0.8]$** — decayed to nothing, as on AqSolDB (+0.420, CI including
+   zero). **If λ=10 beats λ=1 here, "the two regimes have different optima" collapses** and §12.1,
+   §13 and §14's choice of weight all need revisiting.
+2. **The λ=0.3 lift is in $[+0.8, +2.6]$** — at or below λ=1's +2.194 if the peak is at 1.
+3. **λ=1 is the argmax over the five weights $\{0.1, 0.3, 1, 3, 10\}$.** The direct test. If λ=0.1
+   or λ=0.3 wins instead, the claim is **mis-stated rather than wrong** — it should read "`meta`
+   wants λ ≤ 1", and §14's +1.054 would then be a **lower bound** measured below meta's own
+   optimum, which is the more interesting outcome and the one that would justify a further run.
+4. **The curve is single-peaked** — no interior minimum between two maxima across the five weights.
+
+### 15.3 What neither axis can establish
+
+Validation folds, MLP only, 3 seeds, one endpoint each. Axis A is a **selection** stage on the
+development endpoint and nothing measured there may be quoted as a result — which is why it is
+ungated, exactly as `meta_select_k1/k4/k10` were. Axis B is a **confirmation** of a claim the
+headline already rests on, so it is gated on this document. Neither changes the §14 headline: that
+number is at K=10 and λ=1 and stands whatever the curves around it look like. What they can change
+is the *recommended recipe* (axis A) and whether +1.054 is a point estimate or a floor (axis B).

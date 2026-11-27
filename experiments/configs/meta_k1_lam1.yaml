@@ -1,0 +1,70 @@
+# THE INNER-LOOP BUDGET AT THE HEADLINE WEIGHT: K = 1 at lambda = 1.
+#
+# WHY THIS EXISTS. `docs/22` recipe item 4 records an open divergence from the literature: every
+# comparable paper uses FEW inner steps (MT3 M=1, PointMAC 1, MTTT 4, Point-TTA 5) while our argmax
+# was K = 10, at the EDGE of the {1, 4, 10} grid. That grid ran at lambda in {0, 0.1} only --
+# and `docs/21` section 12.1 then showed the lambda axis and the inner loop INTERACT (the lift
+# peaks at lambda = 1 and decays to nothing by 10). So the K argmax was selected on a slice that
+# section 9.2 priced at -0.811 points for `joint`: the wrong slice. K at lambda = 1 is unmeasured.
+#
+# THE ONLY PRIOR, lambda = 0.1, AqSolDB, lift = meta(K) - joint(K) paired on the same 9 cells:
+#
+#   K = 1    +0.082  CI [+0.03, +0.15]  8/9    joint's own gain +0.22%
+#   K = 4    +1.027  CI [+0.39, +1.78]  8/9    joint's own gain +1.83%
+#   K = 10   +1.571  CI [+0.62, +2.54]  8/9    joint's own gain +6.58%
+#
+# The lift rises with K, but so does the baseline it is lifting -- which is the same confound
+# section 14.3 fitted ACROSS endpoints (+0.253 points of lift per point of base gain). This arm
+# asks whether that still holds ACROSS K at the weight the regime actually prefers.
+#
+# WHY K = 20 IS NOT HERE, deliberately: the inner loop is a TRAINING cost, so K = 20 is ~15x joint
+# by section 5's isolated pricing, and the literature argues for FEWER steps, not more. Bracketing
+# the edge from above is the completeness point, not the interesting one, and it is the only arm
+# that would not finish in the window. Recorded as still-open rather than silently skipped.
+#
+# MATCHED TRAIN AND TEST INNER LOOP (`docs/22` recipe item 3): `meta_steps: 1` with
+# `steps: [1]`. `resolved_meta_steps` REFUSES a swept `steps` with `meta_steps` unset, which is
+# why each K is its own file and its own trunks -- exactly as meta_select_k1/k4/k10 were.
+#
+# THE MATCHED `joint` BASELINE IS IN THIS FILE, not borrowed. Section 9.1's lesson was that a
+# missing baseline is how a confound hides, and it costs little here because `joint` has no inner
+# loop. It also removes any `prefix(objective)` argument (CLAUDE.md): `aux_tasks` is the same
+# two-task list every meta file in this series uses.
+#
+# NOTHING HERE IS QUOTABLE AS A RESULT: `eval_fold: val` on the development endpoint, and this is
+# a selection stage, which is allowed to search.
+#
+# 2 regimes x 1 lambda x 2 aux x 1 K x 3 splits x 3 seeds = 36 TTT cells over 36 trained trunks.
+
+name: meta_k1_lam1
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [joint, meta]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+meta_steps: 1
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [1]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

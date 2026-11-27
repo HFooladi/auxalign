@@ -79,6 +79,16 @@ case "$NAME" in
   # Nine endpoints at meta's own lambda = 1 (docs/21 section 13). GATED: this is the arm whose
   # number a manuscript sentence would quote, so its four predictions go on the record first.
   meta_endpoints_lam1) PREREG="docs/21_meta_training.md" ;;
+  # The inner-loop budget at the headline weight (docs/21 section 15). UNGATED, for the same
+  # reason meta_select_k1/k4/k10 are: it is a selection stage on the development endpoint at
+  # eval_fold: val, and selection is allowed to search. Its predictions are nonetheless committed
+  # in section 15 before it runs -- the gate is about what may be QUOTED, not about honesty.
+  meta_k1_lam1|meta_k4_lam1) PREREG="" ;;
+  # Does `meta` peak at lambda = 1 on a SECOND endpoint (docs/21 section 15)? GATED: this is a
+  # confirmation of a claim the nine-endpoint headline already rests on, and a confirmation whose
+  # predictions are written afterwards confirms nothing -- the same reason meta_fresh_seeds is
+  # gated. hlm_fang is not the development endpoint.
+  meta_lam_curve_hlm) PREREG="docs/21_meta_training.md" ;;
   # Nine endpoints at the re-selected readout (docs/20 section 6). Gated.
   dmpnn_norm_nine)       PREREG="docs/20_graph_readout.md" ;;
   dmpnn_norm_probe)      PREREG="docs/20_graph_readout.md" ;;

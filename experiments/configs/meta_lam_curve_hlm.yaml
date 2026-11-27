@@ -1,0 +1,72 @@
+# DOES `meta` PEAK AT lambda = 1 ON A SECOND ENDPOINT? hlm_fang, lambda in {0.1, 0.3, 10}.
+#
+# WHY THIS EXISTS. "`meta` wants lambda ~ 1 while `joint` wants 3-10" is now a headline claim --
+# it is the reason `docs/21` section 13 ran nine endpoints at lambda = 1 rather than 3, and the
+# reason the pooled figure is +1.054 instead of +0.737. But the CURVE behind it was measured on
+# AqSolDB alone (section 12.1, K = 10, lift = meta - joint on the same cells):
+#
+#   lambda   0.1 -> +1.571 | 1 -> +1.767 | 3 -> +1.330 | 10 -> +0.420 (CI includes zero)
+#
+# Everywhere else there are only TWO points. Section 13's prediction 2 compared lambda = 1 against
+# lambda = 3 on three endpoints and found 1 better on 3 of 3 -- which is consistent with a peak at
+# 1 and equally consistent with a peak anywhere BELOW 1. Two points cannot locate a maximum, and a
+# claim about an argmax resting on one endpoint is the same exposure section 10.1 had when it said
+# the axis was separable over lambda in {0.1, 1} and was wrong outside that range.
+#
+# WHY hlm_fang. It has the LARGEST lift of the nine at lambda = 1 (+2.194, CI [+1.467, +2.918],
+# 9/9 folds) and the steepest measured fall to lambda = 3 (+0.722), so the peak is where it is
+# easiest to resolve against fold noise. It is also cheap -- 234-401 test molecules against
+# AqSolDB's 880-1023 -- which is what lets all three weights run in one window.
+#
+# WITH THE EXISTING CELLS this gives a FIVE-point curve on hlm_fang: 0.1, 0.3, 1, 3, 10. The
+# lambda = 1 and lambda = 3 cells already exist (`meta_endpoints_lam1`, `meta_endpoints`), both at
+# K = 10, both `eval_fold: val`, both with this same `aux_tasks` list, so `prefix(objective)`
+# matches and they may be read beside these (CLAUDE.md pooling rule). This file adds
+# only the three weights nobody has run.
+#
+# THE MATCHED `joint` BASELINE IS IN THIS FILE at every weight, for section 9.1's reason: the
+# selection stage reported a null precisely because its baseline was missing at the weight that
+# mattered.
+#
+# WHAT WOULD FALSIFY THE CLAIM. If lambda = 10 beats lambda = 1 here, "the two regimes have
+# different optima" collapses. If lambda = 0.1 or 0.3 beats lambda = 1, the claim is not wrong but
+# is mis-stated -- it should read "meta wants lambda <= 1" and the nine-endpoint number would be
+# at a weight below its own optimum, i.e. +1.054 would be a LOWER bound. Both outcomes are
+# recorded in `docs/21` section 15 before this runs.
+#
+# NOTHING HERE IS QUOTABLE AS A PAPER NUMBER: `eval_fold: val` throughout, 3 seeds, MLP only.
+#
+# 2 regimes x 3 lambdas x 2 aux x 1 K x 3 splits x 3 seeds = 108 TTT cells over 108 trunks.
+
+name: meta_lam_curve_hlm
+endpoints: [hlm_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [joint, meta]
+aux_weights: [0.1, 0.3, 10.0]
+aux_tasks: [clogp, null_random]
+
+meta_steps: 10
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true
