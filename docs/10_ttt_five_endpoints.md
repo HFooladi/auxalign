@@ -163,7 +163,7 @@ are a few percent. The rule was decided in advance, is applied uniformly, and bo
 | | 1e-2 | −0.30 | +0.21 | **+45.58** | **+213.34** |
 
 Two things. **`null_random` is not merely a null — it is destructive at scale**, reaching +213% of
-baseline. `docs/05` found this for the SSL tasks at large steps; it generalises to any
+baseline. `docs/05` found this for the SSL tasks at large steps; it generalizes to any
 information-free target, and it means "the floor did nothing" is only true inside a step budget.
 And **real tasks have cliffs too**: `tpsa` is the best result in the paper at lr 1e-3/K=10 and
 actively harmful at lr 1e-2/K=10. `aqsoldb`/`clogp` is the robust one, helping across every

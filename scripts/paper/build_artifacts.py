@@ -940,7 +940,7 @@ _AUX_TEX = {
     "mask_atom": "predict the element of masked-out atoms",
     "contrastive": "NT-Xent invariance between two stochastic views",
     "feat_stat_match": "match batch embedding statistics to the train fold",
-    "variance_min": "minimise main-prediction variance across views",
+    "variance_min": "minimize main-prediction variance across views",
     "aug_consistency": "agree between main predictions on two views",
 }
 

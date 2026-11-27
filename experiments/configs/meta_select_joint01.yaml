@@ -3,7 +3,7 @@
 # WHY THIS EXISTS. `docs/21` §7's headline compares meta(lambda=0.1) against joint(lambda=1.0),
 # which moves TWO axes at once -- the inner loop AND the auxiliary weight -- so the +0.76 point
 # lift it reports cannot be attributed to meta-learning alone. MT3 (Bartler et al., AISTATS 2022),
-# the closest comparable paper, makes the comparison the other way: its JT baseline minimises
+# the closest comparable paper, makes the comparison the other way: its JT baseline minimizes
 # *exactly* the loss its meta arm does (L_CE + gamma * L_BYOL, gamma = 0.1) and differs only by
 # having no inner step. That is the comparison this file supplies. See `docs/22` §4.
 #

@@ -12,14 +12,14 @@ What it writes into `--out` (default `deposit/`):
     MANIFEST.sha256     one line per file, `sha256sum -c` compatible
     README.md           what each file is, how it was produced, how to use it
     zenodo.json         draft deposit metadata (title, creators, licence, keywords)
-    folds/              the realised train/val/test assignment per endpoint x split x seed
+    folds/              the realized train/val/test assignment per endpoint x split x seed
     datasets/           one curated CSV per endpoint: SMILES, label, scaffold, all 15 fold columns
     raw/                the checksummed raw input files, byte-for-byte (data/raw/ in the repo)
     DATASETS.md         the data card: sources, licences, units, curation, splits, how to cite
 
 The fold export exists because the availability statement makes a narrower claim than the obvious
 one: curation and the random and scaffold splits are exactly reproducible, but the UMAP-cluster
-split depends on the embedding library's numerics, so a reader is given the realised assignments
+split depends on the embedding library's numerics, so a reader is given the realized assignments
 rather than asked to recreate them.
 
     uv run python scripts/prepare_deposit.py              # manifest + metadata, no fold export
@@ -109,7 +109,7 @@ def sha256_of(path: Path, chunk: int = 1 << 20) -> str:
 
 
 def export_folds(out: Path, *, folds: bool = True, datasets: bool = False) -> list[Path]:
-    """Write the realised fold assignment per (endpoint, split, seed), and/or one curated table per
+    """Write the realized fold assignment per (endpoint, split, seed), and/or one curated table per
     endpoint. One pass over the 135 folds feeds both, so each fold is loaded and pin-checked once.
 
     Folds are SMILES rather than row indices on purpose: an index is only meaningful against one
@@ -226,7 +226,7 @@ def copy_raw(out: Path) -> list[Path]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out", default=str(REPO / "deposit"))
-    ap.add_argument("--folds", action="store_true", help="export the realised fold assignments")
+    ap.add_argument("--folds", action="store_true", help="export the realized fold assignments")
     ap.add_argument(
         "--datasets",
         action="store_true",
@@ -291,7 +291,7 @@ def main() -> int:
     n_in = {d: sum(1 for p in extra if p.parent.name == d) for d in ("folds", "datasets", "raw")}
     if n_in["folds"]:
         readme += [
-            f"| `folds/` | {n_in['folds']} files | realised train/val/test SMILES per "
+            f"| `folds/` | {n_in['folds']} files | realized train/val/test SMILES per "
             "endpoint x split x seed |",
         ]
     if n_in["datasets"]:
@@ -326,7 +326,7 @@ def main() -> int:
         "",
         "Structure curation and the random and scaffold splits are exactly reproducible from the",
         "checksummed raw files at a fixed seed. The UMAP-cluster split depends on the embedding",
-        "library's own numerics, so the realised assignments are deposited rather than left for a",
+        "library's own numerics, so the realized assignments are deposited rather than left for a",
         "reader to recreate.",
         "",
         "## One record per cell",

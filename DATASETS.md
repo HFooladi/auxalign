@@ -87,7 +87,7 @@ All nine endpoints go through one function, `endpoint_from_arrays` in `src/auxal
 
 - Curation and the random and scaffold folds are exact functions of the checksummed raw files and
   the seed.
-- UMAP folds depend on the numerics of the embedding library, so we deposit the realised
+- UMAP folds depend on the numerics of the embedding library, so we deposit the realized
   assignments rather than ask readers to recompute them.
 - All 135 folds (9 endpoints × 3 splits × 5 seeds) are pinned by size and content hash in
   `src/auxalign/data/paper_folds.json`. They are checked by `pytest tests/test_paper_folds.py -m slow`.

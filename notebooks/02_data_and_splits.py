@@ -78,7 +78,7 @@ print(f"{len(ENDPOINTS)} endpoints registered; {len(PAPER_ENDPOINTS)} used in th
 # splits, the scalers — is computed on whatever it leaves behind, so it is the one decision that can
 # invalidate all the others at once.
 #
-# Each record is standardised (largest organic fragment, counterions stripped, neutralised,
+# Each record is standardized (largest organic fragment, counterions stripped, neutralised,
 # stereochemistry removed) and records describing the same structure are then resolved into one. The
 # counterfactual is `curation="raw"`: take the source files exactly as they ship.
 #
@@ -472,7 +472,7 @@ ax.hist(test_train_only, bins=bins, density=True, histtype="step", lw=2.0,
 ax.hist(test_global, bins=bins, density=True, histtype="step", lw=2.0, ls="--",
         color=CATEGORICAL_COLORS[1], label=f"test, global scaler (mean {test_global.mean():+.2f})")
 ax.axvline(0, color="k", lw=0.8, alpha=0.4)
-ax.set_xlabel("standardised solubility")
+ax.set_xlabel("standardized solubility")
 ax.set_ylabel("density")
 ax.set_title("AqSolDB, MW split: a global scaler moves the shift toward zero", loc="left")
 ax.legend(frameon=False, fontsize=8)
@@ -489,7 +489,7 @@ print(f"the global scaler absorbs {100*(1-abs(test_global.mean())/abs(test_train
 # to the aux-task targets — all of them are fit on train alone for the same reason.
 #
 # A second, subtler consequence: because `y` is z-scored on the train fold, every MAE in this project
-# is in **standardised units**. That is why the paper reports ΔMAE as a percentage of each cell's own
+# is in **standardized units**. That is why the paper reports ΔMAE as a percentage of each cell's own
 # unadapted baseline — a percentage is invariant to the scaling, a raw number is not.
 
 # %% [markdown]
@@ -527,7 +527,7 @@ axes[1].hist(log10, bins=45, color=CATEGORICAL_COLORS[2])
 axes[1].set_title(f"log10 target (skew {skew(log10):+.2f})", loc="left", fontsize=9)
 axes[1].set_xlabel(r"$\log_{10}$ CL$_{int}$")
 
-# The mechanism: how concentrated is the squared error an MSE fit is trying to minimise?
+# The mechanism: how concentrated is the squared error an MSE fit is trying to minimize?
 for v, col, lab in [(raw, CATEGORICAL_COLORS[1], "raw"), (log10, CATEGORICAL_COLORS[2], "log10")]:
     d = np.sort((v - v.mean()) ** 2)[::-1]
     axes[2].plot(100 * np.arange(1, len(d) + 1) / len(d), 100 * np.cumsum(d) / d.sum(),

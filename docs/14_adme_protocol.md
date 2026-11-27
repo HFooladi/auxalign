@@ -22,7 +22,7 @@ was originally computed from the "beats a trivial predictor by" column of `docs/
 worked out off-script and cannot be re-derived — the same failure that put the two columns of
 `docs/13` §7.3 on different estimators. It is now `learnability()` in `scripts/paper_results.py`:
 `1 − base_mae / (y_std · mean|y_test|)` on the unadapted anchor model, per fold. Since `y` is stored
-standardised by the train fold, `y_std · mean|y_test|` is exactly the train-mean predictor's error,
+standardized by the train fold, `y_std · mean|y_test|` is exactly the train-mean predictor's error,
 so no retraining is involved. Against `docs/13` §7.1 it gives 35.0 / 29.1 / 33.2 / 22.7 / 14.9%
 versus the pinned 36.4 / 28.9 / 35.0 / 22.7 / 14.5% — within 1.8 points, **identical ranking**, and
 therefore the same +0.80. Every statistic in §8 is rank-based, so the definition change cannot move
@@ -31,7 +31,7 @@ the registered result; it is recorded here so the number has a source.
 `|r|` and learnability are themselves collinear at +0.90 there, so **the two explanations are not
 separable with those endpoints**. `docs/13` §7.1 already concedes the point for
 `clearance_microsome` ("the weakest model … and also the least cLogP-related, so its null is
-over-determined"); the concession generalises to the whole trend. No re-analysis of
+over-determined"); the concession generalizes to the whole trend. No re-analysis of
 `results/paper_main.jsonl` can fix it — it needs endpoints where the two come apart.
 
 The Biogen ADME set (Fang et al. 2023) provides them. Its endpoints are measured on **one molecule

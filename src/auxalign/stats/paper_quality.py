@@ -20,7 +20,7 @@ _TRIVIAL_CACHE: dict = {}
 def trivial_mae(endpoint: str, split: str, seed: int, instance_cap: int | None) -> float:
     """MAE of predicting the TRAIN mean, in raw units, on the rows a cell was scored on.
 
-    `y` is stored standardised by the train fold, so `y_raw - y_mean == y_std * y` and the
+    `y` is stored standardized by the train fold, so `y_raw - y_mean == y_std * y` and the
     train-mean predictor's error is exactly `y_std * mean|y|`. The rows are `sun.eval_rows`, the
     same subsample the cell's `base_mae` was read on -- the full fold when the run was uncapped.
     """
@@ -63,7 +63,7 @@ def learnability(rows, endpoint: str, *, splits, anchor: dict, aux: str) -> floa
 def floor_pass(curves, endpoint: str, aux: str) -> float:
     """Percent of joint trunks whose kept-epoch aux VAL loss beats the trivial-predictor floor.
 
-    For `null_random` this should be ~0: a head that generalised on a noise target would mean the
+    For `null_random` this should be ~0: a head that generalized on a noise target would mean the
     rig leaks. The same computation as `paper_results.section_health`'s `aux<floor` column.
     """
     tk = ("endpoint", "split", "seed", "depth", "branch_depth", "aux", "regime", "aux_weight")

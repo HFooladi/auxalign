@@ -26,7 +26,7 @@ At the headline setting the inner loop is doing its job in 94% of cells. The `lr
 the signature of divergence rather than of a small effect: the **median** cell reduces the loss by
 29.7% while the **mean** is −11.1%, so a minority of cells increase it without bound.
 
-The batch arm minimises far less at the same budget — mean 19.3% against 47.0%, decreasing in 88.4%
+The batch arm minimizes far less at the same budget — mean 19.3% against 47.0%, decreasing in 88.4%
 of cells against 94.4% — which is expected: one step on a whole fold moves each molecule less than
 one step on that molecule alone.
 
@@ -81,7 +81,7 @@ statistic for how much the error falls — ρ = +0.731. Its problem, established
 the loss almost never falls: 4.6%.
 
 For the deployable descriptors the relationship is absent or **negative**: on `clogp`, cells that
-minimise the auxiliary loss harder improve *less*. That is the mechanistic argument for why the
+minimize the auxiliary loss harder improve *less*. That is the mechanistic argument for why the
 selection criterion in this project is gradient **alignment** rather than auxiliary-loss reduction.
 Minimising an unaligned objective is not merely useless, it is mildly counterproductive, and no
 amount of optimising it converts into main-task benefit.

@@ -379,7 +379,7 @@ def main() -> int:
     # them -- see the header. Each answers one question the selection stage left open.
     # ====================================================================================
 
-    # Section 7. MT3's comparison, which is the one we were missing. Its JT baseline minimises
+    # Section 7. MT3's comparison, which is the one we were missing. Its JT baseline minimizes
     # EXACTLY the loss its meta arm does (L_CE + gamma * L_BYOL, gamma = 0.1) and differs only by
     # having no inner step; gamma = 0.1 is our lambda = 0.1 on the same term. `docs/21` section 7's
     # headline instead compared meta(lambda = 0.1) against joint(lambda = 1.0), moving the inner

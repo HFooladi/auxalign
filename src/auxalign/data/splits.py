@@ -27,7 +27,7 @@ DEFAULT_FRAC: Frac = (0.8, 0.1, 0.1)
 # hyperparameters only, so before 2026-10-15 a toolchain upgrade would silently keep serving labels
 # computed under the old one, and a fresh machine would compute different ones -- with nothing on
 # disk to say which happened. The labels are therefore stamped with the toolchain and a hash of the
-# embedded matrix, and a mismatch on load is an error rather than a recompute: the realised folds
+# embedded matrix, and a mismatch on load is an error rather than a recompute: the realized folds
 # are deposited (scripts/prepare_deposit.py) and are the authority, so silently replacing them with
 # a new embedding would detach every result from the folds it was measured on.
 _UMAP_PACKAGES = ("umap-learn", "pynndescent", "numba", "scikit-learn", "numpy")

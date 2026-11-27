@@ -258,7 +258,7 @@ for aux in ["clogp", "atom_count", "null_random"]:
 # training objective is a regularizer here; a real descriptor is a less destructive one than noise.
 # Only 297 of 800 multi-task cells improve on the probe at all.
 #
-# > **The methodological point that generalises:** measuring TTT against *no adaptation* is cheap
+# > **The methodological point that generalizes:** measuring TTT against *no adaptation* is cheap
 # > because it is paired. Measuring it against *any retraining baseline* is not. A paper that reports
 # > the first and asserts the second is over-claiming, by roughly the interval widths above.
 

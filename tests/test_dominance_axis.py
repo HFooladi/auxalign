@@ -84,7 +84,7 @@ def test_dominance_is_split_invariant():
     """
     a = compute_clogp_dominance(["caco2_wang"], split="random")
     b = compute_clogp_dominance(["caco2_wang"], split="logp")
-    # 1e-6, not exact: `y` is stored float32 and standardised with the *train fold* mean/std, which
+    # 1e-6, not exact: `y` is stored float32 and standardized with the *train fold* mean/std, which
     # differs per split. That is an affine map, so the correlation is invariant in exact
     # arithmetic and agrees to float32 rounding in practice.
     assert a["caco2_wang"] == pytest.approx(b["caco2_wang"], abs=1e-6)

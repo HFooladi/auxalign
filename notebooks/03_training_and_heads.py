@@ -173,7 +173,7 @@ axes[0].bar([0, 1], [mae_before, mae_after],
             color=[NEUTRAL, CATEGORICAL_COLORS[0]], width=0.55)
 axes[0].set_xticks([0, 1])
 axes[0].set_xticklabels(["SGD head", "refit head"])
-axes[0].set_ylabel("test MAE (standardised)")
+axes[0].set_ylabel("test MAE (standardized)")
 axes[0].set_title(f"accuracy: {100*(mae_after-mae_before)/mae_before:+.2f}%  on a 91-molecule fold",
                   loc="left", fontsize=9)
 for i, v in enumerate([mae_before, mae_after]):
@@ -421,7 +421,7 @@ axes[0].plot(al, [r[1] for r in rows], "o-", color=CATEGORICAL_COLORS[1], lw=2)
 axes[0].set_xscale("log")
 axes[0].set_yscale("log")
 axes[0].set_xlabel(r"ridge $\lambda$")
-axes[0].set_ylabel("test MAE (standardised)")
+axes[0].set_ylabel("test MAE (standardized)")
 axes[0].set_title("128 train molecules, 512-wide trunk: a tiny ridge is not stability",
                   loc="left", fontsize=9)
 axes[1].axhline(0, color="k", lw=0.8, alpha=0.4)

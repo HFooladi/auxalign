@@ -22,7 +22,7 @@ C --- self-supervised & \texttt{bit\_mlm} & masked-bit modelling on the fingerpr
  & \texttt{mask\_atom} & predict the element of masked-out atoms & graph only & --- &  \\
 D --- output-space & \texttt{aug\_consistency} & agree between main predictions on two views & either & --- &  \\
  & \texttt{feat\_stat\_match} & match batch embedding statistics to the train fold & either & --- &  \\
- & \texttt{variance\_min} & minimise main-prediction variance across views & either & --- &  \\
+ & \texttt{variance\_min} & minimize main-prediction variance across views & either & --- &  \\
 \bottomrule
 \multicolumn{6}{@{}p{0.98\linewidth}@{}}{\footnotesize $^{a}$ \texttt{delaney4} predicts the four terms of Delaney's published ESOL equation jointly --- $\log S = 0.16 - 0.63\,$cLogP$\ -0.0062\,$MW$\ +0.066\,$RotB$\ -0.74\,$AromaticProportion --- rather than one descriptor. It is the ladder's strongest \emph{non-oracle} positive control: on \texttt{esol\_delaney\_exact} the label \emph{is} that equation evaluated on exactly these four terms, so the main and auxiliary Jacobians must span overlapping directions by construction, and Phase~0 requires it to be at least as aligned as \texttt{clogp}. Unlike the oracles it never reads the label, so it stays deployable. Its 4-dimensional target is why the $\hgeom$ split does not apply to it.} \\
 \end{tabular}

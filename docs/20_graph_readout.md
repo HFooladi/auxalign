@@ -517,7 +517,7 @@ misreading of a signed mean, and this section replaces it.
 
 ### 10.1 It is literally the same statistic
 
-`fig:alignment` panel (a) plots `mean_cosine` against the realised improvement, one point per
+`fig:alignment` panel (a) plots `mean_cosine` against the realized improvement, one point per
 fold, through `figures.alignment_rows()`. That function already takes `encoder` as a parameter, and
 the D-MPNN rows carry an **identical record schema** to the MLP rows — the only field either has
 that the other lacks is `pool`. So the comparison needs no new code and no new metric: it is
@@ -570,7 +570,7 @@ caveat, and it was available the whole time in the existing fields.
 
 > The graph encoder's null is **a position on Figure 10(a)'s line, not a departure from it.**
 > Adaptation moves the prediction as far as the alignment warrants; at `norm` the fold-level
-> alignment averages +0.0078 and the realised gain is −0.33%, and both sit where the MLP's
+> alignment averages +0.0078 and the realized gain is −0.33%, and both sit where the MLP's
 > regression predicts. Fitting the auxiliary task better did not remove the gradient — it removed
 > the *agreement between folds about which way the gradient points*.
 
