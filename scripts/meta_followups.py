@@ -46,6 +46,9 @@ FILES = (
     "meta_endpoints",
     "meta_select_k10_lam1",
     "meta_endpoints_lam1",
+    "meta_k1_lam1",
+    "meta_k4_lam1",
+    "meta_lam_curve_hlm",
 )
 
 # §13's four, verbatim. Scored in their own block below §11's six, never folded in.
@@ -56,6 +59,34 @@ PREDICTIONS_13 = {
     4: "on caco2_wang, mdr1_er_fang and ld50_zhu the lift stays in [-1.0, +1.0]",
 }
 NO_ALIGNMENT = ("caco2_wang", "mdr1_er_fang", "ld50_zhu")
+
+# docs/21 section 15's two axes, verbatim, committed before either run started.
+PREDICTIONS_15A = {
+    1: "the K=1 lift is in [-0.2, +0.6] -- there is almost nothing to lift",
+    2: "the K=4 lift is in [+0.4, +1.8]",
+    3: "the lift is monotone increasing in K over {1, 4, 10}, so K=10 stays the argmax",
+    4: "lift per inner step is highest at K=4",
+}
+PREDICTIONS_15B = {
+    1: "the lam=10 lift on hlm_fang is in [-0.5, +0.8] -- decayed to nothing",
+    2: "the lam=0.3 lift on hlm_fang is in [+0.8, +2.6]",
+    3: "lam=1 is the argmax over {0.1, 0.3, 1, 3, 10} on hlm_fang",
+    4: "the hlm_fang curve is single-peaked",
+}
+# Where each (K, lambda=1, aqsoldb) and (hlm_fang, lambda) arm lives. Every file below carries
+# `aux_tasks: [clogp, null_random]`, so `prefix(objective)` matches and they may be read side by
+# side (CLAUDE.md: never pool `joint` cells from files that build a different head prefix).
+K_FILES = {1: "meta_k1_lam1", 4: "meta_k4_lam1", 10: "meta_endpoints_lam1"}
+HLM_FILES = {
+    0.1: "meta_lam_curve_hlm",
+    0.3: "meta_lam_curve_hlm",
+    1.0: "meta_endpoints_lam1",
+    3.0: "meta_endpoints",
+    10.0: "meta_lam_curve_hlm",
+}
+# Isolated cost of the inner loop relative to `joint`, from docs/21 section 5. The wall-clock
+# `secs` column is contended across differently-loaded GPUs and is unusable across arms
+# (section 10.2), so prediction 15A.4 is priced per INNER STEP, which is not contended.
 
 
 def load(name):
@@ -388,6 +419,128 @@ def main() -> int:
                 "  NOTE: `solubility_fang` sits AT its own floor (no measurable cLogP alignment)\n"
                 "  and still lifts; it was not one of §13 prediction 4's three. See §14.4."
             )
+
+    # ===================== docs/21 section 15: the K axis, and the lambda peak elsewhere ========
+    print(f"\n\n{'=' * 26} docs/21 §15A: the inner-loop budget at lambda = 1 {'=' * 26}")
+    kd, kg = {}, {}
+    for k, f in sorted(K_FILES.items()):
+        m = cells(f, "aqsoldb", "meta", 1.0)
+        j = cells(f, "aqsoldb", "joint", 1.0)
+        # Each file trains ONE K (resolved_meta_steps refuses a swept `steps`), so the file
+        # identifies K; the assert keeps a mislabelled file from being read as another K.
+        bad = [r for r in m if r.get("meta_steps") not in (None, k)]
+        if bad:
+            print(
+                f"  K={k}: {f} holds meta_steps={sorted({r.get('meta_steps') for r in bad})}"
+                f" -- WRONG FILE, not scored"
+            )
+            continue
+        if not m or not j:
+            print(f"  K={k:<3} (not present yet: meta={len(m)} joint={len(j)} cells)")
+            continue
+        kd[k] = paired(m, j, "gain_self")
+        kg[k] = (pool(j, value_key="gain_self")["mean"], pool(m, value_key="gain_self")["mean"])
+        print(
+            f"  K={k:<3} joint {kg[k][0]:+6.2f}%  meta {kg[k][1]:+6.2f}%   lift "
+            f"{kd[k]['mean']:+7.3f}  [{kd[k]['ci_lo']:+6.2f},{kd[k]['ci_hi']:+6.2f}]  "
+            f"{kd[k]['n_pos']}/{kd[k]['n']} folds"
+        )
+
+    print(f"\n=== §15A Prediction 1: {PREDICTIONS_15A[1]} ===")
+    v = kd[1]["mean"] if 1 in kd else float("nan")
+    verdicts["15.1"] = _in(v, -0.2, 0.6) + (f" ({v:+.3f})" if np.isfinite(v) else "")
+    print(f"  {verdicts['15.1']}")
+
+    print(f"\n=== §15A Prediction 2: {PREDICTIONS_15A[2]} ===")
+    v = kd[4]["mean"] if 4 in kd else float("nan")
+    verdicts["15.2"] = _in(v, 0.4, 1.8) + (f" ({v:+.3f})" if np.isfinite(v) else "")
+    print(f"  {verdicts['15.2']}")
+
+    print(f"\n=== §15A Prediction 3: {PREDICTIONS_15A[3]} ===")
+    if len(kd) < 3:
+        verdicts["15.3"] = "PENDING"
+    else:
+        ks = sorted(kd)
+        mono = all(kd[a]["mean"] <= kd[b]["mean"] for a, b in zip(ks, ks[1:], strict=False))
+        best = max(ks, key=lambda k: kd[k]["mean"])
+        verdicts["15.3"] = ("HELD" if mono else "FAILED") + (
+            f" (argmax K={best}; " + ", ".join(f"K{k} {kd[k]['mean']:+.3f}" for k in ks) + ")"
+        )
+        print("  reading: FAILED with K=4 at or above K=10 is the USEFUL outcome -- it makes the")
+        print("           recipe ~2.3x cheaper for the same effect (docs/22 recipe item 4).")
+    print(f"  {verdicts['15.3']}")
+
+    print(f"\n=== §15A Prediction 4: {PREDICTIONS_15A[4]} ===")
+    if len(kd) < 3:
+        verdicts["15.4"] = "PENDING"
+    else:
+        per = {k: kd[k]["mean"] / k for k in kd}
+        for k in sorted(per):
+            print(f"    K={k:<3} lift/step {per[k]:+.4f}")
+        b = max(per, key=per.get)
+        verdicts["15.4"] = ("HELD" if b == 4 else "FAILED") + f" (best K={b})"
+    print(f"  {verdicts['15.4']}")
+
+    print(f"\n\n{'=' * 24} docs/21 §15B: is the lambda peak general? (hlm_fang) {'=' * 24}")
+    hd = {}
+    for lam, f in sorted(HLM_FILES.items()):
+        m, j = cells(f, "hlm_fang", "meta", lam), cells(f, "hlm_fang", "joint", lam)
+        if not m or not j:
+            print(f"  lam={lam:<5g} (not present yet: meta={len(m)} joint={len(j)} cells)")
+            continue
+        hd[lam] = paired(m, j, "gain_self")
+        gj = pool(j, value_key="gain_self")["mean"]
+        gm = pool(m, value_key="gain_self")["mean"]
+        print(
+            f"  lam={lam:<5g} joint {gj:+6.2f}%  meta {gm:+6.2f}%   lift {hd[lam]['mean']:+7.3f}"
+            f"  [{hd[lam]['ci_lo']:+6.2f},{hd[lam]['ci_hi']:+6.2f}]  "
+            f"{hd[lam]['n_pos']}/{hd[lam]['n']} folds   [{f}]"
+        )
+    print("  AqSolDB for comparison (§12.1): 0.1 +1.571 | 1 +1.767 | 3 +1.330 | 10 +0.420")
+
+    print(f"\n=== §15B Prediction 1: {PREDICTIONS_15B[1]} ===")
+    v = hd[10.0]["mean"] if 10.0 in hd else float("nan")
+    verdicts["15.5"] = _in(v, -0.5, 0.8) + (f" ({v:+.3f})" if np.isfinite(v) else "")
+    print(f"  {verdicts['15.5']}")
+    if np.isfinite(v) and 1.0 in hd and v > hd[1.0]["mean"]:
+        print("  !! lam=10 BEATS lam=1 -- the different-optima claim collapses (§15.2). Stop and")
+        print("     revisit §12.1, §13 and §14's choice of weight before quoting anything.")
+
+    print(f"\n=== §15B Prediction 2: {PREDICTIONS_15B[2]} ===")
+    v = hd[0.3]["mean"] if 0.3 in hd else float("nan")
+    verdicts["15.6"] = _in(v, 0.8, 2.6) + (f" ({v:+.3f})" if np.isfinite(v) else "")
+    print(f"  {verdicts['15.6']}")
+
+    print(f"\n=== §15B Prediction 3: {PREDICTIONS_15B[3]} ===")
+    if len(hd) < 5:
+        verdicts["15.7"] = f"PENDING ({len(hd)}/5 weights)"
+    else:
+        best = max(hd, key=lambda L: hd[L]["mean"])
+        verdicts["15.7"] = ("HELD" if best == 1.0 else "FAILED") + f" (argmax lam={best:g})"
+        if best < 1.0:
+            print(
+                "  reading: FAILED LOW means the claim is MIS-STATED, not wrong -- it should read"
+            )
+            print('           "meta wants lambda <= 1", and §14\'s +1.054 is then a LOWER bound.')
+    print(f"  {verdicts['15.7']}")
+
+    print(f"\n=== §15B Prediction 4: {PREDICTIONS_15B[4]} ===")
+    if len(hd) < 5:
+        verdicts["15.8"] = f"PENDING ({len(hd)}/5 weights)"
+    else:
+        xs = sorted(hd)
+        ys = [hd[L]["mean"] for L in xs]
+        top = ys.index(max(ys))
+        uni = all(ys[i] <= ys[i + 1] for i in range(top)) and all(
+            ys[i] >= ys[i + 1] for i in range(top, len(ys) - 1)
+        )
+        verdicts["15.8"] = (
+            ("HELD" if uni else "FAILED")
+            + " ("
+            + ", ".join(f"{L:g}:{y:+.2f}" for L, y in zip(xs, ys, strict=True))
+            + ")"
+        )
+    print(f"  {verdicts['15.8']}")
 
     print("\n=== Verdicts ===")
     # Section 11 keys its predictions by int (1-6) and section 13 by string ("13.1"), so a bare
