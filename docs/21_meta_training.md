@@ -1494,3 +1494,126 @@ ungated, exactly as `meta_select_k1/k4/k10` were. Axis B is a **confirmation** o
 headline already rests on, so it is gated on this document. Neither changes the §14 headline: that
 number is at K=10 and λ=1 and stands whatever the curves around it look like. What they can change
 is the *recommended recipe* (axis A) and whether +1.054 is a point estimate or a floor (axis B).
+
+## 16. §15 scored: the K ordering is real; the λ "peak" is a plateau and my prediction was wrong
+
+Scored 2026-11-29 from the three arms merged clean (36 + 36 + 108 rows, 0 duplicate keys, all nine
+shards `exit 0`). Six of the eight predictions held. **The two that failed, failed because I
+over-specified them**, and the correction matters more than the six that held.
+
+### 16.1 Axis A: the K ordering is resolved, and K=10 is genuinely the argmax
+
+| K | `joint` gain | `meta` gain | lift | CI | folds + | lift/step |
+|---|---|---|---|---|---|---|
+| 1 | +0.26% | +0.28% | **+0.023** | [−0.01, +0.05] | 6/9 | 0.0235 |
+| 4 | +2.16% | +2.93% | **+0.770** | [+0.32, +1.19] | 7/9 | 0.1925 |
+| 10 | +7.39% | +9.16% | **+1.767** | [+0.55, +2.96] | 6/9 | 0.1767 |
+
+All four predictions held: K=1 in [−0.2, +0.6] (+0.023), K=4 in [+0.4, +1.8] (+0.770), monotone in
+K, and lift-per-step highest at K=4.
+
+**And unlike the λ axis below, the ordering survives the sharper test.** Pairing the two lifts on
+the same folds rather than comparing intervals that each contain their own baseline's noise:
+
+| comparison | difference | CI | folds + |
+|---|---|---|---|
+| lift(K=10) − lift(K=4) | **+0.997** | [+0.066, +1.868] | 7/9 |
+| lift(K=4) − lift(K=1) | **+0.747** | [+0.319, +1.141] | 7/9 |
+| lift(K=10) − lift(K=1) | **+1.743** | [+0.557, +2.913] | 6/9 |
+
+Both steps exclude zero. So **the divergence from the literature is real and is not an artifact of
+having selected K at λ=0.1** — which was the whole reason for the arm. MT3 uses $M{=}1$, PointMAC 1,
+MTTT 4, Point-TTA 5; at the weight this regime actually prefers, $K{=}1$ buys **1.3%** of K=10's
+lift and $K{=}4$ buys **43.6%**.
+
+**There is no cheap recipe, and prediction 4 is weaker than it looks.** K=4's lift-per-step beats
+K=10's by only 9% (0.1925 against 0.1767), and it delivers 43.6% of the effect for 40% of the inner
+steps. The relation is close to proportional in this range, so K is a budget dial, not a free lunch:
+K=4 is the honest *budget* option, K=10 the *effect* option, and nothing here recommends K=1.
+
+**The edge is still unbracketed, and "argmax" means argmax over $\{1,4,10\}$.** The trend is
+monotone up to the edge, so K=20 could be higher still; §15.1 declined it at ~15× `joint` in
+training cost. That caveat was recorded before the run and stands unchanged after it.
+
+### 16.2 Axis B: both failed predictions, and why the failure is mine
+
+`hlm_fang`, the full five-point curve, each lift against its own matched `joint` at the same λ:
+
+| λ | `joint` gain | `meta` gain | lift | CI | folds + |
+|---|---|---|---|---|---|
+| 0.1 | +3.37% | +6.29% | **+2.914** | [+2.44, +3.38] | 9/9 |
+| 0.3 | +4.43% | +6.30% | +1.869 | [+0.97, +2.61] | 8/9 |
+| 1 | +3.69% | +5.88% | +2.194 | [+1.47, +2.92] | 9/9 |
+| 3 | +4.68% | +5.40% | +0.722 | [+0.12, +1.30] | 7/9 |
+| 10 | +4.46% | +4.98% | +0.524 | [−0.27, +1.21] | 6/9 |
+
+Predictions 1 and 2 held (λ=10 at +0.524 in [−0.5, +0.8]; λ=0.3 at +1.869 in [+0.8, +2.6]).
+**Predictions 3 and 4 failed:** the nominal argmax is λ=0.1, not λ=1, and the curve is not
+single-peaked (it dips at 0.3 and rises again at 1).
+
+**But the registered reading of that failure does not survive the sharper test, and I am not
+claiming it.** §15.2 said that if λ=0.1 or 0.3 won, the claim was "mis-stated rather than wrong",
+should read "`meta` wants λ ≤ 1", and §14's +1.054 would then be a **lower bound**. The trigger
+fired. The conclusion does not. Pairing the lifts on the same folds:
+
+| comparison | difference | CI | folds + | reading |
+|---|---|---|---|---|
+| `hlm_fang` lift(0.1) − lift(1) | +0.720 | **[−0.352, +1.780]** | 5/9 | **not resolved** |
+| `hlm_fang` lift(0.1) − lift(0.3) | +1.045 | [+0.021, +2.165] | 5/9 | barely excludes zero, 5/9 |
+| `hlm_fang` lift(0.3) − lift(1) — the "dip" | −0.326 | **[−1.301, +0.699]** | 4/9 | **noise** |
+| `hlm_fang` lift(1) − lift(3) | **+1.473** | [+0.572, +2.351] | 7/9 | **resolved** |
+| `hlm_fang` lift(3) − lift(10) | +0.198 | [−0.619, +1.151] | 4/9 | not resolved |
+| `aqsoldb` lift(0.1) − lift(1) | −0.196 | **[−1.763, +1.382]** | 5/9 | **not resolved** |
+
+So λ=0.1 is **not** measurably better than λ=1 on `hlm_fang` (5 of 9 folds, CI spanning zero), the
+non-single-peakedness is a 4-of-9 noise artifact, and on AqSolDB the same comparison points the
+*other* way and is equally unresolved. **The honest statement is a plateau, not a peak:**
+
+> `meta`'s lift is **flat over λ ∈ [0.1, 1]** — two endpoints disagree about the argmax inside that
+> range and neither can resolve it — and **falls off above λ=1**, which *is* resolved
+> (`hlm_fang` +1.473, CI excluding zero, 7/9 folds; AqSolDB's curve does the same). `joint` prefers
+> 3–10. λ=1 sits at the **top edge of meta's plateau**, so §14's +1.054 is a fair estimate of the
+> effect there — **not** a demonstrated floor.
+
+**The failure is a pre-registration error of a kind this document has already recorded once.**
+`docs/19` §11.1's lesson was to register intervals, not one-sided thresholds. I registered an
+**argmax over five points**, which is a *point* claim wearing a selection's clothes, against an
+axis whose per-λ CIs are ~±1 point wide while the differences between neighbours are ~0.3–1.0. No
+amount of data at 9 folds was going to resolve it, and I should have registered "the argmax lies in
+λ ∈ [0.1, 1]" — which is what the data says, and which both endpoints satisfy. Predictions 1 and 2
+were intervals and both held; the two that were point claims both failed. That is the lesson, not
+the λ axis.
+
+### 16.3 A dissociation that protects §14.3 from being over-read
+
+§14.3 fitted the lift against the endpoint's own `joint` gain **across endpoints** at fixed λ and K:
+slope +0.253 points per point, Spearman +0.917. It would be easy to read that as a law about the
+lift in general. **Along λ, within one endpoint, it does not hold at all.** On `hlm_fang` the
+`joint` gain is nearly flat across the five weights (+3.37 to +4.68, a 1.4× spread) while the lift
+moves from +0.524 to +2.914 — a **5.6× spread** — and the largest lift sits at the λ where `joint`
+is *weakest*, which is the opposite sign. §14.3's regression is a **cross-endpoint** relation about
+how much alignment an endpoint has, not a statement that a bigger baseline implies a bigger lift
+along any axis. The K axis in §16.1 is the third behaviour again: there base and lift rise together,
+because K moves both.
+
+**One gate asymmetry supports that reading.** Every `meta` cLogP setting in this arm passes the
+health gate outright, while `joint` fails `main_val_falls` at 7 of 9 cells at both λ=0.1 and λ=0.3
+(and passes at λ=10). At low λ the `joint` trunk is the less well-trained of the two, and part of
+meta's large low-λ lift is it not having that problem. cLogP generalizes in 100% of cells at every
+weight and `null_random` in 0%, so the discriminating check is clean throughout.
+
+### 16.4 What changes, and what does not
+
+**Unchanged:** §14's headline. +1.054 pooled over nine endpoints [+0.778, +1.333] is measured at
+K=10 and λ=1, both of which these arms confirm are defensible choices — K=10 is the resolved argmax
+over the grid, and λ=1 is inside the plateau. The recommendation against the transport run is also
+unchanged.
+
+**Changed:** the λ claim is narrowed from "`meta`'s optimum is λ=1" to "`meta`'s optimum is a
+plateau over λ ∈ [0.1, 1], falling off above 1". Any sentence that named λ=1 as the optimum should
+name the plateau instead — the difference matters because it means `meta` is *insensitive* to λ over
+a decade, which is a more useful property than a sharp optimum and a weaker claim than the one I
+registered.
+
+**Still open and deliberately not run:** K=20 (unbracketed edge, ~15× cost); whether the plateau's
+left edge extends below λ=0.1; and the D-MPNN, which cannot run the regime at all (§8).

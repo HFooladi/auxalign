@@ -25,8 +25,9 @@ from collections import defaultdict
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from meta_select import paired  # noqa: E402  -- the same pairing and CI used for §6
+from meta_select import _pkey, paired  # noqa: E402  -- the same pairing and CI used for §6
 
+from auxalign.stats.clustered import cluster_bootstrap_ci  # noqa: E402
 from auxalign.stats.pooled import pool  # noqa: E402
 
 # Verbatim from `docs/21` §11, committed before the runs started.
@@ -541,6 +542,51 @@ def main() -> int:
             + ")"
         )
     print(f"  {verdicts['15.8']}")
+
+    # ===================== section 16: the SHARPER test both axes needed =======================
+    # A per-lambda (or per-K) CI contains its own baseline's fold noise, so comparing two of them
+    # by eye asks whether two noisy intervals overlap -- not whether the DIFFERENCE is resolved.
+    # Pairing the two lifts on the same (split, seed) folds answers the second question, and on
+    # the lambda axis it reverses the verdict a nominal argmax suggests (docs/21 §16.2).
+    def _lift_by_fold(name, ep, lam):
+        m = {_pkey(r): r for r in cells(name, ep, "meta", lam)}
+        j = {_pkey(r): r for r in cells(name, ep, "joint", lam)}
+        return {u: m[u]["gain_self"] - j[u]["gain_self"] for u in sorted(set(m) & set(j))}
+
+    def _pairdiff(a, b, label):
+        both = sorted(set(a) & set(b))
+        if len(both) < 2:
+            print(f"  {label:<38} (needs 2+ shared folds, have {len(both)})")
+            return
+        d = np.array([a[u] - b[u] for u in both], dtype=float)
+        lo, hi = cluster_bootstrap_ci(d, [str(u) for u in both])
+        res = "resolved" if (lo > 0 or hi < 0) else "NOT resolved"
+        print(
+            f"  {label:<38}{d.mean():+8.3f}  [{lo:+7.3f},{hi:+7.3f}]  "
+            f"{int((d > 0).sum())}/{len(d)}  {res}"
+        )
+
+    print(f"\n\n{'=' * 22} docs/21 §16: is each ordering RESOLVED, paired per fold? {'=' * 22}")
+    KL = {k: _lift_by_fold(f, "aqsoldb", 1.0) for k, f in sorted(K_FILES.items())}
+    if all(KL.values()):
+        print("  §16.1 the K axis (AqSolDB, lambda=1):")
+        _pairdiff(KL[10], KL[4], "lift(K=10) - lift(K=4)")
+        _pairdiff(KL[4], KL[1], "lift(K=4)  - lift(K=1)")
+        _pairdiff(KL[10], KL[1], "lift(K=10) - lift(K=1)")
+
+    HL = {lam: _lift_by_fold(f, "hlm_fang", lam) for lam, f in sorted(HLM_FILES.items())}
+    if all(HL.values()):
+        print("\n  §16.2 the lambda axis (hlm_fang), where the nominal argmax is lambda=0.1:")
+        _pairdiff(HL[0.1], HL[1.0], "lift(0.1) - lift(1)")
+        _pairdiff(HL[0.1], HL[0.3], "lift(0.1) - lift(0.3)")
+        _pairdiff(HL[0.3], HL[1.0], "lift(0.3) - lift(1)  [the 'dip']")
+        _pairdiff(HL[1.0], HL[3.0], "lift(1)   - lift(3)")
+        _pairdiff(HL[3.0], HL[10.0], "lift(3)   - lift(10)")
+        print(
+            "  => flat over lambda in [0.1, 1], falling off ABOVE 1. The argmax inside the\n"
+            "     plateau is NOT resolved, and AqSolDB's same comparison points the other way,\n"
+            "     so §15B predictions 3-4 failed because an ARGMAX is a point claim (§16.2)."
+        )
 
     print("\n=== Verdicts ===")
     # Section 11 keys its predictions by int (1-6) and section 13 by string ("13.1"), so a bare
