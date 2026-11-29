@@ -1236,6 +1236,16 @@ Scored 2026-11-27 from `results/meta_endpoints_lam1.jsonl` — 324 cells, 324 tr
 keys — by `scripts/meta_followups.py`, whose `PREDICTIONS_13` reproduces §13's four verbatim. One
 command reruns everything in §12 and §14: `./scripts/meta_followups.sh`.
 
+> **CONFIRMED AT THE PAPER'S PROTOCOL (§19.2, 2026-11-29).** Every number in this section is a
+> *validation*-fold measurement at 3 seeds. §17's transport arm reran all nine endpoints on **test**
+> folds at **5 seeds**, and the headline replicates: **+0.907 [+0.675, +1.153]**, 9/9 endpoints
+> positive, 103/135 folds, with the `null_random` objective control at −0.020 and
+> Spearman(validation lift, test lift) = **+0.900**. The 270 retrained `joint` cells reproduce
+> `paper_main_full`/`paper_adme_full` **bitwise**. §19.3 adds the check this section never made —
+> the gain survives as a **−0.904% [−1.538, −0.230]** lower *absolute* post-TTT MAE, so it is not an
+> artifact of normalizing by each arm's own base. §19 holds the quotable numbers; these are the
+> selection-stage ones.
+
 **The reproducibility check first, because §13 said it gates everything below it.** AqSolDB's
 `meta`, $\lambda=1$ cells in this file against the same cells in `meta_select_k10_lam1`, over the
 9 shared (split, seed) pairs:
@@ -1606,8 +1616,9 @@ weight and `null_random` in 0%, so the discriminating check is clean throughout.
 
 **Unchanged:** §14's headline. +1.054 pooled over nine endpoints [+0.778, +1.333] is measured at
 K=10 and λ=1, both of which these arms confirm are defensible choices — K=10 is the resolved argmax
-over the grid, and λ=1 is inside the plateau. The recommendation against the transport run is also
-unchanged.
+over the grid, and λ=1 is inside the plateau. ~~The recommendation against the transport run is
+also unchanged.~~ **Withdrawn (§17.1): that recommendation rested on a cost figure I had derived
+rather than measured, and the arm cost ~10–17 GPU-h, not 25–75. It ran; see §19.**
 
 **Changed:** the λ claim is narrowed from "`meta`'s optimum is λ=1" to "`meta`'s optimum is a
 plateau over λ ∈ [0.1, 1], falling off above 1". Any sentence that named λ=1 as the optimum should
@@ -1617,6 +1628,23 @@ registered.
 
 **Still open and deliberately not run:** K=20 (unbracketed edge, ~15× cost); whether the plateau's
 left edge extends below λ=0.1; and the D-MPNN, which cannot run the regime at all (§8).
+
+> **NARROWED TWICE OVER BY §19.4–19.5 (2026-11-29).** Two corrections, and the second is the
+> important one.
+>
+> *The plateau is wider than this section could see.* λ ∈ {0.01, 0.03} had not been measured when
+> this was written. In $G_\text{self}$ the plateau extends down to **at least 0.03**, whose +3.473
+> is the largest value anywhere on the AqSolDB curve — though it is **not resolved** against either
+> λ=0.1 or λ=1 pairwise, so there is no claimable peak there either, and §16.2's lesson lands a
+> third time.
+>
+> *The λ conclusions in this section are stated in the wrong metric.* $G_\text{self}$ normalizes by
+> each arm's **own** base, and λ moves the base — `meta`'s base is 4.8% worse than `joint`'s at
+> λ=0.01 and slightly better at λ=1. Read in post-TTT **absolute** MAE, the λ axis has a single
+> resolved optimum at **λ=1** (−0.0269 [−0.0340, −0.0202]), and at λ=0.01 the sign **reverses**
+> (+0.0254: a +1.664 relative lift on a worse trunk). So "a plateau over [0.1, 1]" is a statement
+> about a per-arm-normalized ratio, not about which λ to pick. λ=1 remains the right choice and λ=10
+> remains wrong; everything this section says to the left of 0.1 should be read in §19.5 instead.
 
 ## 17. Pre-registered: the transport run, and a cost figure I got wrong four times
 
@@ -1738,3 +1766,228 @@ needs**.
 4. **The auxiliary head's drift at λ=0.01, `aux_loss_val / aux_floor_val`, is in $[0.30, 0.70]$** —
    between λ=1's 0.272 and λ=0's 0.678. This tests §9.3's anchor mechanism directly rather than only
    its consequence, and it is the prediction most likely to be informative if 1–3 come out flat.
+
+---
+
+## 19. §§17–18 scored: the transport holds on all five; the λ edge failed three of four, and the metric made the peak
+
+Scored 2026-11-29 from `results/meta_transport.jsonl` (540 cells, 540 trunks) and
+`results/meta_lam_edge.jsonl` (72 cells, 72 trunks), both merged with **0 duplicate keys** and all
+eight shards `exit 0`. `scripts/meta_followups.py` reproduces §17's five and §18's four predictions
+verbatim as `PREDICTIONS_17` / `PREDICTIONS_18`. The eighteen earlier verdicts (§§11, 13, 15) came
+back byte-identical, which is the regression test that the new blocks did not disturb the old ones.
+
+**Five of nine predictions held. The four failures are all in §18, and they failed *upward* — which
+turned out to be a measurement artifact of my own choice of metric, not a property of λ.**
+
+### 19.1 The determinism gate, which had to pass before anything else was read
+
+```
+determinism gate vs paper_main_full/paper_adme_full (270 joint cells):
+  max |d base_mae| 0.000e+00, max |d delta_mae| 0.000e+00  -> EXACT
+```
+
+All **270** retrained `joint` cells reproduce the paper's existing ones **bitwise**, on both
+`base_mae` and `delta_mae`, across 9 endpoints × 3 splits × seeds 0–4 × 2 aux tasks. This is the
+strongest provenance statement available in the series: the transport's baseline is not *comparable
+to* the paper's baseline, it **is** the paper's baseline, recomputed from scratch in a different
+config and landing on the same bits. §9.1's lesson — a missing baseline is how a confound hides — is
+satisfied inside a single file, with no pooling argument and no appeal to the prefix rule.
+
+It also retires a standing worry. CLAUDE.md records that a `joint` trunk depends on the config's aux
+head prefix, and that two files disagreeing on it are not poolable; here the prefix matched *and the
+result confirms it empirically* rather than by inspection of the YAML.
+
+### 19.2 §17: all five predictions held
+
+| endpoint | `joint` | `meta` | lift | CI | folds |
+|---|---|---|---|---|---|
+| `aqsoldb` | +7.09 | +8.58 | **+1.494** | [+0.64, +2.38] | 11/15 |
+| `lipophilicity` | +4.89 | +7.42 | **+2.528** | [+2.06, +3.01] | 15/15 |
+| `hlm_fang` | +3.65 | +5.25 | **+1.604** | [+1.07, +2.14] | 14/15 |
+| `rlm_fang` | +3.48 | +4.98 | **+1.508** | [+0.96, +2.06] | 14/15 |
+| `solubility_fang` | +1.32 | +1.61 | +0.280 | [−0.25, +0.85] | 9/15 |
+| `clearance_microsome` | +1.09 | +1.64 | +0.552 | [−0.25, +1.21] | 11/15 |
+| `caco2_wang` | +0.76 | +0.90 | +0.132 | [−0.27, +0.51] | 10/15 |
+| `mdr1_er_fang` | +0.21 | +0.22 | +0.005 | [−0.32, +0.31] | 7/15 |
+| `ld50_zhu` | +0.17 | +0.23 | +0.056 | [−0.28, +0.31] | 12/15 |
+| **pooled** | | | **+0.907** | **[+0.675, +1.153]** | **103/135** |
+
+1. **Pooled lift in [+0.6, +1.6] — HELD at +0.907** [+0.675, +1.153]. Registered on §14.3's
+   cross-endpoint regression, which predicted +1.080 out of sample from test-fold `joint` bases; the
+   validation-fold value was +1.054. The test-fold number is ~14% below the validation one, inside
+   the interval and in the direction a fold-type shift predicts.
+2. **Positive on ≥ 6 of 9 — HELD at 9/9.** The two I named as coin-flips (`ld50_zhu` +0.056,
+   `mdr1_er_fang` +0.005) came out positive but indistinguishable from zero, which is what their
+   near-zero `joint` bases predict.
+3. **The `null_random` *objective* control in [−0.5, +0.5] — HELD at −0.020** [−0.143, +0.100],
+   63/135 folds positive. The specificity result replicates at the paper's protocol: validation gave
+   −0.037. This was the arm's load-bearing control — a failure high would have meant the lift is the
+   inner loop's regularization rather than alignment, and nothing else could have been quoted.
+4. **`caco2_wang`, `mdr1_er_fang`, `ld50_zhu` each in [−1.0, +1.0] — HELD, HELD, HELD.** §12.3's
+   narrowed claim survives the move to test folds: meta multiplies an alignment, it does not
+   manufacture one where the auxiliary gradient is orthogonal.
+5. **Spearman(validation lift, test lift) over the nine in [+0.5, +1.0] — HELD at ρ = +0.900**
+   (p = 0.0009). The per-endpoint *pattern* transports, not merely the pooled mean — so the
+   validation-fold selection work in §§7–16 was not selecting on fold-type noise.
+
+Health gate as required before any of the above was read: `clogp` passes `aux_generalizes` at 99%
+(`joint`) and 100% (`meta`), `null_random` fails it at 0%. The `FAIL` verdicts come from the 100%
+bar on `main_val_falls` at 93–96%, the established pattern rather than a defect.
+
+### 19.3 The check I did not register, and which is what makes §17 quotable
+
+$G_\text{self} = -100 \cdot \Delta\text{MAE} / \text{base MAE}$ is normalized by **each arm's own
+base**. Two arms whose trunks differ therefore have different denominators, and a worse-trained
+trunk with more headroom can post a larger *relative* gain while ending at a worse *absolute* error.
+Nothing in §17's five predictions tested for that, so I checked it before writing this section.
+
+Post-TTT MAE, `meta` minus `joint`, paired on the same 135 folds:
+
+| endpoint | `joint` base | `meta` base | `joint` adapted | `meta` adapted | Δ adapted | CI | |
+|---|---|---|---|---|---|---|---|
+| `aqsoldb` | 1.1263 | 1.1096 | 1.0515 | 1.0197 | **−0.0317** | [−0.0436, −0.0204] | meta lower |
+| `lipophilicity` | 0.6747 | 0.6772 | 0.6416 | 0.6269 | **−0.0147** | [−0.0214, −0.0085] | meta lower |
+| `rlm_fang` | 0.4812 | 0.4789 | 0.4646 | 0.4551 | **−0.0095** | [−0.0163, −0.0029] | meta lower |
+| `hlm_fang` | 0.4071 | 0.4042 | 0.3924 | 0.3831 | **−0.0092** | [−0.0136, −0.0043] | meta lower |
+| `clearance_microsome` | 0.4289 | 0.4240 | 0.4245 | 0.4174 | −0.0071 | [−0.0149, +0.0002] | — |
+| `solubility_fang` | 0.3853 | 0.3885 | 0.3803 | 0.3824 | +0.0021 | [−0.0034, +0.0075] | — |
+| `ld50_zhu` | 0.5423 | 0.5438 | 0.5412 | 0.5427 | +0.0016 | [−0.0111, +0.0138] | — |
+| `caco2_wang` | 0.4012 | 0.4043 | 0.3982 | 0.4010 | +0.0027 | [−0.0065, +0.0140] | — |
+| `mdr1_er_fang` | 0.4176 | 0.4221 | 0.4167 | 0.4211 | +0.0044 | [−0.0024, +0.0133] | — |
+
+**Pooled relative change in adapted MAE: −0.904% [−1.538, −0.230], 86 of 135 folds lower.** The CI
+excludes zero. Four endpoints are individually resolved in `meta`'s favour, five are not resolved,
+and **none is resolved in `joint`'s favour**.
+
+Two things this establishes that §17's own predictions do not. The bases are near-identical
+everywhere (`meta` 1.1096 against `joint` 1.1263 on `aqsoldb`, 0.4042 against 0.4071 on `hlm_fang`),
+so at λ=1 the lift is **not** a handicap being undone — the two regimes start from the same place
+and `meta` ends lower. And the +0.907 $G_\text{self}$ lift corresponds to a real ≈0.9% lower
+absolute error, which is the form a manuscript sentence would need.
+
+### 19.4 §18: three of four failed, and the direction was up
+
+| λ | `joint` | `meta` | lift | CI | folds | aux/floor |
+|---|---|---|---|---|---|---|
+| 0 (§9.3) | — | — | −1.278 | — | 0/9 | 0.678 |
+| **0.01** | +6.26 | +7.92 | **+1.664** | [−0.24, +3.73] | 7/9 | 0.453 |
+| **0.03** | +5.82 | +9.29 | **+3.473** | [+2.24, +4.75] | 9/9 | 0.380 |
+| 0.1 | +6.58 | +8.15 | +1.571 | — | — | 0.310 |
+| 1 | +7.39 | +9.16 | +1.767 | — | — | 0.264 |
+| 3 | +7.62 | +8.95 | +1.330 | — | — | 0.252 |
+| 10 | +8.06 | +8.48 | +0.420 | — | — | 0.257 |
+
+1. **λ=0.03 in [+0.5, +2.0] — FAILED at +3.473.** Nearly double the plateau, 9/9 folds.
+2. **λ=0.01 in [−1.5, +1.5] — FAILED at +1.664**, above the interval rather than below it.
+3. **lift(0.1) − lift(0.01) in [0, +3.0] — FAILED at −0.093** [−2.408, +2.072], not resolved.
+4. **aux/floor at λ=0.01 in [0.30, 0.70] — HELD at 0.453.**
+
+I had registered all three failures on the assumption that the plateau's left edge lies somewhere in
+(0, 0.1) and that the collapse toward λ=0's −1.278 would be visible by 0.01. Both halves were wrong:
+the lift at 0.01 is still strongly positive, and 0.03 is the largest value anywhere on the curve.
+
+**But the apparent peak is not resolved.** Paired per fold, in the only form §16.2 showed this axis
+admits:
+
+```
+lift(0.03) - lift(0.1)     +1.902  [-0.120, +3.871]  6/9  not resolved
+lift(0.03) - lift(1)       +1.706  [-0.238, +3.531]  6/9  not resolved
+lift(0.03) - lift(0.01)    +1.809  [+0.128, +3.951]  6/9  RESOLVED
+lift(0.03) - lift(3)       +2.143  [+0.228, +4.238]  6/9  RESOLVED
+lift(0.01) - lift(0.1)     +0.093  [-2.072, +2.408]  4/9  not resolved
+```
+
+So λ=0.03 is resolved above λ=0.01 and above λ=3, and **not** resolved against either λ=0.1 or λ=1 —
+the plateau's interior. This is §16.2's lesson arriving a third time: a point estimate that nearly
+doubles its neighbours still does not survive a paired test when the per-fold spread is this wide.
+**There is no claimable peak at λ=0.03.** What is claimable is that the plateau extends at least down
+to 0.03, which is further left than §16 concluded, and that λ=0.01 is the first λ whose own CI
+includes zero.
+
+### 19.5 Why §18's predictions failed: the metric made the peak
+
+Predictions 1–3 were all registered on $G_\text{self}$, and §19.3's check applied to the λ axis
+explains the whole shape. Post-TTT MAE on the same folds:
+
+| λ | `joint` adapted | `meta` adapted | Δ adapted | CI | |
+|---|---|---|---|---|---|
+| 0.01 | 1.0067 | 1.0321 | **+0.0254** | [−0.0057, +0.0639] | not resolved, sign **reversed** |
+| 0.03 | 1.0147 | 1.0039 | −0.0108 | [−0.0326, +0.0137] | not resolved |
+| 0.1 | 1.0099 | 0.9943 | −0.0156 | [−0.0388, +0.0098] | not resolved |
+| **1** | 0.9917 | **0.9648** | **−0.0269** | **[−0.0340, −0.0202]** | **meta lower** |
+| 3 | 0.9969 | 0.9737 | −0.0232 | [−0.0356, −0.0117] | meta lower |
+| 10 | 0.9854 | 0.9863 | +0.0009 | [−0.0122, +0.0149] | not resolved |
+
+The two curves disagree, and the disagreement is systematic. In $G_\text{self}$ the apparent optimum
+drifts **left** to 0.03; in adapted MAE the best value is **λ=1**, it is the largest in magnitude,
+and it is one of only two λ resolved at all. At λ=0.01 the sign **reverses**: a +1.664 relative lift
+corresponds to an adapted MAE **0.0254 worse** than `joint`'s.
+
+The mechanism is in the base columns. `meta`'s base at λ=0.01 is 1.1233 against `joint`'s 1.0722 —
+4.8% worse — and at λ=0.03 it is 1.1061 against 1.0758, 2.8% worse, while at λ=1 it is 1.0584
+against 1.0684, slightly *better*. At small λ the trunk anchor is weak, `meta` trains a worse trunk
+(and trains it longer: `best_epoch` 25.6 at λ=0.01 against 16.4 at λ=1), TTT then recovers more of
+the ground it lost, and $G_\text{self}$ — dividing by that inflated base — reads the recovery as a
+larger gain. The absolute error never gets there.
+
+**The lesson, which generalizes past this axis:** a per-arm-normalized gain is a *diagnostic*, not a
+model-selection criterion across arms whose bases differ. It is the $\Delta$MAE analogue of the rule
+CLAUDE.md already states for cosines — never compare a raw cosine across runs whose trunks differ —
+and of the `instance_cap` and refit traps, where the instruction is likewise to diagnose with a
+quantity the nuisance parameter cannot reach. Every λ comparison in §§9, 15, 16 and 18 was made in
+$G_\text{self}$, and §16's λ conclusions are the ones affected. It also explains, retroactively, why
+the λ axis has resisted resolution across three attempts while the K axis resolved immediately:
+along K all arms share λ=1 and therefore comparable bases, while λ moves the base itself.
+
+### 19.6 The anchor mechanism, which is the one §18 prediction that held
+
+`aux_loss_val / aux_floor_val` for `meta`, across the full curve: **0.678** (λ=0, §9.3), 0.453,
+0.380, 0.310, 0.264, 0.252, 0.257 at λ = 0.01, 0.03, 0.1, 1, 3, 10. Monotone decreasing and
+saturating near 0.25 — the auxiliary head is held progressively closer to a real fit on the auxiliary
+task as λ grows, exactly the mechanism §9.3 proposed from the λ=0 collapse, now measured over three
+orders of magnitude rather than inferred from one endpoint.
+
+This is the sharpest thing §18 produced, and it is worth noting *why*: prediction 4 was the only one
+of the four registered on a quantity that is not normalized per arm.
+
+### 19.7 What changes in the earlier sections
+
+**§14's headline is unchanged and is now confirmed at the paper's protocol.** +1.054 on validation
+folds becomes **+0.907 [+0.675, +1.153]** on test folds at 5 seeds, 9/9 endpoints positive, with the
+`null_random` objective control at −0.020 and the per-endpoint pattern transporting at ρ = +0.900.
+The determinism gate is EXACT. This is the first number in the series that may be quoted.
+
+**§16.2's conclusion is narrowed, not reversed.** "A plateau over [0.1, 1], falling off above 1" was
+read off $G_\text{self}$. The plateau in $G_\text{self}$ in fact extends down to at least 0.03, and
+in adapted MAE the λ axis has a single resolved optimum at λ=1 with λ=3 close behind. Both readings
+agree that λ=1 is a defensible choice and that λ=10 is not; they disagree about everything to the
+left of 0.1, and the adapted-MAE reading is the one to trust for selection.
+
+**§16.3's three-way dissociation survives and gains a fourth leg.** Along λ the `joint` base rises
+monotonically (+6.26 → +8.06 across 0.01 → 10) while `meta`'s $G_\text{self}$ stays nearly flat
+(+7.92 to +9.29, no trend) — so the lift shrinks at large λ mostly because **`joint` catches up**,
+not because `meta` degrades. That is a different statement from "meta's λ optimum is 1" and a better
+one.
+
+**§17.1's cost correction is confirmed.** The arm was priced at ~10–17 GPU-h against the ~25–75 I had
+quoted four times; 612 cells finished in ~3.2 h wall on 3 GPUs, with one shard artificially slowed
+because I put `meta_lam_edge` on a card that already held a transport shard.
+
+### 19.8 What is still not established
+
+- **MLP only.** §8 stands: the D-MPNN cannot run this regime without the engineering deferred to
+  `docs/22`. Every number in §§17–19 is `mlp` (2,2) hidden 512 on Morgan fingerprints.
+- **λ=1, chosen before §19.5 was known.** It survives the absolute-error test and is the resolved
+  optimum there, so the choice is defensible — but it was made on $G_\text{self}$ evidence, and the
+  λ axis has now failed to resolve under that metric three times.
+- **No λ below 0.01, and λ=0 only on one endpoint.** The collapse to −1.278 happens somewhere in
+  (0, 0.01] in $G_\text{self}$ and is already visible at 0.01 in adapted MAE, where the sign
+  reverses. Locating it precisely would need a λ ∈ {0.001, 0.003} arm, and nothing currently rests
+  on it.
+- **The λ findings are AqSolDB-only**, 9 folds, validation. §16.2 already showed the λ axis behaves
+  differently on `hlm_fang`, and §19.5 gives a reason to expect per-endpoint variation: the base
+  moves with λ at a rate that depends on how much the endpoint's trunk relies on the auxiliary
+  anchor.
+- **Whether `meta` enters the manuscript, and in what words, is the user's call.** This document
+  records measurements; the prose is not Claude's to write.

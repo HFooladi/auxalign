@@ -707,7 +707,13 @@ def main() -> int:
             f" ({dn['mean']:+.3f})" if np.isfinite(dn["mean"]) else ""
         )
         print(f"  {verdicts['17.3']}")
-        print("  val-fold was -0.037 [-0.166, +0.086]. FAILED HIGH => the lift is NOT alignment.")
+        print(
+            "  reading: HELD = the specificity result of §12.1 replicates at the paper's protocol"
+        )
+        print("           (val-fold was -0.037 [-0.166, +0.086]).")
+        print(
+            "           FAILED HIGH = the lift is NOT alignment, and nothing else here may be quoted."
+        )
 
         print(f"\n=== §17 Prediction 4: {PREDICTIONS_17[4]} ===")
         vs = []
@@ -814,6 +820,122 @@ def main() -> int:
         verdicts["18.4"] = _in(v, 0.30, 0.70) + (f" ({v:.3f})" if np.isfinite(v) else "")
         print(f"  {verdicts['18.4']}")
         print("  lam=1 is 0.272 and lam=0 is 0.678 (§9.3): this tests the trunk-anchor mechanism.")
+
+    # ===================== section 19: the check none of the predictions made ==================
+    # G_self = -100*delta_mae/base_mae is normalized by EACH ARM'S OWN base. Two arms whose trunks
+    # differ therefore have different denominators, so a worse-trained trunk with more headroom can
+    # post a LARGER relative gain while ending at a WORSE absolute error. That is not hypothetical:
+    # on the lambda axis it inverts the ranking outright (docs/21 §19.5) -- meta's base is 4.8%
+    # worse than joint's at lambda=0.01, where the relative lift is +1.664 and the adapted MAE is
+    # 0.0254 WORSE. Select on the adapted MAE; keep G_self as the diagnostic it is. This is the
+    # delta-MAE analogue of CLAUDE.md's rule about never comparing a raw cosine across trunks.
+    def _adapted_delta(mcells, jcells, ep=None):
+        """Paired (meta - joint) post-TTT MAE and its clustered CI, on the shared folds."""
+        m = {_pkey(r): r for r in mcells}
+        j = {_pkey(r): r for r in jcells}
+        sh = sorted(set(m) & set(j))
+        if len(sh) < 2:
+            return None
+        ad = lambda r: r["base_mae"] + r["delta_mae"]  # noqa: E731
+        d = np.array([ad(m[u]) - ad(j[u]) for u in sh], dtype=float)
+        lo, hi = cluster_bootstrap_ci(d, [str(u) for u in sh])
+        rel = np.array([100.0 * (ad(m[u]) - ad(j[u])) / ad(j[u]) for u in sh], dtype=float)
+        return dict(
+            n=len(sh),
+            d=d.mean(),
+            lo=lo,
+            hi=hi,
+            rel=rel.mean(),
+            jb=float(np.mean([j[u]["base_mae"] for u in sh])),
+            mb=float(np.mean([m[u]["base_mae"] for u in sh])),
+            ja=float(np.mean([ad(j[u]) for u in sh])),
+            ma=float(np.mean([ad(m[u]) for u in sh])),
+            verdict=("meta LOWER" if hi < 0 else "joint lower" if lo > 0 else "not resolved"),
+            keys=[f"{ep}|{u}" for u in sh],
+            rels=rel,
+        )
+
+    print(f"\n\n{'=' * 18} docs/21 §19: does the gain survive in ABSOLUTE error? {'=' * 18}")
+    T = A.get("meta_transport", {})
+    if T:
+        print("  §19.3 transport (test folds, seeds 0-4): post-TTT MAE, meta - joint, paired")
+        print(
+            f"  {'endpoint':<22}{'n':>4}{'j base':>9}{'m base':>9}{'j adapt':>10}"
+            f"{'m adapt':>10}{'rel %':>8}{'d adapt':>10}{'[ CI ]':>21}  verdict"
+        )
+        rels, keys = [], []
+        for ep in sorted({k[0] for k in T}):
+            r = _adapted_delta(T.get((ep, "meta", 1.0), []), T.get((ep, "joint", 1.0), []), ep=ep)
+            if not r:
+                continue
+            print(
+                f"  {ep:<22}{r['n']:>4d}{r['jb']:>9.4f}{r['mb']:>9.4f}{r['ja']:>10.4f}"
+                f"{r['ma']:>10.4f}{r['rel']:>+8.2f}{r['d']:>+10.4f}"
+                f"  [{r['lo']:+8.4f},{r['hi']:+8.4f}]  {r['verdict']}"
+            )
+            rels += list(r["rels"])
+            keys += r["keys"]
+        if rels:
+            rels = np.array(rels, dtype=float)
+            lo, hi = cluster_bootstrap_ci(rels, keys)
+            print(
+                f"\n  POOLED relative change in adapted MAE over {len(rels)} folds: "
+                f"{rels.mean():+.3f}%  [{lo:+.3f}, {hi:+.3f}]   "
+                f"{int((rels < 0).sum())}/{len(rels)} folds lower"
+            )
+            print(
+                "  => the +0.907 G_self lift of §17.1 is a real ~0.9% lower absolute error, and the"
+                "\n     bases are near-identical, so at lambda=1 it is NOT a handicap being undone."
+            )
+
+    # The same question along lambda, where it inverts the ranking (§19.5).
+    LAM_SRC = {
+        0.01: ("meta_lam_edge", "meta_lam_edge"),
+        0.03: ("meta_lam_edge", "meta_lam_edge"),
+        0.1: ("meta_select_k10", "meta_select_joint01"),
+        1.0: ("meta_endpoints_lam1", "meta_endpoints_lam1"),
+        3.0: ("meta_lam_curve", "meta_lam_curve"),
+        10.0: ("meta_lam_curve", "meta_lam_curve"),
+    }
+    rows = []
+    for lam, (mf, jf) in sorted(LAM_SRC.items()):
+        # NOT `cells()`: that indexes `A`, which is built only for `FILES`, and the lambda=0.1
+        # pair lives in `meta_select_k10` / `meta_select_joint01`, which are not in it. Filter the
+        # raw load the way the section 18 block does.
+        def _lam_sel(name, reg, lam=lam):
+            return [
+                r
+                for r in load(name)
+                if r["endpoint"] == "aqsoldb"
+                and r["regime"] == reg
+                and r["aux_weight"] == lam
+                and r["aux"] == "clogp"
+                and r["steps"] == 10
+            ]
+
+        mc, jc = _lam_sel(mf, "meta"), _lam_sel(jf, "joint")
+        r = _adapted_delta(mc, jc, ep="aqsoldb")
+        if r:
+            rows.append((lam, r))
+    if rows:
+        print("\n  §19.5 the same question along lambda (AqSolDB, K=10, val) -- it INVERTS:")
+        print(
+            f"  {'lam':>6}{'n':>4}{'j base':>9}{'m base':>9}{'j adapt':>10}{'m adapt':>10}"
+            f"{'d adapt':>10}{'[ CI ]':>21}  verdict"
+        )
+        for lam, r in rows:
+            print(
+                f"  {lam:>6g}{r['n']:>4d}{r['jb']:>9.4f}{r['mb']:>9.4f}{r['ja']:>10.4f}"
+                f"{r['ma']:>10.4f}{r['d']:>+10.4f}  [{r['lo']:+8.4f},{r['hi']:+8.4f}]"
+                f"  {r['verdict']}"
+            )
+        best = min(rows, key=lambda kv: kv[1]["d"])[0]
+        print(
+            f"  => in ADAPTED MAE the lambda argmin is {best:g}, not the G_self plateau's left end."
+            "\n     At lambda=0.01 the SIGN REVERSES (+0.0254) on a 4.8% worse base: G_self made the"
+            "\n     peak, not lambda. A per-arm-normalized gain is a diagnostic, NOT a selection"
+            "\n     criterion across arms whose bases differ (docs/21 §19.5)."
+        )
 
     print("\n=== Verdicts ===")
     # Section 11 keys its predictions by int (1-6) and section 13 by string ("13.1"), so a bare
