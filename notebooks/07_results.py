@@ -188,7 +188,7 @@ print(f"\ngate ROC AUC: {auc['mean']:.3f} [{auc['ci_lo']:.3f}, {auc['ci_hi']:.3f
 #
 # > **Practical consequence:** adapt uniformly with a well-chosen auxiliary task; do not gate per
 # > molecule. This is a *negative* result and it is the most robust thing in the project — it does
-# > not depend on the divergence rule, the normalisation choice, or the endpoint axis.
+# > not depend on the divergence rule, the normalization choice, or the endpoint axis.
 
 # %% [markdown]
 # ## 4. "Harmless" is an artifact of measuring at one step size
@@ -248,7 +248,7 @@ for aux in ["clogp", "atom_count", "null_random"]:
 # Multi-task training's point estimates are frequently larger than TTT's, but its intervals are
 # 3–28× wider, because it is a **between-model** difference (two independently trained trunks, so it
 # carries the full variance of a training run) while TTT's is **within-model and paired** (one model,
-# scored before and after on the same molecules, so initialisation and batch order cancel).
+# scored before and after on the same molecules, so initialization and batch order cancel).
 #
 # **So we cannot recommend TTT over multi-task training, and the paper says so.**
 #
@@ -324,7 +324,7 @@ for aux in sorted({r["aux"] for r in attrib}):
 # | `eval_mode` (04 §3) | — | **breaks** | — | — | breaks |
 # | frozen main head (05 §2) | — | — | — | — | — |
 # | divergence rule (06 §6) | **breaks** | — | — | — | — |
-# | per-cell normalisation (06 §7) | — | — | — | **breaks** | — |
+# | per-cell normalization (06 §7) | — | — | — | **breaks** | — |
 #
 # The `frozen main head` row is all dashes, and that is a finding rather than an omission. Notebook
 # 05 §2 measured which auxiliary losses actually reach the main head: only `variance_min` and

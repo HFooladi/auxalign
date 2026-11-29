@@ -9,7 +9,7 @@ test molecules with a nearest neighbour at or above `NN_CLOSE_T`. This is the ax
 reports alignment on (`endpoint.annotate_shift`, `SIM_EDGES`).
 
 **Spatial statistics**, Morgan radius 3 on a 101-point grid (`data.spatial`): ΣF′, ΣG and ΣS′, the
-quantities the benchmark literature characterises splits with, and the only ones with published
+quantities the benchmark literature characterizes splits with, and the only ones with published
 reference values. **These are recorded but deliberately not reported in the paper** (`docs/16` §4a
 has the decision and the counts): ΣF′ is the same measurement as the similarity above (Spearman
 +0.972 over the 135 folds), and ΣG, while independent of it (−0.246), measures how clumped the test
@@ -73,7 +73,7 @@ NN_CLOSE_T = 0.4
 
 #: SIMPD's time-split targets (`SplitProblem_DescriptorAndFGDeltas` defaults in the reference
 #: implementation): a split looks like a real medicinal-chemistry time split when ΣG−ΣF′ is in this
-#: window AND ΣG clears the floor. Tuned on >130 Novartis lead-optimisation bioactivity projects,
+#: window AND ΣG clears the floor. Tuned on >130 Novartis lead-optimization bioactivity projects,
 #: so for public ADME/physchem regression sets these are a point of reference and never a criterion.
 SIMPD_GF_WINDOW = (10.0, 30.0)
 SIMPD_SUM_G_MIN = 70.0
@@ -321,7 +321,7 @@ def aggregate_by_split(rows) -> dict:
 def simpd_counts(rows) -> dict:
     """How many folds meet SIMPD's time-split criteria, each alone and both together.
 
-    Reported as counts rather than a verdict column: the targets come from lead-optimisation
+    Reported as counts rather than a verdict column: the targets come from lead-optimization
     bioactivity projects, so on public ADME sets they orient the reader and decide nothing.
     """
     lo, hi = SIMPD_GF_WINDOW

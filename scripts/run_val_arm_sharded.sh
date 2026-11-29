@@ -21,7 +21,7 @@
 #   gpu3: ld50    7338 + lipo  4100                  = 11,438
 # Sharding by endpoint rather than by split or seed keeps each `load_endpoint` + `annotate_shift`
 # inside one process — that similarity/UMAP annotation is where the wall clock actually goes, not
-# the GPU, which sat at ~10% utilisation through the single-GPU attempt.
+# the GPU, which sat at ~10% utilization through the single-GPU attempt.
 #
 # gpu2 is pre-seeded with the val rows an earlier single-GPU run had already finished; `Checkpoint`
 # skips them rather than recomputing, so restarting sharded costs nothing already paid for.

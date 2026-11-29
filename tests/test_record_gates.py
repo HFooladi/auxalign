@@ -94,7 +94,7 @@ def test_joint_prefix_counts_only_what_precedes_the_objective():
     two = ["clogp", "null_random"]
     three = ["clogp", "null_random", "oracle_label"]
     nine = ["aromprop", "clogp", "fcsp3", "hba", "hbd", "mw", "null_random", "rotb", "tpsa"]
-    # A task appended AFTER the objective cannot move its initialisation.
+    # A task appended AFTER the objective cannot move its initialization.
     assert joint_prefix(two, "clogp") == joint_prefix(three, "clogp") == ["clogp"]
     # One inserted before it does.
     assert joint_prefix(nine, "clogp") == ["aromprop", "clogp"]

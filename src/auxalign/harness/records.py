@@ -20,9 +20,9 @@ import math
 #: `cli.py` can offer it as an argparse choice without importing torch -- the CLI defers every
 #: heavy import on purpose. `train.AUX_HEAD_REGIMES` re-exports it for the behavioural modules.
 #:
-#:   random -- aux heads stay at initialisation; the floor for "is this head calibrated at all"
+#:   random -- aux heads stay at initialization; the floor for "is this head calibrated at all"
 #:   probe  -- the encoder sees only the main loss; the aux head is fitted afterwards
-#:   joint  -- one optimiser on L_main + lambda * L_aux
+#:   joint  -- one optimizer on L_main + lambda * L_aux
 #:   meta   -- the outer loss is L_main measured AFTER K inner steps on L_aux (docs/21)
 AUX_HEAD_REGIMES = ("random", "probe", "joint", "meta")
 

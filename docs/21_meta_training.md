@@ -499,7 +499,7 @@ support the weakness reading either way —
 
 — mean pairwise cosine of the auxiliary-head gradient over 8 independent batches, AqSolDB/random/
 seed 0, $K=4$. The second-order signal's coherence is an **init artifact**: +0.57 with every pair
-agreeing at initialisation, collapsing to ≈chance (17 of 28) once training starts. And the head's
+agreeing at initialization, collapsing to ≈chance (17 of 28) once training starts. And the head's
 cLogP fit improves and then *regresses* (0.947 → 0.504 → 0.535). So "coherent but pointed
 elsewhere" is withdrawn; a signal that is both 2–3 orders of magnitude smaller *and* directionally
 incoherent at trained parameters is the simpler reading, and it is closer to §6's registered
@@ -1026,7 +1026,7 @@ prediction 3 did.
   remains unrunnable (§8).
 - **Six of nine endpoints are untouched**, so prediction 5 is a three-endpoint probe designed to
   *price* a nine-endpoint run at 1/9 the cost, not to substitute for it.
-- **$\lambda$ is matched, not optimised per endpoint.** `paper_main_full`'s per-endpoint `joint`
+- **$\lambda$ is matched, not optimized per endpoint.** `paper_main_full`'s per-endpoint `joint`
   argmaxes differ ($\lambda=10$ on lipophilicity and `hlm_fang`, $0.3$ on `ld50_zhu`), and the
   quantity here is a **within-endpoint, within-$\lambda$ paired difference**, so matching is what
   matters and $\lambda=3$ is used throughout.

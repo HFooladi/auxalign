@@ -106,7 +106,7 @@ SUN_CURVE_KEY_FIELDS = [
 ]
 
 # The `ttt_adapt` values, and the single place the name is turned into a flag. A dict rather than a
-# bare `== "trunk+aux_head"` so an unrecognised value cannot quietly mean "trunk".
+# bare `== "trunk+aux_head"` so an unrecognized value cannot quietly mean "trunk".
 TTT_ADAPT_SETS = {"trunk": False, "trunk+aux_head": True}
 
 # `main_head_fit` is LAST so every older row is a prefix of the new shape. It says how the main

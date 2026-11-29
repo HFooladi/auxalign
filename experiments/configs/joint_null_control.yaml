@@ -5,7 +5,7 @@
 # admits two readings and the run could not separate them:
 #
 #   (a) the auxiliary TARGET helps — the descriptor carries information the trunk can use, or
-#   (b) ANY extra loss term helps — it is regularisation, and the descriptor is irrelevant.
+#   (b) ANY extra loss term helps — it is regularization, and the descriptor is irrelevant.
 #
 # Training jointly on `null_random` — a hashed, deterministic, information-free target — separates
 # them. If (b), this run lands at the same -3 to -5% and the whole multi-task comparison is

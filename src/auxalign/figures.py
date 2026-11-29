@@ -4506,7 +4506,7 @@ def si_grid_rows(records, *, endpoint: str = "aqsoldb", aux: str = "clogp", spli
     This is the figure that can show the adaptation arms honestly, because it shows K explicitly
     instead of averaging over it. `fig:recipe` drops the arm axis for exactly that reason: the
     sweep ran `instance` at K in {1,3,10,30} and the other two arms only at {10,30}, so any
-    comparison that marginalises over K reports the wrong winner. Here every arm is read at
+    comparison that marginalizes over K reports the wrong winner. Here every arm is read at
     matched K, which is the comparison `docs/12` makes.
 
     Empty cells are combinations that were never run and are left empty rather than interpolated.

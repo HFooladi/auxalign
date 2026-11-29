@@ -7,7 +7,7 @@
 #   tmux kill-session -t auxalign-p2            # stop everything
 #
 # WHY. `build_model` built the main head after the auxiliary heads, so head creation consumed RNG
-# before it and the main head's initialisation moved with the length of the task list. The trunk is
+# before it and the main head's initialization moved with the length of the task list. The trunk is
 # trained through that head, so every alignment number in results/phase2_design.jsonl was measured
 # on a trunk the corrected code does not reproduce. See CLAUDE.md and docs/09 section 9.
 #

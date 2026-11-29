@@ -22,7 +22,7 @@
 #     The OUTER forward keeps whatever dropout the model was built with, which is the less obvious
 #     half and the one that matters for the comparison this regime exists to make. Disabling it
 #     throughout would have left `meta` training without the mlp's 0.25 dropout while `joint`
-#     trains with it, so every meta-vs-joint difference would carry a regularisation confound that
+#     trains with it, so every meta-vs-joint difference would carry a regularization confound that
 #     has nothing to do with meta-learning. It also makes `steps = 0` collapse to `joint` exactly,
 #     which is the test that proves the wiring.
 #
@@ -114,7 +114,7 @@ class MetaConfig:
     #: measured here; MTTT alone omits it, and MTTT *learns* its auxiliary task.
     aux_weight: float = 0.0
     #: Epochs of plain `joint` training before the meta objective takes over, i.e. the two-stage
-    #: recipe of Point-TTA, Highlight-TTA and Drug-TTA, each of which initialises meta-training
+    #: recipe of Point-TTA, Highlight-TTA and Drug-TTA, each of which initializes meta-training
     #: from a jointly-trained model rather than from scratch (docs/22 recipe item 2). 0 keeps the
     #: single-stage behaviour every row written before 2026-11-26 was measured with.
     warm_start_epochs: int = 0
@@ -140,7 +140,7 @@ class MetaConfig:
             raise ValueError(
                 "meta first_order=True with aux_weight=0.0 leaves the auxiliary head with NO "
                 "gradient at all (verified: p.grad is None), so it never trains and the inner "
-                "loop descends a randomly-initialised head. Either set first_order=False "
+                "loop descends a randomly-initialized head. Either set first_order=False "
                 "(the default, and what Sun et al. 2023 do) or give aux_weight > 0."
             )
 

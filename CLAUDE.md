@@ -148,7 +148,7 @@ model, then adapt this model" one sentence rather than two.
 
 **Under `regime="joint"` that is an INIT invariant, not a trained-trunk invariant, and the
 difference bites.** `sun.py` builds aux heads in **alphabetical** order (`head_names = sorted(...)`),
-so an aux head's initialisation depends on which other tasks the config lists — and under `joint`
+so an aux head's initialization depends on which other tasks the config lists — and under `joint`
 the trunk is trained *through* that head. Two configs at the same `(endpoint, split, encoder, seed)`
 and the same objective therefore train **different trunks** whenever their task lists differ.
 Measured 2026-11-08 on `clogp`, aqsoldb/random/seed0 at the Phase-3 frozen point: `base_mae`

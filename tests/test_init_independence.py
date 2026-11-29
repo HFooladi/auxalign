@@ -2,7 +2,7 @@
 
 `build_model` seeded, built the trunk, built one head per auxiliary task, and only then let
 `AuxAlignModel` build the main head -- so the aux heads consumed RNG in between and the main head's
-initialisation moved with the length of the task list. The trunk is trained by backprop through that
+initialization moved with the length of the task list. The trunk is trained by backprop through that
 head, so two configs listing different aux tasks trained different trunks for the same
 (endpoint, split, encoder, seed).
 
@@ -56,7 +56,7 @@ def test_build_is_reproducible_at_a_fixed_seed():
 
 
 def test_different_seeds_still_differ():
-    """The fix must not accidentally pin every seed to the same initialisation."""
+    """The fix must not accidentally pin every seed to the same initialization."""
     a = build_model("mlp", [], in_dim=2048, seed=0)
     b = build_model("mlp", [], in_dim=2048, seed=1)
     ta = torch.cat([p.flatten() for p in a.trunk.parameters()]).sum()

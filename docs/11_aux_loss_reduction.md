@@ -1,4 +1,4 @@
-# Is test-time training actually minimising the auxiliary loss?
+# Is test-time training actually minimizing the auxiliary loss?
 
 Every TTT claim in this project is a claim about descending an auxiliary objective and then
 predicting. Nothing so far checked the first half. `aux_loss_first` and `aux_loss_last` have been on
@@ -52,7 +52,7 @@ Headline cell (instance, K=10, lr=1e-3):
 | `ecfp2048` | 3.1% | 100% | +0.23% |
 | `null_random` | 2.5% | 82% | −0.38% |
 
-**Scalar-target tasks are genuinely optimised; nothing else is.** The seven scalar descriptors all
+**Scalar-target tasks are genuinely optimized; nothing else is.** The seven scalar descriptors all
 reduce their loss by 72–78% in 100% of cells. The high-dimensional targets (`ecfp1024`, `ecfp2048`),
 the self-supervised objectives and the two label-derived controls move by 2–17%, and `denoise_feat`
 fails to decrease at all in more than a third of cells.
@@ -83,8 +83,8 @@ the loss almost never falls: 4.6%.
 For the deployable descriptors the relationship is absent or **negative**: on `clogp`, cells that
 minimize the auxiliary loss harder improve *less*. That is the mechanistic argument for why the
 selection criterion in this project is gradient **alignment** rather than auxiliary-loss reduction.
-Minimising an unaligned objective is not merely useless, it is mildly counterproductive, and no
-amount of optimising it converts into main-task benefit.
+Minimizing an unaligned objective is not merely useless, it is mildly counterproductive, and no
+amount of optimizing it converts into main-task benefit.
 
 ## 4. A measurement gap in the record
 

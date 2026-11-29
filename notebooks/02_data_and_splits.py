@@ -78,7 +78,7 @@ print(f"{len(ENDPOINTS)} endpoints registered; {len(PAPER_ENDPOINTS)} used in th
 # splits, the scalers — is computed on whatever it leaves behind, so it is the one decision that can
 # invalidate all the others at once.
 #
-# Each record is standardized (largest organic fragment, counterions stripped, neutralised,
+# Each record is standardized (largest organic fragment, counterions stripped, neutralized,
 # stereochemistry removed) and records describing the same structure are then resolved into one. The
 # counterfactual is `curation="raw"`: take the source files exactly as they ship.
 #
@@ -123,7 +123,7 @@ for name in ["aqsoldb", "caco2_wang"]:
 #
 # ### 2a. The ordering trap, live
 #
-# The obvious implementation is "standardise, then drop anything with a non-organic element". It is
+# The obvious implementation is "standardize, then drop anything with a non-organic element". It is
 # wrong in both directions, and neither failure raises: RDKit's `ChargeParent` does not reject a
 # compound it cannot handle, it returns a *plausible* one.
 
@@ -153,7 +153,7 @@ for smi, what in [
 # away along with 515 other ordinary AqSolDB carboxylates, whose parents are perfectly representable.
 #
 # > **The rule this leaves behind:** the fragment audit runs on the raw parse, *before* any
-# > standardiser. Full accounting per endpoint — every rejection reason and count — is in
+# > standardizer. Full accounting per endpoint — every rejection reason and count — is in
 # > `docs/08_curation.md`; the appendix table is generated from the endpoints themselves.
 
 # %% [markdown]
@@ -457,7 +457,7 @@ ep_mw = load_endpoint("aqsoldb", split="mw", seed=0)
 # construction rather than by assumption.
 y_raw = ep_mw.inverse_y(ep_mw.y)
 
-# Train-only standardisation is what the pipeline does; global is the counterfactual.
+# Train-only standardization is what the pipeline does; global is the counterfactual.
 mu_tr, sd_tr = y_raw[ep_mw.train].mean(), y_raw[ep_mw.train].std()
 mu_all, sd_all = y_raw.mean(), y_raw.std()
 test_train_only = (y_raw[ep_mw.test] - mu_tr) / sd_tr

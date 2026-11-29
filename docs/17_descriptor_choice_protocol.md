@@ -136,7 +136,7 @@ The cause is `sun.py`'s `head_names = sorted(...)`: aux heads are built in **alp
 not config order. So `clogp`'s head is built first when the list is `[clogp, null_random]` and
 second when `aromprop` precedes it. `CLAUDE.md`'s invariant is intact — trunk and main head are
 bitwise identical across the two lists, because `build_model` builds them before any aux head — but
-the **aux head's initialisation is not**, and under `regime: joint` the trunk is trained *through*
+the **aux head's initialization is not**, and under `regime: joint` the trunk is trained *through*
 that head. Verified directly: with the two lists sorted as the driver sorts them, trunk checksum
 −16.12909110 in both and main head 16.19051179 in both, while the `clogp` head is 15.88754251
 against 11.32082429.
@@ -146,7 +146,7 @@ Three consequences, and the first is the one to remember:
 1. **A `joint` cell is comparable across runs only if the two configs list the same aux tasks.**
    `CLAUDE.md` says two configs listing different aux tasks once trained different trunks via the
    *main* head and that this was fixed. The *aux* head channel remains, and it is inherent rather
-   than a bug: under `joint` the aux head is part of the objective, so its initialisation is part of
+   than a bug: under `joint` the aux head is part of the objective, so its initialization is part of
    the model being trained. It is not expressible in `KEY_FIELDS`, because the offending quantity is
    the whole task list rather than the row's own `aux`.
 2. **This run's `clogp` baseline must come from this run**, which is exactly what re-running it
@@ -156,7 +156,7 @@ Three consequences, and the first is the one to remember:
    share a trunk init and a main head init, and each one's aux head is drawn from its own position
    in the seed's RNG stream. A descriptor sits at a *fixed* alphabetical position, but the position
    indexes a different draw for every seed, so across the five seeds each descriptor gets five
-   independent head initialisations and no descriptor is systematically favoured.
+   independent head initializations and no descriptor is systematically favoured.
 
 `scripts/paper_descriptor_results.py` §1 therefore checks the **invariant that does hold** — trunk
 and main head init independent of the task list — and reports the cross-run `clogp` delta as

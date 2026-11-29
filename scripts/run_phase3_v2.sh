@@ -7,7 +7,7 @@
 #   tmux kill-session -t auxalign-p3            # stop everything
 #
 # WHY. `build_model` built the main head after the auxiliary heads, so head creation consumed RNG
-# before it and the main head's initialisation moved with the length of the task list. The trunk is
+# before it and the main head's initialization moved with the length of the task list. The trunk is
 # trained through that head, so every cell in results/phase3_ttt.jsonl was measured on a trunk the
 # corrected code does not reproduce. See CLAUDE.md, "A model's trunk must not depend on which aux
 # tasks the config lists".

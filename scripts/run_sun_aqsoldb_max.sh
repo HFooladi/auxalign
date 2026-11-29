@@ -94,7 +94,7 @@ for i in "${!SPLITS[@]}"; do
   echo "  $split -> GPU $gpu, $dir"
   # Stagger the CUDA context creations. Launching all three in the same instant made two of them
   # die on `cudaGetDeviceCount() ... Error 803: unsupported display driver / cuda driver
-  # combination` -- transient, not a real driver mismatch: every GPU initialised fine on its own
+  # combination` -- transient, not a real driver mismatch: every GPU initialized fine on its own
   # seconds later, and the shard that won the race ran through. A failed shard is not obviously
   # broken from the outside either, because the tmux window drops to `exec bash` and looks alive.
   [[ $i -lt $((${#SPLITS[@]} - 1)) ]] && sleep 20

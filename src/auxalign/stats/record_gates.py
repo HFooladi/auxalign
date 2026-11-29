@@ -14,7 +14,7 @@ row is the same model measured on a subsample -- fine as a screen, not a number 
 The paper reports whole-fold measurements only (2026-11-08).
 
 **Gate 2 -- `assert_joint_comparable`.** Under `regime="joint"` the trunk is trained *through* one
-aux head, and `sun.py` builds aux heads in ALPHABETICAL order, so an aux head's initialisation
+aux head, and `sun.py` builds aux heads in ALPHABETICAL order, so an aux head's initialization
 depends on which other tasks the config lists. CLAUDE.md states the rule conservatively -- "never
 compare a joint cell across two files whose configs list different aux tasks" -- and that is
 STRICTER THAN THE REAL INVARIANT. Only the heads built *before* the objective's head consume RNG
@@ -236,7 +236,7 @@ def head_lists(path: str | Path) -> dict[tuple, list[str]]:
 
 
 def joint_prefix(heads: list[str], objective: str) -> list[str]:
-    """The heads built at or before `objective` -- the only ones that move its initialisation."""
+    """The heads built at or before `objective` -- the only ones that move its initialization."""
     return [h for h in heads if h <= objective]
 
 
@@ -270,7 +270,7 @@ def assert_joint_comparable(paths, *, aux: str | None = None) -> dict:
     if bad:
         lines = [
             "these files would train DIFFERENT trunks for the same joint cell, because an aux "
-            "head's initialisation depends on the heads built alphabetically before it:"
+            "head's initialization depends on the heads built alphabetically before it:"
         ]
         for ep, enc, obj, byfile in bad:
             lines.append(f"  {ep}/{enc}, objective {obj!r}:")

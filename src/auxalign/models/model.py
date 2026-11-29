@@ -38,7 +38,7 @@ class AuxAlignModel(nn.Module):
         self.hidden = int(trunk.hidden)
         # `main_head` is accepted rather than always built here so the caller can construct it
         # BEFORE any auxiliary head. Built here, it drew from the RNG after every aux head had
-        # drawn, so its initialisation moved with the length of the auxiliary task list -- and since
+        # drawn, so its initialization moved with the length of the auxiliary task list -- and since
         # the trunk is trained by backprop through it, two configs listing different aux tasks
         # trained different trunks at the same seed. See `build_model` and test_init_independence.
         self.main_head = nn.Linear(self.hidden, 1) if main_head is None else main_head
@@ -143,7 +143,7 @@ def build_model(
     )
     # The main head is built HERE, immediately after the trunk and before any auxiliary head, so
     # that the pair the main task is actually trained with -- trunk plus main head -- depends only
-    # on (encoder, capacity, seed). Building it after the aux heads made its initialisation a
+    # on (encoder, capacity, seed). Building it after the aux heads made its initialization a
     # function of how many auxiliary tasks the config happened to list, which propagated through
     # training into the trunk itself. The ordering is structural rather than a re-seed so that
     # adding another module here cannot quietly reintroduce it.

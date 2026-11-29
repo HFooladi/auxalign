@@ -582,7 +582,7 @@ def test_an_unset_inner_loop_refuses_a_swept_test_time_budget(tmp_path):
 
 # ----------------------------------------- 5. the two-stage warm start (docs/22 recipe item 2) --
 #
-# Point-TTA, Highlight-TTA and Drug-TTA all initialise meta-training from a jointly-trained model
+# Point-TTA, Highlight-TTA and Drug-TTA all initialize meta-training from a jointly-trained model
 # rather than from scratch. `warm_start_epochs` is that, inside one `train_model` call so no
 # checkpoint I/O is needed. The failure mode these tests exist for is NOT a crash: it is an arm
 # labelled `meta` that silently returns the joint model it warm-started from.
@@ -621,7 +621,7 @@ def test_the_kept_epoch_is_never_a_warm_start_epoch():
     )
     assert res.best_epoch >= 3, (
         f"kept epoch {res.best_epoch} is inside the warm start, so this `meta` result is the "
-        f"joint model it was initialised from"
+        f"joint model it was initialized from"
     )
 
 

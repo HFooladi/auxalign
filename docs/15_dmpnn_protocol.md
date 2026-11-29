@@ -249,9 +249,9 @@ K = 10, aux-loss reduction during adaptation:
 | `lipophilicity` | 46.3% | **70.5%** | +4.18% | +1.04% |
 | `mdr1_er_fang` | 54.5% | **73.0%** | +0.02% | +1.73% |
 
-So this is **not** an optimisation failure — the inner loop descends the auxiliary objective further
+So this is **not** an optimization failure — the inner loop descends the auxiliary objective further
 on the GNN and transfers less of it. That is the same direction `docs/11` §3 already measured within
-cLogP on the MLP (ρ(aux-loss reduction, MAE reduction) = −0.189, p = 0.007): minimising the
+cLogP on the MLP (ρ(aux-loss reduction, MAE reduction) = −0.189, p = 0.007): minimizing the
 auxiliary loss harder goes with improving *less*.
 
 ## 8.4 The caveat that limits all of this
@@ -284,7 +284,7 @@ arms wrapping the inner loop in `dropout_disabled`, so dropout is off during ada
 There is therefore **no dropout anywhere in the D-MPNN path** — not in training, not in TTT.
 
 Worth stating in the paper as an **uncontrolled difference** rather than a non-issue: the MLP trains
-with dropout 0.25 and the graph encoder with none. That is a regularisation difference on top of the
+with dropout 0.25 and the graph encoder with none. That is a regularization difference on top of the
 architectural one, and it is a candidate contributor to §8.1 (the GNN fitting better) and to §8.2
 (the GNN having already absorbed cLogP) that this design does not separate.
 
@@ -358,9 +358,9 @@ index_add_ repeated 6x on identical inputs: bitwise equal to run 1 -> [False × 
 **The amplification, in three stages.** The curves files make it visible, because the selection and
 transport runs trained 12 trunks twice at identical settings:
 
-1. **Epoch 0 already differs** in all 12 trunks — train loss by 9.4e-10 to 2.1e-4. Initialisation is
+1. **Epoch 0 already differs** in all 12 trunks — train loss by 9.4e-10 to 2.1e-4. Initialization is
    CPU-RNG seeded and identical, so divergence begins in the very first GPU forward/backward.
-2. **The optimiser amplifies it.** One trunk: 2.0e-5 at epoch 0 → 2.1e-4 at epoch 1 → 6.3e-4 at
+2. **The optimizer amplifies it.** One trunk: 2.0e-5 at epoch 0 → 2.1e-4 at epoch 1 → 6.3e-4 at
    epoch 4. A chaotic trajectory, as any gradient-descent path is.
 3. **Early stopping turns drift into a discrete jump.** Patience 12 on validation MAE picks the kept
    epoch, and in **4 of 12 trunks the two runs kept different epochs** — 51 vs 36, 49 vs 38, 32 vs

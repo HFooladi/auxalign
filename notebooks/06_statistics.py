@@ -29,7 +29,7 @@
 # | 4 | Quote an **exclusion bound**, not "no effect" | An unfalsifiable null |
 # | 5 | Apply Benjamini–Hochberg | Counting significant cells out of hundreds |
 # | 6 | Drop diverged cells by a stated rule | **Caco-2's oracle reads −20.3% instead of +21.1%** |
-# | 7 | Normalise each cell by its own baseline | The highest-error endpoint dominates the pool |
+# | 7 | Normalize each cell by its own baseline | The highest-error endpoint dominates the pool |
 #
 # Everything reads the real sweep files; it runs in well under a minute.
 
@@ -290,7 +290,7 @@ for e_, a, b in zip(eps_order, with_div, without_div):
 # error. This is a solver failure with a mechanism, not an arbitrary outlier rule.
 
 # %% [markdown]
-# ## 7. Decision — normalise each cell by its own baseline before pooling
+# ## 7. Decision — normalize each cell by its own baseline before pooling
 #
 # The five endpoints have absolute MAEs differing by roughly 2×. Pooling a raw mean and dividing by a
 # pooled baseline weights the result toward whichever endpoint has the largest error. Doing it per
@@ -304,7 +304,7 @@ J = [r for r in J if not r.get("skip_reason") and r["split"] in SHIFTED]
 for r in J:
     r["rel"] = 100.0 * r["joint_delta_mae"] / r["probe_mae"]
 
-print(f"{'aux':<14s}{'per-cell normalised':>32s}{'ratio of pooled means':>32s}")
+print(f"{'aux':<14s}{'per-cell normalized':>32s}{'ratio of pooled means':>32s}")
 for aux in ["clogp", "atom_count", "null_random"]:
     v = [r for r in J if r["aux"] == aux]
     a = exclusion_bound(v, value_key="rel", n_boot=4000)
@@ -314,7 +314,7 @@ for aux in ["clogp", "atom_count", "null_random"]:
     sb = "*" if b_["excludes_zero"] else " "
     print(f"{aux:<14s}{a['mean']:>+9.2f}% [{a['ci_lo']:+.2f},{a['ci_hi']:+.2f}]{sa}"
           f"{100*b_['mean']/base:>+16.2f}% [{100*b_['ci_lo']/base:+.2f},{100*b_['ci_hi']/base:+.2f}]{sb}")
-print("\n`atom_count` is indistinguishable from zero under the correct normalisation and")
+print("\n`atom_count` is indistinguishable from zero under the correct normalization and")
 print("'significant' under the wrong one. The difference is an artifact of endpoint scale.")
 
 # %% [markdown]
@@ -327,7 +327,7 @@ print("'significant' under the wrong one. The difference is an artifact of endpo
 # | quote an exclusion bound | "no effect" | an unfalsifiable null |
 # | Benjamini–Hochberg | raw counts | several ladder tasks lose *every* significant cell |
 # | stated divergence rule | keep everything | Caco-2's oracle: −7.5% → **+12.4%** |
-# | per-cell normalisation | ratio of pooled means | `atom_count` flips to "significant" |
+# | per-cell normalization | ratio of pooled means | `atom_count` flips to "significant" |
 #
 # > The through-line: **every one of these decisions makes the reported result weaker.** That is how
 # > you can tell they were chosen before seeing the answer rather than after.

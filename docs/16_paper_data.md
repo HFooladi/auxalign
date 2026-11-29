@@ -191,7 +191,7 @@ of the manuscript on purpose. The reasons, in order:
   set while UMAP holds out whole neighbourhoods and leaves a clumped one.
 - **SIMPD's time-split criterion does not transfer to these data and reporting it invites the
   wrong inference.** Its targets ask for ΣG−ΣF′ in [10, 30] *and* ΣG ≥ 70, fitted to >130
-  lead-optimisation bioactivity projects. Of our 135 folds, 16 fall in the window
+  lead-optimization bioactivity projects. Of our 135 folds, 16 fall in the window
   (all UMAP), 1 clears the ΣG floor and 0 meet both. Quoting that in the
   paper hands a reviewer "your splits are not realistic" while the honest answer is simply that
   no source here carries dates (checked: the TDC exports are `ID/X/Y` only, and the Biogen file's

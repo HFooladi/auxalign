@@ -559,7 +559,7 @@ def _auxloss_numbers(records) -> dict[str, tuple[str, str]]:
     allv = _np.array([v for vs in by.values() for v in vs])
     out["auxRedAll"] = (f"{allv.mean():.0f}\\%", "mean aux-loss reduction, headline cell")
     out["auxDecFrac"] = (f"{100 * _np.mean(allv > 0):.0f}\\%", "cells whose aux loss fell")
-    # The split the ladder actually shows: scalar targets are optimised, nothing else is.
+    # The split the ladder actually shows: scalar targets are optimized, nothing else is.
     scalar = ["clogp", "tpsa", "mw", "hbd", "hba", "rotb", "delaney4"]
     ssl = ["contrastive", "denoise_feat", "ecfp1024", "ecfp2048", "null_random"]
     for key, names in (("auxRedScalar", scalar), ("auxRedSsl", ssl)):

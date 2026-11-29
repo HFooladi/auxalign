@@ -138,7 +138,7 @@ def mean_h(m, cap=90):
     return {t.name: summarize(probe_samples(m, t, ep, "mlp", DEV, cap=cap))["mean_h"] for t in tasks}
 
 
-# Regime (i): both heads at initialisation. The trunk is trained; the heads are random.
+# Regime (i): both heads at initialization. The trunk is trained; the heads are random.
 model_init = build_model("mlp", tasks, in_dim=ep.n_features, hidden=512, seed=0)
 model_init.trunk.load_state_dict(model.trunk.state_dict())  # same trunk, untouched heads
 h_init = mean_h(model_init)
@@ -216,7 +216,7 @@ plt.show()
 #
 # The right panel is what it is actually for.
 #
-# Regime (i) is the striking one: with **both heads at initialisation**, `oracle_label` — whose
+# Regime (i) is the striking one: with **both heads at initialization**, `oracle_label` — whose
 # target *is* the main label — reports almost no alignment. That is not a bug, it is linear algebra.
 # For linear heads $\nabla_\theta \hat y = J^\top w_{\text{main}}$ and
 # $\nabla_\theta \hat z = J^\top w_{\text{aux}}$, so two *independent random* heads give
@@ -321,7 +321,7 @@ fig.tight_layout()
 plt.show()
 
 print("Same trunk, same task, same molecules. |h| spans "
-      f"{grid.min():.3f} to {grid.max():.3f} purely by moving two regularisation constants.")
+      f"{grid.min():.3f} to {grid.max():.3f} purely by moving two regularization constants.")
 
 # %% [markdown]
 # **Read the top-right corner against the left column.** With both ridges large, $|h|$ reaches
@@ -338,7 +338,7 @@ print("Same trunk, same task, same molecules. |h| spans "
 #
 # 1. **Never threshold on an absolute cosine magnitude.** You would be thresholding a nuisance
 #    parameter. Compare against the `null_random` floor measured *in the same run* instead.
-# 2. **Never compare an alignment number across runs whose head regularisation differs** — which now
+# 2. **Never compare an alignment number across runs whose head regularization differs** — which now
 #    means *either* head's.
 
 # %%
