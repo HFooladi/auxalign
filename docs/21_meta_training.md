@@ -1956,7 +1956,8 @@ of the four registered on a quantity that is not normalized per arm.
 **§14's headline is unchanged and is now confirmed at the paper's protocol.** +1.054 on validation
 folds becomes **+0.907 [+0.675, +1.153]** on test folds at 5 seeds, 9/9 endpoints positive, with the
 `null_random` objective control at −0.020 and the per-endpoint pattern transporting at ρ = +0.900.
-The determinism gate is EXACT. This is the first number in the series that may be quoted.
+The determinism gate is EXACT. This is the first number in the series that may be quoted — **at
+matched λ, which §19.9 shows is a narrower claim than it sounds.**
 
 **§16.2's conclusion is narrowed, not reversed.** "A plateau over [0.1, 1], falling off above 1" was
 read off $G_\text{self}$. The plateau in $G_\text{self}$ in fact extends down to at least 0.03, and
@@ -1989,5 +1990,52 @@ because I put `meta_lam_edge` on a card that already held a transport shard.
   differently on `hlm_fang`, and §19.5 gives a reason to expect per-endpoint variation: the base
   moves with λ at a rate that depends on how much the endpoint's trunk relies on the auxiliary
   anchor.
+- **Whether `meta` is the better *recipe*, as opposed to a real mechanism** — §19.9. The advantage
+  is not resolved against `joint` at λ=3 or λ=10, and no `meta` arm exists at those λ on test
+  folds. This is the gap that most limits what a manuscript sentence could claim.
 - **Whether `meta` enters the manuscript, and in what words, is the user's call.** This document
   records measurements; the prose is not Claude's to write.
+
+### 19.9 The check a reviewer would ask for, which narrows the headline
+
+Not pre-registered, and found while answering the plainest possible question — *does `meta` beat
+`joint`?* §§17 and 19.3 both compare the two regimes at **matched λ=1**. That is the right
+comparison for the mechanism question and it is the paper's own `joint` recipe, but it is not the
+only `joint` the paper has: `paper_main_full` and `paper_adme_full` run λ ∈ {0.3, 1, 3, 10}, and
+`joint`'s adapted MAE improves as λ grows. Comparing against each λ separately — never selecting
+`joint`'s λ on the test fold — gives:
+
+| `joint` λ | n | `joint` adapted | `meta`(λ=1) adapted | rel % | CI | |
+|---|---|---|---|---|---|---|
+| 0.3 | 135 | 0.5263 | 0.5166 | **−1.539** | [−2.139, −0.947] | meta lower |
+| 1 | 135 | 0.5234 | 0.5166 | **−0.904** | [−1.538, −0.230] | meta lower |
+| 3 | 135 | 0.5201 | 0.5166 | −0.146 | [−0.938, +0.623] | **not resolved** |
+| 10 | 135 | 0.5226 | 0.5166 | −0.493 | [−1.562, +0.551] | **not resolved** |
+
+**`meta`'s advantage is resolved against `joint` at λ ≤ 1 and is *not* resolved against a λ-tuned
+`joint`.** `meta` at λ=1 still has the lowest adapted MAE of any arm on the grid (0.5166 against
+`joint`'s best fixed-λ 0.5201), but the margin against λ=3 is −0.146% with a CI four times its
+width. Retuning `joint`'s auxiliary weight from 0.3 to 3 buys 1.18%; switching from `joint`(λ=1) to
+`meta`(λ=1) buys 0.90%. **The two levers are the same size**, and the series has only ever pitted
+them against each other at one λ.
+
+So the honest split, and the two statements answer different questions:
+
+- **Mechanism — established.** Holding the loss fixed at λ=1, adding the inner loop lowers error by
+  0.904% [−1.538, −0.230], with the `null_random` *objective* control at −0.020 ruling out
+  inner-loop regularization as the cause. The inner loop does something real and it is alignment.
+- **Practice — not established.** "Use `meta` instead of `joint`" does not follow, because `joint`
+  with a tuned λ closes most of the gap. A sentence claiming `meta` is the better recipe would need
+  `meta` measured across λ ∈ {0.3, 3, 10} on test folds — which the series has never run, since
+  every λ arm is AqSolDB-only, validation-fold, and read in $G_\text{self}$.
+
+This is §9.1's lesson in its original form — a missing arm is how a confound hides — and I walked
+into it from the other side. §9.1 made me include `joint`(λ=1) in the transport so the baseline
+could not drift; what I did not include was `meta` at the λ values `joint` prefers. The determinism
+gate guaranteed the baseline was *correct*, which is a different property from its being the
+*strongest* baseline available.
+
+**What would settle it:** a `meta` arm at λ ∈ {3, 10} on test folds, nine endpoints, seeds 0–4 —
+the same shape as `meta_transport`, so ~10–17 GPU-h by §17.1's rule of pricing from a measured arm.
+That is the one measurement the series still needs before `meta` could be recommended rather than
+merely demonstrated. It is not started, and whether it is worth running is the user's call.

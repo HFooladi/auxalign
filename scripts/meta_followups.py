@@ -937,6 +937,73 @@ def main() -> int:
             "\n     criterion across arms whose bases differ (docs/21 §19.5)."
         )
 
+    # ============ section 19.9: is the advantage robust to joint's OWN lambda choice? ==========
+    # Sections 17 and 19.3 compare the two regimes at MATCHED lambda=1, which answers the mechanism
+    # question (does the inner loop help, holding the loss fixed?) and is the paper's own recipe.
+    # It does NOT answer the practical one, because the paper runs `joint` at four lambdas and
+    # `joint`'s adapted MAE improves with lambda. Comparing against each lambda separately avoids
+    # selecting joint's lambda on the test fold. This was not pre-registered; it is the check a
+    # reviewer would ask for, and it narrows the claim (docs/21 §19.9).
+    def _adapted(r):
+        return r["base_mae"] + r["delta_mae"]
+
+    def _cellkey(r):
+        return (r["endpoint"], r["split"], r["seed"])
+
+    def _grab(rows, reg, lam):
+        return {
+            _cellkey(r): r
+            for r in rows
+            if r.get("regime") == reg
+            and r.get("aux_weight") == lam
+            and r.get("aux") == "clogp"
+            and not r.get("skip_reason")
+            # PAPER_JOINT pins BOTH `regime` and `aux_weight`; this helper varies both, so drop
+            # them from the fixed set or every lambda but 1.0 is silently filtered out (it was).
+            and all(
+                r.get(f) == v for f, v in PAPER_JOINT.items() if f not in ("regime", "aux_weight")
+            )
+        }
+
+    meta1 = _grab(load("meta_transport"), "meta", 1.0)
+    if meta1:
+        paper_rows = [r for f in ("paper_main_full", "paper_adme_full") for r in load(f)]
+        lams = sorted({r.get("aux_weight") for r in paper_rows if r.get("regime") == "joint"})
+        print(
+            f"\n\n{'=' * 14} docs/21 §19.9: robust to joint's OWN lambda? {'=' * 14}\n"
+            "  meta(lambda=1) vs joint at EACH lambda the paper runs -- test folds, adapted MAE"
+        )
+        print(
+            f"  {'joint lam':>10}{'n':>5}{'joint adapt':>13}{'meta adapt':>12}"
+            f"{'rel %':>9}{'[ CI ]':>21}  verdict"
+        )
+        verdict_by_lam = {}
+        for lam in lams:
+            j = _grab(paper_rows, "joint", lam)
+            sh = sorted(set(j) & set(meta1))
+            if not sh:
+                continue
+            rel = np.array(
+                [100.0 * (_adapted(meta1[u]) - _adapted(j[u])) / _adapted(j[u]) for u in sh]
+            )
+            lo, hi = cluster_bootstrap_ci(rel, ["|".join(map(str, u)) for u in sh])
+            v = "meta LOWER" if hi < 0 else "joint lower" if lo > 0 else "not resolved"
+            verdict_by_lam[lam] = v
+            print(
+                f"  {lam:>10g}{len(sh):>5d}{np.mean([_adapted(j[u]) for u in sh]):>13.4f}"
+                f"{np.mean([_adapted(meta1[u]) for u in sh]):>12.4f}{rel.mean():>+9.3f}"
+                f"  [{lo:+8.3f},{hi:+8.3f}]  {v}"
+            )
+        won = [f"{k:g}" for k, v in verdict_by_lam.items() if v == "meta LOWER"]
+        nr = [f"{k:g}" for k, v in verdict_by_lam.items() if v == "not resolved"]
+        print(
+            f"  => resolved in meta's favour against lambda in {{{', '.join(won)}}}; "
+            f"NOT resolved against {{{', '.join(nr)}}}."
+            "\n     So the matched-lambda lift answers the MECHANISM question, and the practical"
+            "\n     claim 'use meta instead of joint' is NOT established against a lambda-tuned"
+            "\n     joint: retuning joint's aux weight buys about as much (docs/21 §19.9)."
+        )
+
     print("\n=== Verdicts ===")
     # Section 11 keys its predictions by int (1-6) and section 13 by string ("13.1"), so a bare
     # `sorted` raises TypeError comparing str to int. Sort on the dotted number instead, which
