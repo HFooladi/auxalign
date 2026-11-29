@@ -1,0 +1,76 @@
+# THE TRANSPORT RUN: `meta` at the paper's own protocol. The first quotable arm in the series.
+#
+# WHY THIS EXISTS, AND WHY I ARGUED AGAINST IT FOUR TIMES. `docs/21` sections 7, 9.6, 10.4 and 12.4
+# all recommended against this run, each time pricing it at 25-75 GPU-h. THAT FIGURE WAS WRONG. It
+# was derived, not measured: `joint`'s 12.3 recorded GPU-h at 5 seeds multiplied by section 5's
+# ISOLATED "7.7x per epoch" for the inner loop. Two things it missed.
+#
+#   1. `paper_main_full` scores FOUR TTT cells per trunk (steps [10, 30] x lrs [1e-3, 1e-2]). A
+#      meta arm needs exactly ONE -- the matched K=10 / lr=1e-3 cell. So three quarters of that
+#      12.3 GPU-h is TTT scoring this arm does not do.
+#   2. THE MATCHED BASELINE IS ALREADY BUILT. All 270 test-fold `joint` cells exist at exactly
+#      (2,2) / lambda=1 / K=10 / lr=1e-3 / instance / trunk, over 9 endpoints x 3 splits x
+#      seeds 0-4 x 2 aux, with instance_cap null, refit_main_head false, and the same
+#      `aux_tasks: [clogp, null_random]` -- so `prefix(objective)` matches and they are poolable
+#      (CLAUDE.md). Measured directly: `meta_endpoints_lam1`'s 324 cells took ~2.5 h on 3 GPUs.
+#
+# The honest cost is ~10-17 GPU-h. At that price the recommendation inverts, because this is the
+# ONLY thing that converts the result from internal to quotable: every arm in sections 7-16 is
+# `eval_fold: val` at 3 seeds, and the paper's protocol is TEST folds at 5 seeds.
+#
+# WHY `joint` IS HERE even though 270 matched cells already exist. It adds ~10-15% (no inner loop)
+# and buys two things. Section 9.1's lesson -- a missing baseline is how a confound hides -- is
+# satisfied IN THIS FILE, needing no pooling argument at all rather than needing one and winning
+# it. And the MLP path is deterministic, so these 270 `joint` cells MUST reproduce
+# `paper_main_full`/`paper_adme_full`'s existing ones EXACTLY. That is a stronger version of
+# section 13's check: it is run against the actual baseline a manuscript sentence would rest on.
+# A non-zero difference is a provenance problem to find BEFORE quoting anything, not a tolerance.
+#
+# THE RECIPE IS FROZEN BY MEASUREMENT, not chosen here. K=10 is the resolved argmax over {1,4,10}
+# at this lambda (section 16.1: K=10 beats K=4 by +0.997 [+0.066, +1.868] paired, 7/9 folds), and
+# lambda=1 sits inside meta's plateau (section 16.2: the lift is flat over lambda in [0.1, 1] and
+# falls off above 1). Nothing is re-selected on the test fold.
+#
+# WHAT STILL CANNOT BE CLAIMED FROM IT: it is MLP-only -- the D-MPNN cannot run the regime at all
+# (section 8) -- and it holds at lambda=1, which is NOT the lambda the paper's `joint` recipe uses
+# (3-10), so adopting it means adopting a different auxiliary weight.
+#
+# GATED on `docs/21` section 17, which holds five interval predictions committed before this runs.
+# Registered as INTERVALS and never as an argmax or a shape: section 16.2 is where two point-claim
+# predictions failed on an axis that could only resolve a plateau.
+#
+# 2 regimes x 1 lambda x 2 aux x 1 K x 9 endpoints x 3 splits x 5 seeds = 540 cells over 540 trunks.
+
+name: meta_transport
+endpoints: [aqsoldb, caco2_wang, clearance_microsome, hlm_fang, ld50_zhu,
+            lipophilicity, mdr1_er_fang, rlm_fang, solubility_fang]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+eval_fold: test
+
+regimes: [joint, meta]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+meta_steps: 10
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

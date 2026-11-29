@@ -1,0 +1,66 @@
+# WHERE DOES meta's lambda PLATEAU END? lambda in {0.01, 0.03} on AqSolDB.
+#
+# WHY THIS EXISTS. Section 16.2 established that the lift is FLAT over lambda in [0.1, 1] -- two
+# endpoints disagree about the argmax inside that range and neither can resolve it -- and falls off
+# above 1, which IS resolved. Section 9.3 measured the other end: at lambda = 0 the gain is -1.278
+# and sits 3.8 points behind lambda = 0.1 in 9/9 folds, with the auxiliary head drifting to 0.678
+# of its floor because the only gradient it receives is the second-order one.
+#
+# So the plateau is flat at 0.1 and the floor falls out by 0, and NOTHING has been measured in
+# between. The collapse happens somewhere in (0, 0.1). Locating it answers a mechanistic question
+# the series has otherwise only answered qualitatively: HOW LITTLE auxiliary anchor does the trunk
+# need? Section 9.3 showed lambda anchors the TRUNK rather than the head -- a ridge refit of the
+# drifted head did not bring the gain back -- so the edge is where that anchor stops holding.
+#
+# WHY AqSolDB. It is where lambda = 0 was measured (section 9.3) and where the K grid and the
+# lambda curve both live, so the comparison is matched on the endpoint rather than reaching across
+# one. It is also the development endpoint, where selection is allowed to search.
+#
+# WITH THE EXISTING CELLS this gives a SEVEN-point curve on AqSolDB: 0 (section 9.3), 0.01, 0.03,
+# 0.1, 1, 3, 10. All at K = 10, all `eval_fold: val`, all with this same `aux_tasks` list.
+#
+# THE MATCHED `joint` BASELINE IS IN THIS FILE at both weights, for section 9.1's reason: the
+# selection stage reported a null precisely because its baseline was missing at the weight that
+# mattered. `joint` at these weights has never been run either.
+#
+# UNGATED, for the same reason `meta_k1_lam1` and `meta_select_k1/k4/k10` are: this is a selection
+# stage on the development endpoint at `eval_fold: val`, and selection may search. Its four
+# predictions are committed in `docs/21` section 18 before it runs anyway -- the gate governs what
+# may be QUOTED, not whether the registration happens.
+#
+# NOTHING HERE IS QUOTABLE: validation folds, development endpoint, 3 seeds.
+#
+# 2 regimes x 2 lambdas x 2 aux x 1 K x 1 endpoint x 3 splits x 3 seeds = 72 cells over 72 trunks.
+
+name: meta_lam_edge
+endpoints: [aqsoldb]
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2]
+featurizer: morgan
+
+eval_fold: val
+
+regimes: [joint, meta]
+aux_weights: [0.01, 0.03]
+aux_tasks: [clogp, null_random]
+
+meta_steps: 10
+
+architectures:
+  mlp: [[2, 2]]
+hidden: {mlp: 512}
+
+arms: [instance]
+steps: [10]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true

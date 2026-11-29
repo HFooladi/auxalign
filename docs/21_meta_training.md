@@ -1617,3 +1617,124 @@ registered.
 
 **Still open and deliberately not run:** K=20 (unbracketed edge, ~15× cost); whether the plateau's
 left edge extends below λ=0.1; and the D-MPNN, which cannot run the regime at all (§8).
+
+## 17. Pre-registered: the transport run, and a cost figure I got wrong four times
+
+Written and committed **2026-11-29, before the run started.** `meta_transport`: **540 cells over
+540 trunks**, nine endpoints × $\{$`meta`, `joint`$\}$ × λ=1 × $K=10$ × 3 splits × **seeds 0–4** ×
+2 auxiliary tasks, **`eval_fold: test`**, MLP (2,2) hidden 512, morgan, `instance_cap: null`,
+`refit_main_head: false`, matched train-and-test inner loop.
+
+**This is the first arm in the series whose numbers may be quoted**, and the reason it is running
+is that my recommendation against it rested on an arithmetic error.
+
+### 17.1 The correction
+
+§§7, 9.6, 10.4 and 12.4 each recommended against the transport run, pricing it at **25–75 GPU-h**.
+That figure was **derived, not measured**: `joint`'s 12.3 recorded GPU-h at 5 seeds × §5's
+*isolated* "7.7× per epoch" for the inner loop. It missed two things.
+
+1. **`paper_main_full` scores four TTT cells per trunk** — `steps` $\{10, 30\}$ × `lrs`
+   $\{10^{-3}, 10^{-2}\}$. A `meta` arm needs exactly **one**, the matched $K{=}10$/$10^{-3}$ cell.
+   Three quarters of that 12.3 GPU-h is TTT scoring this arm does not do.
+2. **The matched baseline is already built.** All **270** test-fold `joint` cells exist at exactly
+   `(2,2)/λ=1/K=10/lr=1e-3/instance/trunk`, over nine endpoints × 3 splits × seeds 0–4 × 2
+   auxiliary tasks, with `instance_cap: None`, `refit_main_head: False` and the same
+   `aux_tasks: [clogp, null_random]` — so `prefix(objective)` matches and they are poolable
+   (CLAUDE.md). Verified by direct count, not assumed.
+
+Measured directly instead: `meta_endpoints_lam1`'s 324 cells took ~2.5 h on 3 GPUs. **The honest
+cost is ~10–17 GPU-h.** At that price the recommendation inverts, because this is the only thing
+that converts the result from internal to quotable — every arm in §§7–16 is `eval_fold: val` at 3
+seeds. **Lesson for the next cost estimate in this repo: price an arm from a measured arm of the
+same shape, not from a per-epoch multiplier measured in isolation.** §10.2 already recorded that
+the wall-clock column is unusable across arms; this is the same trap one level up.
+
+**`joint` is included although those 270 cells exist.** It adds ~10–15% (no inner loop) and buys
+two things: §9.1's matched-baseline-in-the-same-file property, needing no pooling argument at all;
+and, because the MLP path is deterministic, a check that the retrained `joint` cells **reproduce
+`paper_main_full`/`paper_adme_full` exactly**. That is a stronger version of §13's check — run
+against the actual baseline a manuscript sentence would rest on. It prints first, and a non-zero
+difference stops the read.
+
+### 17.2 The recipe is frozen by measurement, not chosen here
+
+$K=10$ is the resolved argmax over $\{1,4,10\}$ at this weight (§16.1: it beats $K{=}4$ by +0.997
+[+0.066, +1.868] paired, 7/9 folds), and λ=1 sits inside meta's plateau (§16.2: flat over
+λ ∈ [0.1, 1], falling off above 1). **Nothing is re-selected on the test fold.**
+
+### 17.3 Predictions, as intervals
+
+§16.2 is why there is not an argmax or a shape among them: those were the two that failed last
+time, on an axis that could only ever resolve a plateau. The test-fold `joint` bases are **measured
+in advance** and sit close to the validation-fold ones (mean +2.519% against +2.417%), so §14.3's
+cross-endpoint regression — lift $= 0.253\cdot\text{base} + 0.443$, **fitted on validation folds** —
+gives a genuine out-of-sample prediction here:
+
+| endpoint | test `joint` base | §14.3 predicts | val lift (measured) |
+|---|---|---|---|
+| `aqsoldb` | +7.09% | +2.236 | +1.767 |
+| `lipophilicity` | +4.89% | +1.681 | +1.683 |
+| `hlm_fang` | +3.65% | +1.365 | +2.194 |
+| `rlm_fang` | +3.48% | +1.323 | +1.426 |
+| `solubility_fang` | +1.32% | +0.778 | +0.637 |
+| `clearance_microsome` | +1.09% | +0.719 | +1.205 |
+| `caco2_wang` | +0.76% | +0.636 | +0.353 |
+| `mdr1_er_fang` | +0.21% | +0.497 | +0.135 |
+| `ld50_zhu` | +0.17% | +0.486 | +0.085 |
+| **pooled** | **+2.52%** | **+1.080** | **+1.054** |
+
+1. **The pooled nine-endpoint test-fold lift is in $[+0.6, +1.6]$ points.** Centred on the
+   regression's +1.080 and the validation-fold +1.054, wide enough to absorb a fold-type shift of
+   about ±0.5. Below +0.6 would mean the effect does not survive the protocol change; above +1.6
+   would mean the development estimate was *pessimistic*, which nothing so far suggests.
+2. **The lift is positive on at least 6 of 9 endpoints.** Validation gave 9/9, but `ld50_zhu`
+   (+0.17% base) and `mdr1_er_fang` (+0.21%) are coin-flips at this size.
+3. **The `null_random` *objective* control stays in $[-0.5, +0.5]$ pooled.** **This is the most
+   important prediction in the arm.** §15's opening showed the lift is specific to a real auxiliary
+   task (−0.037 [−0.166, +0.086] with noise as the objective); if that fails *high* here, the lift
+   is not alignment and nothing else in this section may be quoted.
+4. **`caco2_wang`, `mdr1_er_fang` and `ld50_zhu` each stay in $[-1.0, +1.0]$** — §13's prediction 4
+   and §12.3's narrowed claim, now at test folds.
+5. **Spearman(validation per-endpoint lift, test per-endpoint lift) over the nine is in
+   $[+0.5, +1.0]$** — whether the per-endpoint *pattern* transports, not just the pooled mean. The
+   two columns above already disagree in places (`hlm_fang` +2.194 measured against +1.365
+   predicted), so this is not guaranteed by prediction 1.
+
+### 17.4 What it still cannot establish
+
+**MLP-only**: the D-MPNN cannot run the regime (§8), so this is not a claim about the paper's graph
+results. **λ=1 is not the paper's `joint` weight** (3–10), so adopting `meta` means adopting a
+different auxiliary weight, which §9.2 priced at −0.811 points for `joint` on its own. And it is one
+architecture, `(2,2)`, where `paper_main_full` sweeps seven. **The sentences remain the user's.**
+
+## 18. Pre-registered: where meta's λ plateau ends
+
+`meta_lam_edge`, committed at the same time: **72 cells over 72 trunks**, AqSolDB, λ ∈ {0.01, 0.03},
+$\{$`meta`, `joint`$\}$, $K=10$, 3 splits, seeds 0–2, `eval_fold: val`. ~1–2 GPU-h. Ungated —
+selection stage on the development endpoint, like `meta_k1_lam1`.
+
+§16.2 showed the lift is **flat over λ ∈ [0.1, 1]**. §9.3 measured the other end: at λ=0 the gain is
+**−1.278**, 3.8 points behind λ=0.1 in 9/9 folds, with the auxiliary head drifting to 0.678 of its
+floor because the only gradient it receives is the second-order one. So the plateau holds at 0.1 and
+the floor falls out by 0, and **nothing has been measured in between**. With the existing cells this
+gives a **seven-point curve** on AqSolDB: 0, 0.01, 0.03, 0.1, 1, 3, 10.
+
+The question is mechanistic: §9.3 established that λ anchors the **trunk**, not the head — a ridge
+refit of the drifted head did not restore the gain. This locates **how little anchor the trunk
+needs**.
+
+**Predictions, as intervals on differences rather than shapes.**
+
+1. **The λ=0.03 lift is in $[+0.5, +2.0]$** — still on or near the plateau, whose λ=0.1 value is
+   +1.571.
+2. **The λ=0.01 lift is in $[-1.5, +1.5]$** — deliberately wide. This is where the collapse may
+   begin, and λ=0's −1.278 is inside the interval on purpose: a value near the bottom would mean
+   the anchor is already gone at 0.01.
+3. **lift(λ=0.1) − lift(λ=0.01), paired per fold, is in $[0, +3.0]$** — the collapse *direction*, as
+   a pairwise difference with its own CI. §16.2 showed this is the only form this axis can resolve;
+   the full span from λ=0.1 to λ=0 is 3.8 points, so +3.0 is the physical ceiling if the collapse is
+   complete by 0.01.
+4. **The auxiliary head's drift at λ=0.01, `aux_loss_val / aux_floor_val`, is in $[0.30, 0.70]$** —
+   between λ=1's 0.272 and λ=0's 0.678. This tests §9.3's anchor mechanism directly rather than only
+   its consequence, and it is the prediction most likely to be informative if 1–3 come out flat.

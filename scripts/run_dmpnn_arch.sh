@@ -89,6 +89,18 @@ case "$NAME" in
   # predictions are written afterwards confirms nothing -- the same reason meta_fresh_seeds is
   # gated. hlm_fang is not the development endpoint.
   meta_lam_curve_hlm) PREREG="docs/21_meta_training.md" ;;
+  # THE TRANSPORT RUN (docs/21 section 17): `meta` at the paper's protocol -- test folds, 5 seeds,
+  # nine endpoints. GATED, and this is the gate that matters most in the series: it is the FIRST
+  # arm whose numbers may be quoted, so its five interval predictions must be on the record before
+  # it runs. Section 17.1 also records why the earlier 25-75 GPU-h estimate that argued against it
+  # was wrong (~10-17 GPU-h in fact: the baseline is already built and this arm scores one TTT cell
+  # per trunk, not four).
+  meta_transport) PREREG="docs/21_meta_training.md" ;;
+  # Where meta's lambda plateau ends (docs/21 section 18). UNGATED for the same reason
+  # meta_k1_lam1 is: selection stage on the development endpoint at eval_fold: val. Predictions are
+  # committed in section 18 regardless -- the gate governs what may be QUOTED, not whether the
+  # registration happens.
+  meta_lam_edge) PREREG="" ;;
   # Nine endpoints at the re-selected readout (docs/20 section 6). Gated.
   dmpnn_norm_nine)       PREREG="docs/20_graph_readout.md" ;;
   dmpnn_norm_probe)      PREREG="docs/20_graph_readout.md" ;;
