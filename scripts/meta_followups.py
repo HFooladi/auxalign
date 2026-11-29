@@ -50,6 +50,8 @@ FILES = (
     "meta_k1_lam1",
     "meta_k4_lam1",
     "meta_lam_curve_hlm",
+    "meta_transport",
+    "meta_lam_edge",
 )
 
 # §13's four, verbatim. Scored in their own block below §11's six, never folded in.
@@ -78,6 +80,36 @@ PREDICTIONS_15B = {
 # `aux_tasks: [clogp, null_random]`, so `prefix(objective)` matches and they may be read side by
 # side (CLAUDE.md: never pool `joint` cells from files that build a different head prefix).
 K_FILES = {1: "meta_k1_lam1", 4: "meta_k4_lam1", 10: "meta_endpoints_lam1"}
+
+# docs/21 section 17's five, verbatim. The FIRST arm whose numbers may be quoted.
+PREDICTIONS_17 = {
+    1: "the pooled nine-endpoint TEST-fold lift is in [+0.6, +1.6] points",
+    2: "the lift is positive on at least 6 of 9 endpoints",
+    3: "the null_random OBJECTIVE control stays in [-0.5, +0.5] pooled "
+    "-- if this fails high the lift is not alignment and nothing else may be quoted",
+    4: "caco2_wang, mdr1_er_fang and ld50_zhu each stay in [-1.0, +1.0]",
+    5: "Spearman(val per-endpoint lift, test per-endpoint lift) over the nine is in [+0.5, +1.0]",
+}
+# docs/21 section 18's four, verbatim.
+PREDICTIONS_18 = {
+    1: "the lam=0.03 lift is in [+0.5, +2.0] -- still on or near the plateau",
+    2: "the lam=0.01 lift is in [-1.5, +1.5]",
+    3: "lift(lam=0.1) - lift(lam=0.01), paired per fold, is in [0, +3.0]",
+    4: "the aux head's drift at lam=0.01, aux_loss_val / aux_floor_val, is in [0.30, 0.70]",
+}
+# The existing TEST-fold `joint` baseline the transport's own joint cells must reproduce. The
+# schema here uses `depth`/`branch_depth`/`lr` -- NOT `arch`/`ttt_lr`, which silently matched 0
+# cells when I first wrote this selector.
+PAPER_JOINT = dict(
+    regime="joint",
+    aux_weight=1.0,
+    steps=10,
+    lr=0.001,
+    depth=2,
+    branch_depth=2,
+    ttt_adapt="trunk",
+    arm="instance",
+)
 HLM_FILES = {
     0.1: "meta_lam_curve_hlm",
     0.3: "meta_lam_curve_hlm",
@@ -587,6 +619,201 @@ def main() -> int:
             "     plateau is NOT resolved, and AqSolDB's same comparison points the other way,\n"
             "     so §15B predictions 3-4 failed because an ARGMAX is a point claim (§16.2)."
         )
+
+    # ========================= docs/21 section 17: the transport run ===========================
+    T = A.get("meta_transport", {})
+    if T:
+        print(f"\n\n{'=' * 24} docs/21 §17: TRANSPORT -- test folds, seeds 0-4 {'=' * 24}")
+
+        # The determinism gate, FIRST. The MLP path is deterministic, so this arm's own `joint`
+        # cells must reproduce `paper_main_full`/`paper_adme_full`'s existing 270 exactly. This is
+        # section 13's check run against the actual baseline a manuscript sentence rests on.
+        paper = {}
+        for f in ("paper_main_full", "paper_adme_full"):
+            for r in load(f):
+                if all(r.get(k) == v for k, v in PAPER_JOINT.items()):
+                    paper[(r["endpoint"], r["split"], r["seed"], r["aux"])] = r
+        mine = {
+            (r["endpoint"], r["split"], r["seed"], r["aux"]): r
+            for r in load("meta_transport")
+            if r["regime"] == "joint" and r["aux_weight"] == 1.0
+        }
+        shared = sorted(set(paper) & set(mine))
+        if shared:
+            wb = max(abs(paper[u]["base_mae"] - mine[u]["base_mae"]) for u in shared)
+            wd = max(abs(paper[u]["delta_mae"] - mine[u]["delta_mae"]) for u in shared)
+            ok = wb == 0.0 and wd == 0.0
+            print(
+                f"  determinism gate vs paper_main_full/paper_adme_full ({len(shared)} joint "
+                f"cells): max |d base_mae| {wb:.3e}, max |d delta_mae| {wd:.3e}\n  -> "
+                + ("EXACT" if ok else "DIFFERS -- investigate before reading anything below")
+            )
+        else:
+            print("  determinism gate: no shared joint cells yet (arm still running)")
+
+        eps_t = sorted({k[0] for k in T})
+        per_t, am, aj = {}, [], []
+        print(f"\n  {'endpoint':<22}{'joint':>9}{'meta':>9}{'lift':>9}{'CI':>20}{'folds':>7}")
+        for ep in eps_t:
+            m, j = (
+                cells("meta_transport", ep, "meta", 1.0),
+                cells("meta_transport", ep, "joint", 1.0),
+            )
+            if not m or not j:
+                continue
+            per_t[ep] = paired(m, j, "gain_self")
+            am += m
+            aj += j
+            d = per_t[ep]
+            print(
+                f"  {ep:<22}{pool(j, value_key='gain_self')['mean']:>+9.2f}"
+                f"{pool(m, value_key='gain_self')['mean']:>+9.2f}{d['mean']:>+9.3f}"
+                f"   [{d['ci_lo']:+6.2f},{d['ci_hi']:+6.2f}]{f'{d[chr(110) + chr(95) + chr(112) + chr(111) + chr(115)]}/{d[chr(110)]}':>7}"
+            )
+        d1 = paired(am, aj, "gain_self") if am and aj else {"n": 0, "mean": float("nan")}
+
+        print(f"\n=== §17 Prediction 1: {PREDICTIONS_17[1]} ===")
+        if d1["n"]:
+            _p("POOLED over nine endpoints (TEST folds)", d1)
+        verdicts["17.1"] = _in(d1["mean"], 0.6, 1.6) + (
+            f" ({d1['mean']:+.3f})" if np.isfinite(d1["mean"]) else ""
+        )
+        print(f"  {verdicts['17.1']}")
+        print(
+            "  for reference: val-fold +1.054 [+0.778, +1.333]; §14.3 regression predicted +1.080"
+        )
+
+        print(f"\n=== §17 Prediction 2: {PREDICTIONS_17[2]} ===")
+        npos = sum(1 for d in per_t.values() if np.isfinite(d["mean"]) and d["mean"] > 0)
+        verdicts["17.2"] = (
+            "PENDING" if len(per_t) < 9 else ("HELD" if npos >= 6 else "FAILED")
+        ) + f" ({npos}/{len(per_t)} endpoints positive)"
+        print(f"  {verdicts['17.2']}")
+
+        print(f"\n=== §17 Prediction 3: {PREDICTIONS_17[3]} ===")
+        # arms() filters to clogp, so the null_random OBJECTIVE arm is re-read from the file.
+        nm = [
+            r for r in load("meta_transport") if r["regime"] == "meta" and r["aux"] == "null_random"
+        ]
+        nj = [
+            r
+            for r in load("meta_transport")
+            if r["regime"] == "joint" and r["aux"] == "null_random"
+        ]
+        dn = paired(nm, nj, "gain_self") if nm and nj else {"n": 0, "mean": float("nan")}
+        if dn["n"]:
+            _p("null_random as the OBJECTIVE, pooled", dn)
+        verdicts["17.3"] = _in(dn["mean"], -0.5, 0.5) + (
+            f" ({dn['mean']:+.3f})" if np.isfinite(dn["mean"]) else ""
+        )
+        print(f"  {verdicts['17.3']}")
+        print("  val-fold was -0.037 [-0.166, +0.086]. FAILED HIGH => the lift is NOT alignment.")
+
+        print(f"\n=== §17 Prediction 4: {PREDICTIONS_17[4]} ===")
+        vs = []
+        for ep in NO_ALIGNMENT:
+            d = per_t.get(ep)
+            if d is None:
+                vs.append("PENDING")
+                continue
+            vs.append(_in(d["mean"], -1.0, 1.0))
+            _p(f"{ep}", d)
+        verdicts["17.4"] = f"{_roll(vs)} ({', '.join(vs) if vs else 'none'})"
+        print(f"  {verdicts['17.4']}")
+
+        print(f"\n=== §17 Prediction 5: {PREDICTIONS_17[5]} ===")
+        # Computed here from the same file section 13 reads, rather than reusing that block's
+        # local, so prediction 5 does not depend on whether section 13 happened to run.
+        pv = []
+        for e in eps_t:
+            mv = cells("meta_endpoints_lam1", e, "meta", 1.0)
+            jv = cells("meta_endpoints_lam1", e, "joint", 1.0)
+            if e in per_t and mv and jv:
+                pv.append((paired(mv, jv, "gain_self")["mean"], per_t[e]["mean"]))
+        if len(pv) >= 5:
+            from scipy import stats as _ss
+
+            rho = _ss.spearmanr([x[0] for x in pv], [x[1] for x in pv])
+            print(f"  Spearman over {len(pv)} endpoints: rho {rho[0]:+.3f} (p={rho[1]:.4f})")
+            verdicts["17.5"] = _in(rho[0], 0.5, 1.0) + f" (rho {rho[0]:+.3f})"
+        else:
+            verdicts["17.5"] = f"PENDING ({len(pv)}/9 endpoints paired)"
+        print(f"  {verdicts['17.5']}")
+
+    # ==================== docs/21 section 18: where the plateau ends ===========================
+    E = A.get("meta_lam_edge", {})
+    if E:
+        print(f"\n\n{'=' * 24} docs/21 §18: where meta's lambda plateau ends {'=' * 24}")
+        ed = {}
+        for lam in (0.01, 0.03):
+            m, j = (
+                cells("meta_lam_edge", "aqsoldb", "meta", lam),
+                cells("meta_lam_edge", "aqsoldb", "joint", lam),
+            )
+            if not m or not j:
+                print(f"  lam={lam:<5g} (not present yet)")
+                continue
+            ed[lam] = paired(m, j, "gain_self")
+            drift = float(np.mean([r["aux_loss_val"] / r["aux_floor_val"] for r in m]))
+            print(
+                f"  lam={lam:<5g} joint {pool(j, value_key='gain_self')['mean']:+6.2f}%  "
+                f"meta {pool(m, value_key='gain_self')['mean']:+6.2f}%   lift {ed[lam]['mean']:+7.3f}"
+                f"  [{ed[lam]['ci_lo']:+6.2f},{ed[lam]['ci_hi']:+6.2f}]  "
+                f"{ed[lam]['n_pos']}/{ed[lam]['n']}   aux/floor {drift:.3f}"
+            )
+            ed[lam]["drift"] = drift
+        print(
+            "  the rest of the AqSolDB curve: 0 -1.278 (§9.3) | 0.1 +1.571 | 1 +1.767 | "
+            "3 +1.330 | 10 +0.420"
+        )
+
+        print(f"\n=== §18 Prediction 1: {PREDICTIONS_18[1]} ===")
+        v = ed[0.03]["mean"] if 0.03 in ed else float("nan")
+        verdicts["18.1"] = _in(v, 0.5, 2.0) + (f" ({v:+.3f})" if np.isfinite(v) else "")
+        print(f"  {verdicts['18.1']}")
+
+        print(f"\n=== §18 Prediction 2: {PREDICTIONS_18[2]} ===")
+        v = ed[0.01]["mean"] if 0.01 in ed else float("nan")
+        verdicts["18.2"] = _in(v, -1.5, 1.5) + (f" ({v:+.3f})" if np.isfinite(v) else "")
+        print(f"  {verdicts['18.2']}")
+
+        print(f"\n=== §18 Prediction 3: {PREDICTIONS_18[3]} ===")
+        # lambda = 0.1 lives in meta_select_k10 (meta) + meta_select_joint01 (joint), the only
+        # place that pair exists; both are aqsoldb, K=10, val, same aux_tasks.
+        l01 = {
+            _pkey(r): r
+            for r in load("meta_select_k10")
+            if r["regime"] == "meta"
+            and r["aux_weight"] == 0.1
+            and r["aux"] == "clogp"
+            and r["steps"] == 10
+        }
+        j01 = {
+            _pkey(r): r
+            for r in load("meta_select_joint01")
+            if r["regime"] == "joint"
+            and r["aux_weight"] == 0.1
+            and r["aux"] == "clogp"
+            and r["steps"] == 10
+        }
+        lift_01 = {
+            u: l01[u]["gain_self"] - j01[u]["gain_self"] for u in sorted(set(l01) & set(j01))
+        }
+        if 0.01 in ed and lift_01:
+            lift_001 = _lift_by_fold("meta_lam_edge", "aqsoldb", 0.01)
+            _pairdiff(lift_01, lift_001, "lift(0.1) - lift(0.01)")
+            both = sorted(set(lift_01) & set(lift_001))
+            dv = float(np.mean([lift_01[u] - lift_001[u] for u in both])) if both else float("nan")
+            verdicts["18.3"] = _in(dv, 0.0, 3.0) + (f" ({dv:+.3f})" if np.isfinite(dv) else "")
+        else:
+            verdicts["18.3"] = "PENDING"
+        print(f"  {verdicts['18.3']}")
+
+        print(f"\n=== §18 Prediction 4: {PREDICTIONS_18[4]} ===")
+        v = ed[0.01].get("drift", float("nan")) if 0.01 in ed else float("nan")
+        verdicts["18.4"] = _in(v, 0.30, 0.70) + (f" ({v:.3f})" if np.isfinite(v) else "")
+        print(f"  {verdicts['18.4']}")
+        print("  lam=1 is 0.272 and lam=0 is 0.678 (§9.3): this tests the trunk-anchor mechanism.")
 
     print("\n=== Verdicts ===")
     # Section 11 keys its predictions by int (1-6) and section 13 by string ("13.1"), so a bare
