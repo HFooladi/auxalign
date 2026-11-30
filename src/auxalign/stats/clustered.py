@@ -172,3 +172,74 @@ def fold_significance(
         "label": label,
         **icc,
     }
+
+
+def cluster_bootstrap_corr_ci(
+    x, y, clusters, n_boot: int = 5000, seed: int = 42, alpha: float = 0.05
+) -> tuple[float, float]:
+    """Percentile CI for **Pearson r(x, y)**, resampling clusters with replacement.
+
+    `cluster_bootstrap_ci` cannot do this by being called twice: the two vectors have to be
+    resampled on ONE index set, or the resampled pairing is not the data's pairing and the
+    interval describes a correlation nobody measured.
+
+    Returns ``(nan, nan)`` below two clusters, for the reason the mean version does. A resample in
+    which either vector is constant has no correlation; those draws are DROPPED rather than
+    propagated as NaN, and `corr_cluster_stats` reports how many there were -- a fold where most
+    draws degenerate is one scaffold wearing a confidence interval.
+    """
+    lo, hi, _n_bad = _corr_boot(x, y, clusters, n_boot=n_boot, seed=seed, alpha=alpha)
+    return lo, hi
+
+
+def _corr_boot(x, y, clusters, *, n_boot: int, seed: int, alpha: float):
+    a = np.asarray(x, dtype=float)
+    b = np.asarray(y, dtype=float)
+    if a.size == 0 or a.size != b.size:
+        return float("nan"), float("nan"), 0
+    codes = _cluster_codes(clusters)
+    k = len(np.unique(codes))
+    if k < 2:
+        return float("nan"), float("nan"), 0
+    members = [np.flatnonzero(codes == c) for c in range(k)]
+    rng = np.random.default_rng(seed)
+    boots = []
+    for _ in range(n_boot):
+        picks = rng.integers(0, k, size=k)
+        idx = np.concatenate([members[p] for p in picks])
+        aa, bb = a[idx], b[idx]
+        if aa.std() == 0 or bb.std() == 0:
+            continue
+        boots.append(np.corrcoef(aa, bb)[0, 1])
+    n_bad = n_boot - len(boots)
+    if len(boots) < 2:
+        return float("nan"), float("nan"), n_bad
+    lo, hi = np.percentile(boots, [100 * alpha / 2, 100 * (1 - alpha / 2)])
+    return float(lo), float(hi), n_bad
+
+
+def corr_cluster_stats(x, y, clusters, *, n_boot: int = 5000, seed: int = 42) -> dict:
+    """``r`` with its clustered interval, and the per-molecule SE beside it.
+
+    ``se_naive = sqrt((1 - r**2) / (n - 2))`` is the anti-conservative comparator and is reported
+    only so the inflation stays visible -- the same rule `fold_significance` follows by returning
+    `p_naive` next to `p_cluster`. On a congeneric test fold it is several times too small.
+    """
+    a = np.asarray(x, dtype=float)
+    b = np.asarray(y, dtype=float)
+    ok = np.isfinite(a) & np.isfinite(b)
+    a, b = a[ok], b[ok]
+    cl = np.asarray(clusters, dtype=object)[ok]
+    n = int(a.size)
+    r = float(np.corrcoef(a, b)[0, 1]) if n >= 3 and a.std() > 0 and b.std() > 0 else float("nan")
+    lo, hi, n_bad = _corr_boot(a, b, cl, n_boot=n_boot, seed=seed, alpha=0.05)
+    se_naive = float(np.sqrt((1 - r**2) / (n - 2))) if n > 2 and np.isfinite(r) else float("nan")
+    return {
+        "r": r,
+        "ci_lo": lo,
+        "ci_hi": hi,
+        "se_naive": se_naive,
+        "n": n,
+        "n_clusters": int(len(np.unique(_cluster_codes(cl)))) if n else 0,
+        "n_degenerate": int(n_bad),
+    }

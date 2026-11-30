@@ -119,13 +119,15 @@ def scaffold_split(smiles_list, frac: Frac = DEFAULT_FRAC, seed: int = 0):
     return _grouped_assign(list(groups.values()), len(smiles_list), frac, seed)
 
 
-def umap_split(
-    X: np.ndarray, smiles_list, frac: Frac = DEFAULT_FRAC, seed: int = 0, n_clusters: int = 10
-):
-    """Strong-OOD split: UMAP-embed ECFP, cluster, hold out whole clusters (ALineMol-style).
+def umap_labels(X: np.ndarray, smiles_list, seed: int = 0, n_clusters: int = 10) -> np.ndarray:
+    """The UMAP cluster label per molecule -- the grouping `umap_split` then assigns to folds.
 
-    Produces a markedly larger train-test shift than a scaffold split. UMAP is slow, so the cluster
-    labels are cached keyed on content + seed + hyperparameters.
+    Split out of `umap_split` so an analysis can ask what the groups ARE without also asking how
+    they were dealt into folds. `stats.invariance` needs exactly that: its null re-randomizes the
+    assignment of these same clusters, so it must read the identical labels rather than recompute
+    a cache key and risk reading a different embedding.
+
+    UMAP is slow, so the labels are cached keyed on content + seed + hyperparameters.
     """
     content = hashlib.md5("\x01".join(smiles_list).encode()).hexdigest()[:8]
     key = hashlib.md5(f"umap|{content}|s{seed}|c{n_clusters}|nn100|md0.1".encode()).hexdigest()[:12]
@@ -173,6 +175,17 @@ def umap_split(
 
         _save_umap_labels(path, labels, toolchain, x_sha)
 
+    return labels
+
+
+def umap_split(
+    X: np.ndarray, smiles_list, frac: Frac = DEFAULT_FRAC, seed: int = 0, n_clusters: int = 10
+):
+    """Strong-OOD split: UMAP-embed ECFP, cluster, hold out whole clusters (ALineMol-style).
+
+    Produces a markedly larger train-test shift than a scaffold split.
+    """
+    labels = umap_labels(X, smiles_list, seed=seed, n_clusters=n_clusters)
     groups: dict[int, list[int]] = {}
     for i, c in enumerate(labels):
         groups.setdefault(int(c), []).append(i)
