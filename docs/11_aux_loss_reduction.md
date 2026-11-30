@@ -63,6 +63,20 @@ simply that ten SGD steps do not move those objectives: an objective whose loss 
 been given the chance to help or harm. The honest claim is "no effect under this step budget", which
 the paper already says of the oracle and does not yet say of Tier C.
 
+> **RESOLVED 2026-11-30 -- the hedge above can be retired.** `docs/24` found the mechanism and then
+> removed the confound. The mechanism: `AuxTask.loss` is `((z_hat - z) ** 2).mean()`, a mean over
+> OUTPUT DIMENSIONS as well as the batch, so a d-dimensional target's gradient is divided by d
+> (`ecfp1024` -> `ecfp2048` halves the norm for exactly a 2x change in d). Under
+> `TTTConfig.grad_clip = 1.0` those tasks are sub-clip and take steps of `lr * ||g||`, 2-7x
+> shorter than the scalar descriptors -- which is exactly the "step budget" this paragraph
+> suspected. The removal: total movement is `K * lr * min(||g||, clip)` and the recorded lr x K
+> grid already spans it, so matched-budget rows exist without a new run. At budget ~0.010-0.021
+> `clogp` returns +0.82% while `denoise_feat` returns -1.30% and `ecfp2048` +0.51%; given more
+> budget the SSL objectives HARM (`denoise_feat` -9.19%). And `contrastive` on the MLP has a step
+> multiplier of 1.00 -- never under-stepped -- and still returns +0.144%. So the Tier-C nulls are
+> not an artifact of the step budget, and 3's conclusion stands unqualified.
+> `docs/24` 2a and 6; `scripts/gradient_norm_analysis.py` 2 and 8.
+
 ## 3. Reducing it more does not generally help more — except for the oracle
 
 Spearman within task, so task identity cannot drive it:
