@@ -3517,17 +3517,32 @@ def split_breakdown_rows(records, *, encoder: str = "mlp", splits=ALL_SPLITS) ->
                 continue
             v = [r["gain_pct"] for r in rows]
             lo, hi = cluster_bootstrap_ci(v, [_trunk_key(r) for r in rows], n_boot=BREAKDOWN_N_BOOT)
-            cells.append(
-                {
-                    "endpoint": e,
-                    "split": sp,
-                    "dom": CLOGP_DOMINANCE[e],
-                    "gain": float(np.mean(v)),
-                    "lo": lo,
-                    "hi": hi,
-                    "n_seeds": len(rows),
-                }
-            )
+            cell = {
+                "endpoint": e,
+                "split": sp,
+                "dom": CLOGP_DOMINANCE[e],
+                "gain": float(np.mean(v)),
+                "lo": lo,
+                "hi": hi,
+                "n_seeds": len(rows),
+            }
+            # The random-target floor for the same cell (tab:si:breakdown's last column). Additive
+            # keys only: the figure reads the pooled floor, and cluster_bootstrap_ci seeds its own
+            # RNG per call, so computing these cannot move any interval drawn in fig:splits.
+            frows = [
+                r
+                for r in live
+                if r["endpoint"] == e and r["split"] == sp and r["aux"] == HEADLINE_FLOOR
+            ]
+            if frows:
+                fv = [r["gain_pct"] for r in frows]
+                f_lo, f_hi = cluster_bootstrap_ci(
+                    fv, [_trunk_key(r) for r in frows], n_boot=BREAKDOWN_N_BOOT
+                )
+                cell.update(
+                    floor=float(np.mean(fv)), floor_lo=f_lo, floor_hi=f_hi, n_floor=len(frows)
+                )
+            cells.append(cell)
 
     pooled = []
     for sp in splits:
