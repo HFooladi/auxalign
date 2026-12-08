@@ -38,26 +38,26 @@ verifies every notebook still runs from its stripped state.
 **Host gotchas** (verified 2026-08-02):
 - A bare `pip` here targets **Python 3.9.16**. Always `uv run` / `uv sync`, or
   `uv pip install --python .venv/bin/python`.
-- **`.python-version` must stay at `3.12`, not a patch pin.** It read `3.12.13` until 2026-09-04,
-  when the distro patched `/usr/bin/python3.12` to 3.12.14 underneath the venv and every `uv run`
-  in the repo died with `No interpreter found for Python 3.12.13`. There is no recovering the exact
-  pin: uv's index has no 3.12.13 at all — it goes 3.12.12, then 3.12.14 — so the pin was
-  unsatisfiable on *any* host, not just this one. The venv itself was never broken; `.venv/bin/python`
-  is a symlink to the system interpreter and had silently become 3.12.14 already.
-  The second half of the fix is `.venv/pyvenv.cfg`, which still recorded
-  `version_info = 3.12.13`. That field is what uv compares against, so leaving it stale makes uv
-  call the environment "incompatible" and **recreate it** — reinstalling torch+cu130 and, if a
-  sweep is running out of that venv, pulling site-packages out from under it. Correct the field to
-  the interpreter's real version (a patch bump shares the ABI and the `lib/python3.12` path, so
-  every installed package stays valid) and confirm with `uv sync --dry-run` reporting
-  "Would make no changes" **before** the first unguarded `uv run`.
-  **The two hosts share this directory, and therefore one `.venv`, but not one interpreter.** The
-  4-GPU host (a773-pc-s006, the main machine) has `/usr/bin/python3.12` at 3.12.15; the 1x RTX 4090
-  host (a773-pc-d039) had 3.12.14. `pyvenv.cfg` was set to 3.12.15 on 2026-10-16, so `uv run` is
-  safe on the 4-GPU host. On the 4090 host, use `.venv/bin/python` / `.venv/bin/auxalign` directly
-  and never `uv run`/`uv sync` without first checking `uv sync --dry-run`, or uv will rebuild the
-  venv underneath any sweep running from it on the other host. `scripts/run_paper_full.sh` takes
-  `RUN=.venv/bin/auxalign PYRUN=.venv/bin/python` for exactly this.
+- **The venv runs on a uv-managed interpreter, never `/usr/bin/python3.12`** — `[tool.uv]
+  python-preference = "only-managed"` in `pyproject.toml` enforces it. `.venv/bin/python` points at
+  `~/.local/share/uv/python/cpython-3.12.12-linux-x86_64-gnu/`, which is on the NFS home, so both
+  hosts (a773-pc-s006, 4 GPUs; a773-pc-d039, 1x RTX 4090) resolve the **same** interpreter.
+  Verified on s006 (`uv sync --dry-run`: "Would make no changes"); on d039 it rests on `/home`
+  being the same NFS export and was not checked there, so run that dry-run once on d039 before
+  the first `uv run`. Nothing moves the interpreter except an explicit `uv python
+  install/upgrade/uninstall`; do not run those against 3.12 while a sweep is live.
+  What this replaced, three times over: the venv used to symlink to the system interpreter, which
+  the distro patches in place (3.12.13 → .14 → .15 → .16) and which differed between the two hosts.
+  `.venv/pyvenv.cfg` then recorded a `version_info` the interpreter no longer had, and uv answers
+  that mismatch by calling the environment "incompatible" and **deleting and recreating it** —
+  under a running sweep if there is one. Hand-correcting `pyvenv.cfg` (2026-09-04, 2026-10-16) only
+  held until the next distro patch; on 2026-12-08 a plain `uv run ruff` rebuilt the venv again
+  (nothing was running). Do not hand-edit `pyvenv.cfg` any more and do not relax the preference.
+  **`.python-version` still stays at `3.12`, not a patch pin**: it read `3.12.13` once, a version
+  uv's index does not carry at all (3.12.12, then 3.12.14), so the pin was unsatisfiable on any
+  host. If `.venv` is ever deleted, `uv sync` rebuilds it on the managed interpreter from the lock.
+  The `RUN=.venv/bin/auxalign PYRUN=.venv/bin/python` overrides in `scripts/run_*.sh` still work
+  and are no longer needed.
 - **GPU occupancy moves; read `nvidia-smi` before every run rather than trusting this file.** On
   2026-08-02 GPU 0 was saturated and 1/2/3 idle, which is why the Makefile defaults to `GPU=2`. On
   2026-08-08 that had inverted: GPU 0 idle (1.7 GB), GPUs 1/2/3 at 100/100/90% and 78/83/52 GB, so

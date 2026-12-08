@@ -77,3 +77,11 @@ markers = [
     "slow: minutes or more (phase gates)",
     "gpu: requires CUDA",
 ]
+
+[tool.uv]
+# Never build the venv on /usr/bin/python3.12. The distro patches that interpreter in place, the
+# two hosts sharing this directory carry different patch levels of it, and uv answers a stale
+# `pyvenv.cfg` by deleting and recreating `.venv` -- under a running sweep if there is one. A
+# uv-managed interpreter lives in ~/.local/share/uv/python (NFS, so both hosts see the same one)
+# and nothing moves it but an explicit `uv python` command. See CLAUDE.md, "Host gotchas".
+python-preference = "only-managed"

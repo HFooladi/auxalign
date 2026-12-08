@@ -120,7 +120,7 @@ dependencies. Every ported file names its source in a header comment.
 ## Setup (uv-first)
 
 ```bash
-uv sync                      # creates .venv (Python 3.12.13), editable install
+uv sync                      # creates .venv (uv-managed Python 3.12), editable install
 uv run pytest tests/ -q      # unit + integration
 uv run auxalign smoke        # offline synthetic end-to-end, no data needed
 uv run auxalign list-tasks   # the ladder, with each task's declarations
