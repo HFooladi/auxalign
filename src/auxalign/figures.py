@@ -4907,7 +4907,13 @@ def fig_loeo(data: dict, outdir: str | Path, *, context: str = "journal"):
         fig.legend(
             handles=[
                 Line2D(
-                    [], [], marker="o", color=C_PAPER, lw=1.0, ms=4.8, label="paper configuration"
+                    [],
+                    [],
+                    marker="o",
+                    color=C_PAPER,
+                    lw=1.0,
+                    ms=4.8,
+                    label="selected configuration",
                 ),
                 Line2D(
                     [],
@@ -4918,7 +4924,7 @@ def fig_loeo(data: dict, outdir: str | Path, *, context: str = "journal"):
                     markerfacecolor="white",
                     markeredgecolor=C_SEL,
                     markeredgewidth=1.3,
-                    label="selected on the other eight endpoints",
+                    label="chosen on the other eight endpoints",
                 ),
                 Line2D(
                     [],
