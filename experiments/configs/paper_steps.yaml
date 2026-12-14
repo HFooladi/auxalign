@@ -1,0 +1,65 @@
+# The gain from test-time training against the NUMBER OF ADAPTATION STEPS, on all nine endpoints.
+# Feeds one SI figure (fig:si:steps). Asked for by the user, 2026-12-08.
+#
+# Why a new run. The paper selects K = 30, and the only per-endpoint evidence is
+# fig:si:recipe_endpoints, which shows K = 10 against 30 -- two values. Whole-fold, unrefit-head
+# rows hold K in {10, 30} on eight of the nine endpoints (paper_main_full, paper_adme_full); only
+# AqSolDB also has 1 and 3 (sun_aqsoldb_recipe_full). Two points cannot say whether the gain is
+# still rising, has saturated or turns over, so this run adds 1, 3 and 100 at the selected recipe
+# and nothing else.
+#
+# Everything except `steps` is figures.RECIPE_FROZEN: joint training, split point (2, 2),
+# lambda = 1, instance arm, lr 1e-3, trunk adapted.
+#
+# `aux_tasks` is COPIED from paper_main_full / paper_adme_full on purpose. Under `joint` the trunk
+# is trained through the objective's head, and that head's initialization depends on the heads built
+# before it (CLAUDE.md, the prefix rule). Same list -> same prefix -> the same trained models as the
+# headline files. That is why K = 10 and 30 are re-run here rather than borrowed: they MUST
+# reproduce the headline rows (same `best_epoch`, same `delta_mae`), and that reproduction is the
+# evidence that the new K values sit on the paper's models. Check it before reading the curve.
+#
+# Whole fold and no head refit, as every number in the paper (`instance_cap: null`,
+# `refit_main_head: false`).
+#
+# 1,350 cells over 270 trunks: 9 endpoints x 3 splits x 5 seeds x 2 objectives, each at 5 K.
+# ~12 GPU-h estimated from `secs` on the headline rows at this recipe (~4.9 GPU-min per step of K
+# summed over the nine endpoints), of which K = 100 is ~8.
+#
+# Run: ./scripts/run_paper_steps.sh   (--status, --merge)
+name: paper_steps
+endpoints:
+  - aqsoldb
+  - lipophilicity
+  - caco2_wang
+  - ld50_zhu
+  - clearance_microsome
+  - hlm_fang
+  - rlm_fang
+  - solubility_fang
+  - mdr1_er_fang
+curation: v1
+splits: [random, scaffold, umap]
+encoders: [mlp]
+seeds: [0, 1, 2, 3, 4]
+featurizer: morgan
+
+regimes: [joint]
+aux_weights: [1.0]
+aux_tasks: [clogp, null_random]
+
+architectures:
+  mlp: [[2, 2]]
+
+hidden: {mlp: 512}
+arms: [instance]
+steps: [1, 3, 10, 30, 100]
+ttt_lrs: [0.001]
+ttt_adapt: [trunk]
+ttt_optimizer: sgd
+
+epochs: 60
+patience: 12
+device: cuda
+instance_cap: null
+refit_main_head: false
+record_curves: true
