@@ -838,7 +838,7 @@ OVERADAPT_TITLES = {
 SPLIT_PRETTY = {
     "random": "random (in-distribution)",
     "scaffold": "scaffold",
-    "umap": "UMAP cluster",
+    "umap": "UMAP-cluster",
     "mw": "molecular weight (property)",
     "logp": "cLogP (property)",
 }
@@ -2075,7 +2075,7 @@ SPLIT_COLOR = {
     "scaffold": CATEGORICAL_COLORS[4],  # orange
     "umap": CATEGORICAL_COLORS[1],  # vermillion
 }
-SPLIT_LABEL = {"random": "Random", "scaffold": "Scaffold", "umap": "UMAP"}
+SPLIT_LABEL = {"random": "Random", "scaffold": "Scaffold", "umap": "UMAP-cluster"}
 SPACE_CACHE = "results/fig_split_space.npz"
 
 
@@ -2379,7 +2379,7 @@ def fig_split_separation(
         ex = examples or {"training": [], "held_out": []}
         groups = [
             ("training", "From the training pool"),
-            ("held_out", "Held out by the UMAP split"),
+            ("held_out", "Held out by the UMAP-cluster split"),
         ]
         mol_axes = []
         for gi, (key, title) in enumerate(groups):
@@ -2635,9 +2635,16 @@ HEADLINE_FROZEN = {
     "lr": 1e-3,
     "ttt_adapt": "trunk",
 }
-#: The model a practitioner would otherwise ship: one trunk, no split, no auxiliary objective in
-#: the training loss. "Not joint training" in the figure is this, not a crippled variant.
-HEADLINE_ANCHOR = {"regime": "probe", "depth": 2, "branch_depth": 0}
+#: The single-task baseline: the SAME architecture as the frozen recipe, (2,2), trained without the
+#: auxiliary objective in the loss, so "joint only" differs from it by the auxiliary loss and
+#: nothing else. Until 2026-12-14 this was the (2,0) model (a linear main head), which confounded
+#: joint training with a main head two hidden layers deeper -- on clearance_microsome that alone
+#: is worth -5.1% (the user's decision, 2026-12-14; sec:methods:baselines says "same main head").
+HEADLINE_ANCHOR = {
+    "regime": "probe",
+    "depth": HEADLINE_FROZEN["depth"],
+    "branch_depth": HEADLINE_FROZEN["branch_depth"],
+}
 #: The paper is about chemical-space shift, so the in-distribution fold is a control rather than a
 #: third of the headline (`figures.SHIFTED`, the convention since 2026-08-10).
 HEADLINE_SPLITS = ("scaffold", "umap")
@@ -2745,7 +2752,7 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
     """fig:headline -- joint training, what TTT adds, and what predicts it.
 
     Panel (a) puts the three conditions on one axis in one denominator: the percentage by which
-    test MAE falls relative to the anchor model a practitioner would otherwise ship. Zero is that
+    test MAE falls relative to the single-task model of the same architecture. Zero is that
     model, the diamond is joint training, the circle is joint training plus adaptation, and the
     light bar between them is what adaptation contributes.
 

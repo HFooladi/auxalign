@@ -39,7 +39,8 @@ def learnability(rows, endpoint: str, *, splits, anchor: dict, aux: str) -> floa
     """Percent better than a train-mean predictor, on the unadapted anchor model.
 
     Averaged per (split, seed) fold, then over folds. A property of the endpoint, not of the
-    adaptation, which is why it reads the anchor and not the frozen recipe.
+    adaptation, which is why it reads the anchor and not the frozen recipe. The anchor is the
+    single-task model at the recipe's own architecture (`figures.HEADLINE_ANCHOR`).
     """
     by_fold: dict = collections.defaultdict(list)
     for r in rows:
