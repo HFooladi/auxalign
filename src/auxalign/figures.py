@@ -4826,3 +4826,122 @@ def fig_si_splitpoint(data: dict, outdir: str | Path, *, context: str = "journal
         paths = save_publication_figure(fig, Path(outdir) / "fig_si_splitpoint")
         plt.close(fig)
     return paths
+
+
+# --------------------------------------------------------------------------- #
+# fig:loeo -- would another way of choosing the configuration have changed the result?
+# --------------------------------------------------------------------------- #
+
+LOEO_PANELS = (
+    ("self", "Gain over the same model\nwithout adaptation (%)"),
+    ("prod", "Reduction in test MAE against\nthe single-task model (%)"),
+)
+
+
+def fig_loeo(data: dict, outdir: str | Path, *, context: str = "journal"):
+    """fig:loeo -- the paper's configuration against one chosen without the held-out endpoint.
+
+    One row per endpoint, ordered by `|r|` as every other figure is. For each, four readings of
+    the same grid on that endpoint's shifted folds: the paper's configuration (selected on AqSolDB
+    alone), the configuration that is best on the OTHER eight endpoints, the best configuration
+    for this endpoint on its own test folds, and the median configuration. The grey bar from the
+    median to the best is the room the choice of configuration has on that endpoint at all; where
+    the two markers sit inside it is the answer.
+
+    The two panels use the two selection criteria of `build_artifacts._loeo_rows`, each scored by
+    its own quantity. `data` is that function's output; nothing is recomputed here.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+
+    C_PAPER, C_SEL = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+    eps = data["endpoints"]
+    ys = np.arange(len(eps))[::-1]
+
+    with style_context(context):
+        fig, axes = plt.subplots(
+            1, 2, figsize=figure_size(context, width="text", height=3.6), sharey=True
+        )
+        fig.subplots_adjust(left=0.19, right=0.985, top=0.83, bottom=0.17, wspace=0.07)
+        for ax, (crit, xlabel) in zip(axes, LOEO_PANELS, strict=True):
+            rows = {r["endpoint"]: r for r in data[crit]["rows"]}
+            ax.axvline(0.0, color=NEUTRAL, linewidth=0.9, zorder=1)
+            for y, ep in zip(ys, eps, strict=True):
+                r = rows[ep]
+                ax.plot(
+                    [r["median"], r["best"]],
+                    [y, y],
+                    color=NEUTRAL,
+                    linewidth=3.2,
+                    alpha=0.45,
+                    solid_capstyle="butt",
+                    zorder=2,
+                )
+                ax.plot(
+                    [r["best"]] * 2, [y - 0.24, y + 0.24], color="0.25", linewidth=1.3, zorder=3
+                )
+                ax.plot(
+                    [r["paper_lo"], r["paper_hi"]],
+                    [y + 0.13] * 2,
+                    color=C_PAPER,
+                    linewidth=1.0,
+                    zorder=4,
+                )
+                ax.plot(r["paper"], y + 0.13, "o", color=C_PAPER, ms=4.8, zorder=5)
+                ax.plot(
+                    r["sel"],
+                    y - 0.13,
+                    "D",
+                    ms=4.4,
+                    markerfacecolor="white",
+                    markeredgecolor=C_SEL,
+                    markeredgewidth=1.3,
+                    zorder=5,
+                )
+            ax.set_yticks(ys)
+            ax.set_yticklabels([EP_SHORT.get(e, e) for e in eps], fontsize=7.2)
+            ax.set_ylim(-0.6, len(eps) - 0.4)
+            ax.set_xlabel(xlabel, fontsize=7.4)
+            ax.tick_params(axis="x", labelsize=6.8)
+            ax.tick_params(axis="y", which="both", length=0)
+        fig.legend(
+            handles=[
+                Line2D(
+                    [], [], marker="o", color=C_PAPER, lw=1.0, ms=4.8, label="paper configuration"
+                ),
+                Line2D(
+                    [],
+                    [],
+                    marker="D",
+                    linestyle="none",
+                    ms=4.4,
+                    markerfacecolor="white",
+                    markeredgecolor=C_SEL,
+                    markeredgewidth=1.3,
+                    label="selected on the other eight endpoints",
+                ),
+                Line2D(
+                    [],
+                    [],
+                    marker="|",
+                    linestyle="none",
+                    color="0.25",
+                    ms=7,
+                    mew=1.3,
+                    label="best for this endpoint",
+                ),
+                Line2D(
+                    [], [], color=NEUTRAL, lw=3.2, alpha=0.45, label="median to best configuration"
+                ),
+            ],
+            frameon=False,
+            ncol=2,
+            fontsize=6.8,
+            loc="upper center",
+            bbox_to_anchor=(0.54, 1.0),
+            handletextpad=0.5,
+            columnspacing=1.2,
+        )
+        paths = save_publication_figure(fig, Path(outdir) / "fig_loeo")
+        plt.close(fig)
+    return paths
