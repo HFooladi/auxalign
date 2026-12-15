@@ -4118,7 +4118,9 @@ def fig_health(data: dict, outdir: str | Path, *, context: str = "journal"):
         for aux, color in (("clogp", C_AUX), ("null_random", C_NULL)):
             fl = drawn.get(aux)
             if fl:
-                ax_va.annotate(
+                # On the training panel: by the last epoch both curves are near zero there, while
+                # on the validation panel the random-target curve runs through the upper label.
+                ax_tr.annotate(
                     "floor",
                     (eps[-1], fl),
                     textcoords="offset points",
