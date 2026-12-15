@@ -81,7 +81,7 @@ would have picked, never to pick it.
   arm is carried as the "standard practice" baseline, not as the claim.
 - One auxiliary task, one encoder (MLP/Morgan). A graph encoder is untested under joint training.
 - Five endpoints is a thin axis for a trend; the correlation is a description of the endpoints, and
-  it reads whole-dataset labels (`figures.py` §"Whole dataset, deliberately"), so it orders the
+  it reads whole-dataset labels (`figures/common.py` §"Whole dataset, deliberately"), so it orders the
   x-axis and must never gate or select anything.
 - The cLogP-as-input-feature baseline runs separately (`paper_clogp_feature.yaml`) because
   `featurizer` is a provenance field and cannot share a results file.

@@ -7,7 +7,7 @@ informative for the random, scaffold, and UMAP splits ... regardless of the spli
 file measures that claim instead of asserting it, for all eight Tier-A descriptors.
 
 **The licence, stated up front: this file READS `y[test]`.** That is legal here for exactly the
-reason `figures.CLOGP_DOMINANCE` may (figures.py: "descriptive ... used only to order and label the
+reason `figures.CLOGP_DOMINANCE` may (figures/common.py: "descriptive ... used only to order and label the
 nine endpoints, never to fit, select or gate"). Every quantity written here describes the folds
 after the fact; none of it may ever choose an auxiliary, set a threshold or gate a result. The
 deployment-legal sibling -- train-fold labels only -- is `scripts/descriptor_axis.py`'s `folds`
