@@ -36,20 +36,13 @@ __pycache__/
 # Reproducible by re-running the config that produced them.
 results/
 outputs/
-paper/*.aux
-paper/*.bbl
-paper/*.blg
-paper/*.log
-paper/*.out
-paper/*.toc
-paper/*.fls
-paper/*.fdb_latexmk
-paper/*.synctex.gz
-paper/submission/
-# Manuscript in preparation and its artifact script: kept local only for now, by choice. Anchored
-# (leading slash), so no other directory of the same name anywhere in the tree is caught by accident.
+# The manuscript sources stay local: the LaTeX of the paper in preparation (paper_journal/) and
+# the archived workshop submission with its own builder (paper/, scripts/paper/). What the paper
+# is BUILT from is tracked -- scripts/paper_journal/build_artifacts.py and its output, artifacts/.
+# Anchored (leading slash), so no directory of the same name deeper in the tree is caught.
 /paper_journal/
-/scripts/paper_journal/
+/paper/
+/scripts/paper/
 
 # Dev notebooks: one atomic hypothesis each, explored in isolation before anything is
 # promoted into src/, notebooks/ or docs/. Deliberately UNTRACKED — these are scratch by
