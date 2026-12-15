@@ -16,9 +16,9 @@ read that one when comparing encoders, and the per-encoder frozen one when quoti
 GNN runs are CUDA-nondeterministic (`index_add_` atomics), so this script quotes pooled means over
 trained models only and never a single cell (`docs/15` §9.2).
 
-    uv run python scripts/encoder_compare.py                  # each encoder at its own recipe
-    uv run python scripts/encoder_compare.py --steps 10       # step-matched
-    uv run python scripts/encoder_compare.py --splits all     # include the `random` split
+    uv run python scripts/exploratory/encoder_compare.py                  # each encoder at its own recipe
+    uv run python scripts/exploratory/encoder_compare.py --steps 10       # step-matched
+    uv run python scripts/exploratory/encoder_compare.py --splits all     # include the `random` split
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from scipy.stats import spearmanr
 from auxalign.figures import CLOGP_DOMINANCE, HEADLINE_SPLITS
 from auxalign.stats.pooled import divergent, pool
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 
 #: The nine endpoints, in descending |corr(cLogP, y)| on the training fold.
 NINE = [

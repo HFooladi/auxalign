@@ -22,7 +22,7 @@ explains `docs/11` §2's observation and withdraws `docs/20` §7.4's stated mech
 
 Reads only recorded files; measures nothing, trains nothing, needs no GPU.
 
-Run: `.venv/bin/python scripts/gradient_norm_analysis.py` (`--out` to redirect the report).
+Run: `.venv/bin/python scripts/exploratory/gradient_norm_analysis.py` (`--out` to redirect the report).
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from pathlib import Path
 import numpy as np
 from scipy import stats as sps
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
 
 from auxalign.stats.pooled import divergent  # noqa: E402
@@ -460,7 +460,9 @@ def section_encoders(v2, dnine, mlp_joint) -> None:
     say("=" * 96)
     say("  Matched joint, K=10, lr 1e-3, (2,2), instance, shifted splits, whole fold.")
     say("  NOTE the two arms are different files and different trainings -- matched on")
-    say("  (endpoint, split, seed), not a paired same-trunk comparison. scripts/encoder_compare.py")
+    say(
+        "  (endpoint, split, seed), not a paired same-trunk comparison. scripts/exploratory/encoder_compare.py"
+    )
     say("  is the maintained version of this table; run it with --steps 10.")
     say()
     say(

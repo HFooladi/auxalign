@@ -79,13 +79,13 @@ check-numbers:
 	uv run python scripts/paper_journal/build_artifacts.py --check-numbers
 
 phase0:
-	$(RUN) auxalign run experiments/configs/phase0_esol_rig.yaml
+	$(RUN) auxalign phase0
 
 ladder:
-	$(RUN) auxalign run experiments/configs/phase1_aqsoldb_ladder.yaml
+	$(RUN) auxalign run experiments/configs/exploratory/phase1/phase1_aqsoldb_ladder.yaml
 
 phase2:
-	$(RUN) auxalign phase2 experiments/configs/phase2_design_law.yaml
+	$(RUN) auxalign phase2 experiments/configs/exploratory/phase2/phase2_design_law.yaml
 
 # Out-of-sample arms. Only after the predicted ranking is committed to docs/04_phase2_results.md —
 # scoring a form on an endpoint that was available while choosing it is not an out-of-sample test,
@@ -95,16 +95,16 @@ phase2:
 # lipo and ld50 are the fit endpoints alongside aqsoldb; caco2 and clearance are the held-out pair
 # and are the first genuine pre-registered test of the descriptor rule (see the config headers).
 lipo:
-	$(RUN) auxalign phase2 experiments/configs/phase2_lipo_ladder.yaml
+	$(RUN) auxalign phase2 experiments/configs/exploratory/phase2/phase2_lipo_ladder.yaml
 
 ld50:
-	$(RUN) auxalign phase2 experiments/configs/phase2_ld50_ladder.yaml
+	$(RUN) auxalign phase2 experiments/configs/exploratory/phase2/phase2_ld50_ladder.yaml
 
 caco2:
-	$(RUN) auxalign phase2 experiments/configs/phase2_caco2_ladder.yaml
+	$(RUN) auxalign phase2 experiments/configs/exploratory/phase2/phase2_caco2_ladder.yaml
 
 clearance:
-	$(RUN) auxalign phase2 experiments/configs/phase2_clearance_ladder.yaml
+	$(RUN) auxalign phase2 experiments/configs/exploratory/phase2/phase2_clearance_ladder.yaml
 
 clean:
 	rm -rf dist *.egg-info .pytest_cache .ruff_cache

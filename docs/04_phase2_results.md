@@ -198,7 +198,7 @@ The SNR ladder interpolates monotonically from the oracle to the floor (1.000 �
 
 ## 6. Pre-registered prediction for lipophilicity
 
-**Committed before `experiments/configs/phase2_lipo_ladder.yaml` is run** (commit timestamp is the
+**Committed before `experiments/configs/exploratory/phase2/phase2_lipo_ladder.yaml` is run** (commit timestamp is the
 record). Scoring a form on an endpoint that was available while choosing it is not an out-of-sample
 test, and the ordering of these two commits is the only thing enforcing that. Everything below uses
 train labels and unlabeled test molecules only — no trained model on lipophilicity exists yet.
@@ -579,7 +579,7 @@ uv run auxalign pooled results/phase2_design.jsonl --by aux  --shifted
 
 ## 11. Pre-registered prediction for Caco-2 and microsomal clearance
 
-**Committed before `experiments/configs/phase2_caco2_ladder.yaml` and
+**Committed before `experiments/configs/exploratory/phase2/phase2_caco2_ladder.yaml` and
 `phase2_clearance_ladder.yaml` are run** (the commit timestamp is the record). Everything below uses
 train labels and unlabeled test molecules only — no trained model on either endpoint exists yet.
 `target_stats` reads `y[train]` and the test *molecules*; nothing here touches `y[test]`.
@@ -846,16 +846,16 @@ claim at all.
 
 ```bash
 nvidia-smi                      # occupancy moves; GPUs 2 and 3 were the idle ones on 2026-08-16
-CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/phase2_design_law.yaml
+CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/exploratory/phase2/phase2_design_law.yaml
 uv run auxalign gate2 results/phase2_design.jsonl --curation v1
 # only after the prediction in §6 is committed:
-CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/phase2_lipo_ladder.yaml
+CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/exploratory/phase2/phase2_lipo_ladder.yaml
 uv run auxalign gate2 results/phase2_design.jsonl --curation v1 --oos lipophilicity
 
 # only after §11 is committed. --exclude-from-fit names the OTHER held-out endpoint, or it helps
 # choose the form it is about to be judged by (§12.0).
-CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/phase2_caco2_ladder.yaml
-CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/phase2_clearance_ladder.yaml
+CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/exploratory/phase2/phase2_caco2_ladder.yaml
+CUDA_VISIBLE_DEVICES=2 uv run auxalign phase2 experiments/configs/exploratory/phase2/phase2_clearance_ladder.yaml
 uv run auxalign gate2 results/phase2_design.jsonl --curation v1 \
   --oos caco2_wang --exclude-from-fit clearance_microsome
 uv run auxalign gate2 results/phase2_design.jsonl --curation v1 \

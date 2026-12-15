@@ -1,7 +1,7 @@
 # The nine endpoints at the re-selected readout: pool = norm.
 #
 # PROTOCOL IS PRE-REGISTERED in docs/20_graph_readout.md section 6, committed before this runs.
-# scripts/run_dmpnn_arch.sh refuses to launch until that file is committed and clean.
+# scripts/exploratory/run_dmpnn_arch.sh refuses to launch until that file is committed and clean.
 #
 # THE READOUT WAS CHOSEN ON VALIDATION FOLDS, by the paper's protocol, in
 # dmpnn_pool_val_{sum,norm} against dmpnn_arch_select's mean arm: AqSolDB alone, seeds 0-2, all

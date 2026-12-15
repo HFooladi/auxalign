@@ -295,7 +295,7 @@ quantity whose null value is zero is not a test**.
 Run 2026-11-25, scored 2026-11-26. Four configs, **216 cells over 135 trained models** (27 in
 `base` — 9 `probe` trunks shared across both auxiliary tasks plus 18 `joint`, one per objective —
 and 36 in each $K$ file, one per (split, seed, objective, $\lambda$)), AqSolDB **validation**
-folds, seeds 0–2 × {random, scaffold, umap}. Scored by `scripts/meta_select.py`, which reproduces
+folds, seeds 0–2 × {random, scaffold, umap}. Scored by `scripts/exploratory/meta_select.py`, which reproduces
 §6's six predictions verbatim in `PREDICTIONS` so the scoring cannot drift toward the outcome.
 Nothing above this line was written with knowledge of it.
 
@@ -343,7 +343,7 @@ where it landed.
 > varies only the inner step: its JT baseline minimizes exactly $L_{CE} + \gamma L_{\rm BYOL}$ at
 > $\gamma = 0.1$, the same number as our $\lambda = 0.1$. The matched arm for us is **joint at
 > $\lambda = 0.1$**, which §6's grid never included. It is running as
-> `experiments/configs/meta_select_joint01.yaml`; §9 reports it, and until then +0.76 is an upper
+> `experiments/configs/exploratory/meta/meta_select_joint01.yaml`; §9 reports it, and until then +0.76 is an upper
 > bound on the inner loop's contribution, not a measurement of it.
 >
 > **Resolved, §9.1: it was an upper bound, and a loose one.** At matched $\lambda = 0.1$ the inner
@@ -679,7 +679,7 @@ Paired at matched (split, seed), `meta`$(\lambda=0.1)$ − `joint`$(\lambda=0.1)
 **The registered verdict still stands as "failed low", and that is deliberate.** Prediction 1 was
 registered against the arm that existed when §6 was written; rescoring a pre-registered prediction
 against an arm chosen *after* seeing the result is precisely what the verbatim `PREDICTIONS` block
-in `scripts/meta_select.py` exists to prevent, and `scripts/meta_select.py` therefore scores §9 in
+in `scripts/exploratory/meta_select.py` exists to prevent, and `scripts/exploratory/meta_select.py` therefore scores §9 in
 its own sections below the six rather than folding it in. What has changed is not the verdict but
 the measurement the verdict was reaching for: **what the inner loop buys at matched loss is +1.57
 points, not +0.76.**
@@ -892,7 +892,7 @@ the head and the alignment geometry come out best.
 ### 10.2 Cost: the table's s/epoch column is unusable across these arms
 
 `meta K=10 lam=1` prints **0.72× joint's** s/epoch, which a strictly longer inner loop cannot do.
-The reason is already in `scripts/meta_select.py`'s comment and is worth restating because this arm
+The reason is already in `scripts/exploratory/meta_select.py`'s comment and is worth restating because this arm
 makes it unmissable: the column is **wall clock on a contended card**, and this arm ran on GPUs 1
 and 3 while §7's four arms shared one saturated GPU 3. The s/epoch column therefore compares
 *contention*, not inner loops, and must not be quoted. §5's isolated measurement (1.3× / 3.3× /
@@ -1037,7 +1037,7 @@ Run 2026-11-26, scored 2026-11-27. All 11 shards exited 0; 240/240 cells. Gates:
 passes **4 of 4** `clogp` settings outright; the other two files fail only `main_val_falls` (88–96%)
 and `aux_val_falls`, both of which their own matched `joint` arms fail at the same rates, so they
 are properties of the recipe and not of the regime. `null_random` fails `aux_generalizes`
-everywhere, as it must. Scored by `scripts/meta_followups.py`, which reproduces §11's six
+everywhere, as it must. Scored by `scripts/exploratory/meta_followups.py`, which reproduces §11's six
 predictions verbatim.
 
 | # | registered | measured | verdict |
@@ -1233,8 +1233,8 @@ the D-MPNN still cannot run the regime (§8).
 ## 14. §13 scored: nine endpoints, 4 of 4 predictions held, pooled +1.054
 
 Scored 2026-11-27 from `results/meta_endpoints_lam1.jsonl` — 324 cells, 324 trunks, 0 duplicate
-keys — by `scripts/meta_followups.py`, whose `PREDICTIONS_13` reproduces §13's four verbatim. One
-command reruns everything in §12 and §14: `./scripts/meta_followups.sh`.
+keys — by `scripts/exploratory/meta_followups.py`, whose `PREDICTIONS_13` reproduces §13's four verbatim. One
+command reruns everything in §12 and §14: `./scripts/exploratory/meta_followups.sh`.
 
 > **CONFIRMED AT THE PAPER'S PROTOCOL (§19.2, 2026-11-29).** Every number in this section is a
 > *validation*-fold measurement at 3 seeds. §17's transport arm reran all nine endpoints on **test**
@@ -1773,7 +1773,7 @@ needs**.
 
 Scored 2026-11-29 from `results/meta_transport.jsonl` (540 cells, 540 trunks) and
 `results/meta_lam_edge.jsonl` (72 cells, 72 trunks), both merged with **0 duplicate keys** and all
-eight shards `exit 0`. `scripts/meta_followups.py` reproduces §17's five and §18's four predictions
+eight shards `exit 0`. `scripts/exploratory/meta_followups.py` reproduces §17's five and §18's four predictions
 verbatim as `PREDICTIONS_17` / `PREDICTIONS_18`. The eighteen earlier verdicts (§§11, 13, 15) came
 back byte-identical, which is the regression test that the new blocks did not disturb the old ones.
 

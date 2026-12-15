@@ -2,7 +2,7 @@
 #
 # Phase 2 re-run at the corrected trunk, sharded across two GPUs in a detached tmux session.
 #
-#   ./scripts/run_phase2_v2.sh                  # start
+#   ./scripts/exploratory/run_phase2_v2.sh                  # start
 #   tmux attach -t auxalign-p2                  # watch (detach: C-b d)
 #   tmux kill-session -t auxalign-p2            # stop everything
 #
@@ -20,7 +20,7 @@
 # analysis read). 5 seeds. ~5 GPU-hours of cell time plus trunks; resumable.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SESSION="${SESSION:-auxalign-p2}"
 SHARDS="results/p2_shards"
 PREREG="docs/09_ttt_selection.md"
@@ -28,7 +28,7 @@ PREREG="docs/09_ttt_selection.md"
 if ! git ls-files --error-unmatch "$PREREG" >/dev/null 2>&1; then
   echo "REFUSING TO RUN: $PREREG is not committed."; exit 1
 fi
-if ! git diff --quiet HEAD -- "$PREREG" experiments/configs/phase2_v2_*.yaml; then
+if ! git diff --quiet HEAD -- "$PREREG" experiments/configs/exploratory/phase2/phase2_v2_*.yaml; then
   echo "REFUSING TO RUN: $PREREG or a phase2_v2 config has uncommitted changes."
   echo "Whatever is on disk is what the run tests; commit it so the record matches."
   exit 1
@@ -53,7 +53,7 @@ write_shard() {
       echo "if [ \$ok -eq 1 ]; then"
       echo "  echo '--- $cfg ---'"
       echo "  CUDA_VISIBLE_DEVICES=$gpu PYTHONUNBUFFERED=1 uv run auxalign phase2 \\"
-      echo "    experiments/configs/$cfg --results-dir \"$dir\" 2>&1 | tee -a \"$dir/run.log\" || ok=0"
+      echo "    experiments/configs/exploratory/phase2/$cfg --results-dir \"$dir\" 2>&1 | tee -a \"$dir/run.log\" || ok=0"
       echo "fi"
     done
     echo "if [ \$ok -eq 1 ]; then touch \"$dir/.done\"; echo '=== GPU $gpu DONE ==='"

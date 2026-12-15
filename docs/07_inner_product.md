@@ -105,7 +105,7 @@ tasks ρ(paired gain, aux_loss) = **+0.49**, positive, when the story predicted 
 
 ```bash
 CUDA_VISIBLE_DEVICES=<idle> uv run auxalign phase3 \
-    experiments/configs/phase3_inner_product.yaml --results-dir results/inner
+    experiments/configs/exploratory/phase3/phase3_inner_product.yaml --results-dir results/inner
 CUDA_VISIBLE_DEVICES=<idle> uv run auxalign phase3 \
-    experiments/configs/phase3_inner_attrib.yaml --results-dir results/inner_attrib
+    experiments/configs/exploratory/phase3/phase3_inner_attrib.yaml --results-dir results/inner_attrib
 ```

@@ -1,6 +1,6 @@
 # Pre-registered aux-task selection for the five-endpoint TTT run
 
-**Committed before `experiments/configs/phase3_v1_*.yaml` are run** — the commit timestamp is the
+**Committed before `experiments/configs/exploratory/phase3/phase3_v1_*.yaml` are run** — the commit timestamp is the
 record, as it was for `f493ed3` (§6) and `8920e0d` (§11). Nothing below reads a test label or a
 test-fold measurement on any endpoint: the ranking, the informativeness filter and the floor are all
 computed on the **validation** fold.
@@ -119,14 +119,14 @@ over-adaptation is measured on the selected tasks rather than assumed from the s
 uv run auxalign select-aux results/phase2_design.jsonl --curation v1 --probe-which val --top 3 \
   --json results/aux_selection_v1.json
 # only after this file is committed:
-./scripts/run_ttt_sharded.sh
+./scripts/exploratory/run_ttt_sharded.sh
 ```
 
 ---
 
 ## 6. Addendum — the selection control (ranks 4–8), pre-registered 2026-08-17
 
-Committed before `experiments/configs/phase3_tail_*.yaml` are run.
+Committed before `experiments/configs/exploratory/phase3/phase3_tail_*.yaml` are run.
 
 **Why this arm exists.** §2 selected ranks 1–3 and `docs/10` measured TTT on those only. That
 supports "the selected set contains the best task" (5/5) but *not* "selecting beats not selecting",
@@ -318,7 +318,7 @@ uv run python scripts/paper/build_artifacts.py                             # emi
 
 ## 9. Addendum — the selection *rule*, pre-registered 2026-08-18
 
-**Committed before `experiments/configs/phase2_v2_*.yaml` are run.** Nothing below reads a test
+**Committed before `experiments/configs/exploratory/phase2/phase2_v2_*.yaml` are run.** Nothing below reads a test
 label or a test-fold measurement.
 
 ### Why this addendum exists

@@ -3,9 +3,9 @@
 # D-MPNN's own recipe search on the development endpoint -- which split point and which aux weight
 # -- sharded by SEED in a detached tmux session (so the terminal can be closed).
 #
-#   ./scripts/run_dmpnn_recipe.sh              # start
-#   ./scripts/run_dmpnn_recipe.sh --status     # progress -- NEVER judge by `tmux ls`, see below
-#   ./scripts/run_dmpnn_recipe.sh --merge      # fold the shards back when complete
+#   ./scripts/exploratory/run_dmpnn_recipe.sh              # start
+#   ./scripts/exploratory/run_dmpnn_recipe.sh --status     # progress -- NEVER judge by `tmux ls`, see below
+#   ./scripts/exploratory/run_dmpnn_recipe.sh --merge      # fold the shards back when complete
 #   tmux attach -t auxalign-dmpnn              # watch (detach: C-b d)
 #   tmux kill-session -t auxalign-dmpnn        # stop everything
 #
@@ -25,9 +25,9 @@
 # lines), never by golden values. CLAUDE.md, "GNN runs are CUDA-nondeterministic".
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SESSION="${SESSION:-auxalign-dmpnn}"
-CFG="experiments/configs/dmpnn_aqsoldb_recipe.yaml"
+CFG="experiments/configs/exploratory/dmpnn/dmpnn_aqsoldb_recipe.yaml"
 PREREG=""   # selection stage: nothing to pre-register yet (docs/15 gates the TRANSPORT run)
 MAIN="results/dmpnn_aqsoldb_recipe.jsonl"
 SHARDS="results/dmpnn_aqsoldb_recipe_shards"
@@ -118,5 +118,5 @@ for entry in "${SHARDLIST[@]}"; do
 done
 
 echo "started '$SESSION' -- it survives closing this terminal"
-echo "  status:  ./scripts/run_dmpnn_recipe.sh --status"
-echo "  merge:   ./scripts/run_dmpnn_recipe.sh --merge   (when complete)"
+echo "  status:  ./scripts/exploratory/run_dmpnn_recipe.sh --status"
+echo "  merge:   ./scripts/exploratory/run_dmpnn_recipe.sh --merge   (when complete)"

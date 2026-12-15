@@ -8,7 +8,7 @@
 #   ./scripts/run_sun_aqsoldb_max.sh --merge    # fold the shards back, then read the answer
 #
 # RUN ONLY AFTER THE HEALTH GATE HAS BEEN READ:
-#   uv run auxalign sun experiments/configs/sun_aqsoldb_health.yaml     # ~2.4 h, one GPU
+#   uv run auxalign sun experiments/configs/exploratory/sun/sun_aqsoldb_health.yaml     # ~2.4 h, one GPU
 #   uv run python scripts/training_health.py results/sun_aqsoldb_max
 # Everything downstream of a badly-trained trunk measures the bad training, and this pass costs
 # ~3 h on three cards. The gate is what makes that spend worth making.

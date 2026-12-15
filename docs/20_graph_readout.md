@@ -1,6 +1,6 @@
 # The graph readout: `norm` beats `mean` on AqSolDB, and cLogP is why
 
-**Exploratory, not pre-registered.** `experiments/configs/dmpnn_pool_{sum,norm}.yaml` are a search,
+**Exploratory, not pre-registered.** `experiments/configs/exploratory/dmpnn/dmpnn_pool_{sum,norm}.yaml` are a search,
 like `dmpnn_arch_select`, and nothing here may be quoted as a result. It is written up because it
 changes a default that every D-MPNN number in `docs/15` and `docs/19` was measured at.
 
@@ -146,7 +146,7 @@ on both folds, so it is declined.
 Validation cLogP loss against a floor of ~1.18: `mean` 0.1045, `sum` 0.0119, **`norm` 0.0095** — an
 **11× better auxiliary fit**.
 
-`experiments/configs/dmpnn_norm_nine.yaml` transports it to all nine endpoints at seeds 0–4 on test
+`experiments/configs/exploratory/dmpnn/dmpnn_norm_nine.yaml` transports it to all nine endpoints at seeds 0–4 on test
 folds, against the nine already measured at `mean`. Nothing else is re-selected.
 
 ### Why this is a real test rather than a cosmetic re-run
@@ -340,7 +340,7 @@ no single D-MPNN cell may be quoted, pooled means over trunks only.
 
 ### 8.2 The probe arm
 
-`experiments/configs/dmpnn_norm_probe.yaml`: 540 cells over 270 trained models, at §7's settings
+`experiments/configs/exploratory/dmpnn/dmpnn_norm_probe.yaml`: 540 cells over 270 trained models, at §7's settings
 with `regime: probe` and two architectures — **(3,0)**, the graph encoder's production shape, which
 is the $G_{\mathrm{prod}}$ denominator, and **(2,2)**, the frozen split point, so probe and joint can
 be compared at the *same* shape.
@@ -606,16 +606,16 @@ Whether any of §10 enters the manuscript, and in what words, is the user's call
 encoder's own selected recipe, because "the D-MPNN shows no benefit" and "the D-MPNN is a worse
 model that had benefit to show" are different claims and only one of them is true.
 
-Everything below comes from **`scripts/encoder_compare.py`**, which reads one frozen configuration
+Everything below comes from **`scripts/exploratory/encoder_compare.py`**, which reads one frozen configuration
 per encoder and computes every statistic through the pipeline the paper already uses —
 `stats.pooled.pool` for the trunk-clustered bootstrap, `stats.pooled.divergent` for the paper's
 predefined divergence rule, and the `null_random` floor through the identical argmax. No number
 here is typed by hand; regenerate with
 
 ```
-uv run python scripts/encoder_compare.py              # each encoder at its own recipe
-uv run python scripts/encoder_compare.py --steps 10   # step-matched
-uv run python scripts/encoder_compare.py --splits all # add the `random` split
+uv run python scripts/exploratory/encoder_compare.py              # each encoder at its own recipe
+uv run python scripts/exploratory/encoder_compare.py --steps 10   # step-matched
+uv run python scripts/exploratory/encoder_compare.py --splits all # add the `random` split
 ```
 
 Shifted splits (scaffold + umap), seeds 0–4, whole test fold, no main-head refit, 90 cells over

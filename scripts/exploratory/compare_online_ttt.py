@@ -1,4 +1,4 @@
-"""Paired instance vs online TTT, within one run (`experiments/configs/phase3_online_compare.yaml`).
+"""Paired instance vs online TTT, within one run (`experiments/configs/exploratory/phase3/phase3_online_compare.yaml`).
 
 Both arms share a trunk per (endpoint, split, encoder, seed) -- `_run_trunk` builds one capped,
 fixed-seed test set and adapts every (aux, arm, K) cell on it -- so the comparison is paired and the

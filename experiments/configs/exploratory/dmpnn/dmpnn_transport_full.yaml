@@ -1,6 +1,6 @@
 # SUPERSEDED BEFORE IT EVER RAN -- do not launch this. Kept only as the record of what docs/15's
 # frozen recipe would have been at whole-fold / no-refit, and as the other arm of the comparison.
-# `experiments/configs/dmpnn_transport_arch.yaml` (docs/19 Stage 3) replaces it, and carries the
+# `experiments/configs/exploratory/dmpnn/dmpnn_transport_arch.yaml` (docs/19 Stage 3) replaces it, and carries the
 # (2,0) split point below as a continuity arm so nothing is lost.
 #
 # TWO REASONS IT IS SUPERSEDED, both measured after it was written:

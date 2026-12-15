@@ -10,7 +10,7 @@ The hypothesis to test: TTT needs a live auxiliary gradient at test time; the gr
 may be gradient starvation; and **both** the aux-label correlation and the updatable gradient
 govern success.
 
-Everything here is recomputed from recorded files by `scripts/gradient_norm_analysis.py`
+Everything here is recomputed from recorded files by `scripts/exploratory/gradient_norm_analysis.py`
 (`results/gradient_norm_report.txt`). No model is trained, no measurement is added, no GPU is
 used. **No paper artifact is touched** — the user asked for results first.
 
@@ -28,7 +28,7 @@ Stated first so nothing below reads as new when it is not.
 | D-MPNN probe (3,0) has the **largest** residual and a **24×** larger gradient, and moves the prediction **50× less**: *"a residual is not sufficient"* | `docs/20` §9.3 |
 | The D-MPNN's gradient is not orthogonal — 2.0× its own floor at `norm`, 4.7× at `mean`, MLP 5.3×. What `norm` destroys is the **consistent sign** (70.0% of folds positive vs 88.9%) | `docs/20` §10 |
 
-`scripts/gradient_norm_analysis.py` §1 re-derives three of these exactly as a slice check and
+`scripts/exploratory/gradient_norm_analysis.py` §1 re-derives three of these exactly as a slice check and
 refuses to print anything else if they disagree.
 
 ## 1. The reframing: there is a clip, and it decides what the question means
@@ -142,7 +142,7 @@ mechanism does not follow; the prediction shift must be read against `mean_norm_
 6.12 / 7.50 across those three arms) and the direction, not against ‖g_aux‖.
 
 **The measured version, per endpoint and split** (joint, cLogP, (2,2), K=10, lr 1e-3, whole
-fold, 5 seeds, divergent dropped — `scripts/gradient_norm_analysis.py` §7). No estimate in it:
+fold, 5 seeds, divergent dropped — `scripts/exploratory/gradient_norm_analysis.py` §7). No estimate in it:
 
 | | MLP ‖g‖ | MLP %<clip | MLP L | D-MPNN ‖g‖ | D-MPNN %<clip | D-MPNN L |
 |---|---|---|---|---|---|---|

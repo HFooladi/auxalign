@@ -1,7 +1,7 @@
 # Re-measure the frozen D-MPNN recipe at FRESH SEEDS -- the docs/12 screen-then-confirm pattern.
 #
 # PROTOCOL IS PRE-REGISTERED in docs/19_dmpnn_architecture.md section 8, committed before this runs.
-# scripts/run_dmpnn_arch.sh refuses to launch until that file is committed and clean.
+# scripts/exploratory/run_dmpnn_arch.sh refuses to launch until that file is committed and clean.
 #
 # Identical to dmpnn_transport_arch.yaml in EVERY axis except `name` and `seeds`. The recipe is not
 # re-selected, re-tuned or re-interpreted here: split point (2,2) plus the (2,0) continuity arm,

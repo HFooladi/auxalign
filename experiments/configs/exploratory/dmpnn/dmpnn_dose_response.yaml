@@ -1,7 +1,7 @@
 # Complete the nine-endpoint dose-response axis for the graph encoder, at the frozen recipe.
 #
 # PROTOCOL IS PRE-REGISTERED in docs/19_dmpnn_architecture.md section 10, committed before this
-# runs. scripts/run_dmpnn_arch.sh refuses to launch until that file is committed and clean.
+# runs. scripts/exploratory/run_dmpnn_arch.sh refuses to launch until that file is committed and clean.
 #
 # THE RECIPE IS NOT RE-SELECTED, RE-TUNED OR RE-INTERPRETED: split point (2,2), lambda 1.0, K=10 at
 # lr 1e-3, instance, encoder-only, joint, hidden 300, epochs 200 / patience 12, test folds, whole

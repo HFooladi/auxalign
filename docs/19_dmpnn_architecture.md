@@ -2,7 +2,7 @@
 
 **§1–3 record why the graph encoder's split point had to be re-selected and what the selection
 stage found. §4–6 are the pre-registration** for the transport run, and
-`scripts/run_dmpnn_arch.sh dmpnn_transport_arch` refuses to launch until this file is committed —
+`scripts/exploratory/run_dmpnn_arch.sh dmpnn_transport_arch` refuses to launch until this file is committed —
 the same device as `docs/09`, `docs/13`, `docs/14` and `docs/15`.
 
 Everything here uses the paper's definitions. A *split point* is
@@ -158,7 +158,7 @@ undersized your graph encoder" instead of inviting it.
 
 ## 3.2 What the selection stage ran
 
-`experiments/configs/dmpnn_arch_select.yaml`, committed before it ran (the launcher refuses an
+`experiments/configs/exploratory/dmpnn/dmpnn_arch_select.yaml`, committed before it ran (the launcher refuses an
 uncommitted grid). It follows the paper's §"Hyperparameter selection protocol" **as written** —
 hyperparameters "were selected once on a single development endpoint, AqSolDB, using its validation
 folds (seeds 0–2; random, scaffold and UMAP splits), and then applied unchanged":
@@ -295,7 +295,7 @@ $\lambda$ is **not** re-selected; it stays at the paper's 1.
 
 ## 5. The transport run, and what is predicted
 
-`experiments/configs/dmpnn_transport_arch.yaml`: three endpoints (`aqsoldb`, `lipophilicity`,
+`experiments/configs/exploratory/dmpnn/dmpnn_transport_arch.yaml`: three endpoints (`aqsoldb`, `lipophilicity`,
 `mdr1_er_fang`) × 3 splits × 5 seeds × {cLogP, `null_random`} at the §4 recipe, **plus the (2,0)
 continuity arm** so the new result and `docs/15`'s are comparable inside one file. Test folds, whole
 fold, no main-head refit.
@@ -483,7 +483,7 @@ Until then this section is a measured outcome with its predictions scored, not a
 
 # 8. The fresh-seed confirmation arm (pre-registered; written before it ran)
 
-`experiments/configs/dmpnn_transport_arch_confirm.yaml`: §4's recipe and §5's grid, unchanged in
+`experiments/configs/exploratory/dmpnn/dmpnn_transport_arch_confirm.yaml`: §4's recipe and §5's grid, unchanged in
 every axis except the seeds, which are **5–9**. 180 cells over 180 trained models. The `docs/12`
 screen-then-confirm device — *"the winner was chosen in Stage A and re-measured in Stage B on
 trunks that had no part in choosing it."*
@@ -626,7 +626,7 @@ Max `n_epochs` 136 of the 200 budget, 0 of 176 cells at the cap, so §3.1's trun
 
 # 10. The nine-endpoint dose-response run (pre-registered; written before it ran)
 
-`experiments/configs/dmpnn_dose_response.yaml`: §4's recipe at the **six endpoints not yet
+`experiments/configs/exploratory/dmpnn/dmpnn_dose_response.yaml`: §4's recipe at the **six endpoints not yet
 measured**, seeds 0–4, 180 cells. §7.4 item 1 named this run.
 
 **Why.** §7.3 and §9.3 found Spearman(\|r\|, $G_{\mathrm{self}}$) = **−1.00** at (2,2) in both

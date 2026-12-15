@@ -2,7 +2,7 @@
 #
 # The two control arms the paper still needs, sharded across two GPUs in a detached tmux session.
 #
-#   ./scripts/run_control_arms.sh               # start
+#   ./scripts/exploratory/run_control_arms.sh               # start
 #   tmux attach -t auxalign-ctrl                # watch (detach: C-b d)
 #   tmux kill-session -t auxalign-ctrl          # stop everything
 #
@@ -24,13 +24,13 @@
 # correctly, and it skips any cell an endpoint's tail shares with another endpoint's head.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SESSION="${SESSION:-auxalign-ctrl}"
 PREREG="docs/09_ttt_selection.md"
 LOGS="results/control_arms"
 
-if ! git diff --quiet -- "$PREREG" experiments/configs/phase3_tail_*.yaml \
-                          experiments/configs/joint_baseline.yaml; then
+if ! git diff --quiet -- "$PREREG" experiments/configs/exploratory/phase3/phase3_tail_*.yaml \
+                          experiments/configs/exploratory/joint/joint_baseline.yaml; then
   echo "REFUSING TO RUN: $PREREG or a config has uncommitted changes."
   echo "Whatever is on disk is what the run tests; commit it so the record matches."
   exit 1
@@ -53,7 +53,7 @@ for ep in caco2 lipo clearance aqsoldb ld50; do
   [ $ok -eq 1 ] || break
   echo "--- phase3_tail_$ep.yaml ---"
   CUDA_VISIBLE_DEVICES=2 PYTHONUNBUFFERED=1 uv run auxalign phase3 \
-    "experiments/configs/phase3_tail_$ep.yaml" 2>&1 | tee -a results/control_arms/tail.log || ok=0
+    "experiments/configs/exploratory/phase3/phase3_tail_$ep.yaml" 2>&1 | tee -a results/control_arms/tail.log || ok=0
 done
 if [ $ok -eq 1 ]; then touch results/control_arms/.tail_done; echo "=== TAIL ARM DONE ==="
 else touch results/control_arms/.tail_failed; echo "=== TAIL ARM FAILED ==="; fi
@@ -66,7 +66,7 @@ set -o pipefail
 cd "$(dirname "$0")/../.."
 echo "=== GPU 3: multi-task control at curation=v1 ==="
 if CUDA_VISIBLE_DEVICES=3 PYTHONUNBUFFERED=1 uv run auxalign joint \
-     experiments/configs/joint_baseline.yaml 2>&1 | tee -a results/control_arms/joint.log; then
+     experiments/configs/exploratory/joint/joint_baseline.yaml 2>&1 | tee -a results/control_arms/joint.log; then
   touch results/control_arms/.joint_done; echo "=== JOINT ARM DONE ==="
 else
   touch results/control_arms/.joint_failed; echo "=== JOINT ARM FAILED ==="

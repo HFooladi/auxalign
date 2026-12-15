@@ -2,7 +2,7 @@
 #
 # The multi-task control at the corrected trunk, sharded across two GPUs in a detached tmux session.
 #
-#   ./scripts/run_joint_v2.sh                   # start
+#   ./scripts/exploratory/run_joint_v2.sh                   # start
 #   tmux attach -t auxalign-joint               # watch (detach: C-b d)
 #   tmux kill-session -t auxalign-joint         # stop everything
 #
@@ -15,12 +15,12 @@
 # 1,000 cells: 5 endpoints x 4 shifted splits x 2 encoders x 5 seeds x 5 aux. ~2 GPU-hours.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SESSION="${SESSION:-auxalign-joint}"
 SHARDS="results/joint_shards"
 
-if ! git diff --quiet HEAD -- experiments/configs/joint_v2.yaml; then
-  echo "REFUSING TO RUN: experiments/configs/joint_v2.yaml has uncommitted changes."; exit 1
+if ! git diff --quiet HEAD -- experiments/configs/exploratory/joint/joint_v2.yaml; then
+  echo "REFUSING TO RUN: experiments/configs/exploratory/joint/joint_v2.yaml has uncommitted changes."; exit 1
 fi
 if tmux has-session -t "$SESSION" 2>/dev/null; then
   echo "session '$SESSION' already exists — attach with: tmux attach -t $SESSION"; exit 1
@@ -39,7 +39,7 @@ write_shard() {
     echo 'cd "$(dirname "$0")/../../.."'
     echo "echo \"=== GPU $gpu: $* ===\""
     echo "CUDA_VISIBLE_DEVICES=$gpu PYTHONUNBUFFERED=1 uv run auxalign joint \\"
-    echo "  experiments/configs/joint_v2.yaml --results-dir \"$dir\" --endpoints $* \\"
+    echo "  experiments/configs/exploratory/joint/joint_v2.yaml --results-dir \"$dir\" --endpoints $* \\"
     echo "  2>&1 | tee -a \"$dir/run.log\" && touch \"$dir/.done\" || touch \"$dir/.failed\""
     echo "if [ -e \"$dir/.done\" ]; then echo '=== GPU $gpu DONE ==='; else echo '=== GPU $gpu FAILED ==='; fi"
     echo 'exec bash'

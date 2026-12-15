@@ -2,10 +2,10 @@
 #
 # Is `oracle_residual` actually the ceiling? — `oracle_label` at level (c), in a detached tmux session.
 #
-#   ./scripts/run_oracle_label.sh                    # start
+#   ./scripts/exploratory/run_oracle_label.sh                    # start
 #   tmux attach -t auxalign-oracles                  # watch (detach: C-b d)
 #   tmux kill-session -t auxalign-oracles            # stop
-#   uv run python scripts/compare_oracles.py         # read the answer (any time; resumable)
+#   uv run python scripts/exploratory/compare_oracles.py         # read the answer (any time; resumable)
 #
 # Figure 2 draws its ceiling at `oracle_residual` and SS2 asserts it "bounds what any auxiliary task
 # could recover at the same arm and step budget". Nothing establishes that, and Phase 2 says the
@@ -28,10 +28,10 @@
 # `phase3_ttt_v2.jsonl` would silently inflate \gateAuc. Fix that filter before merging.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SESSION="${SESSION:-auxalign-oracles}"
 GPU="${GPU:-2}"
-CFG="experiments/configs/phase3_oracle_label.yaml"
+CFG="experiments/configs/exploratory/phase3/phase3_oracle_label.yaml"
 LOG="results/oracle_label.log"
 
 if tmux has-session -t "$SESSION" 2>/dev/null; then
@@ -48,4 +48,4 @@ tmux new-session -d -s "$SESSION" -n sweep \
 
 echo "started '$SESSION' on GPU $GPU -> $LOG"
 echo "  watch:  tmux attach -t $SESSION      (detach: C-b d)"
-echo "  read:   uv run python scripts/compare_oracles.py"
+echo "  read:   uv run python scripts/exploratory/compare_oracles.py"

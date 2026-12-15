@@ -355,7 +355,7 @@ gains are not independent of the kept epoch; they run about two points above the
 
 ```bash
 # Stage A (read the health gate between the two passes)
-uv run auxalign sun experiments/configs/sun_aqsoldb_health.yaml
+uv run auxalign sun experiments/configs/exploratory/sun/sun_aqsoldb_health.yaml
 uv run python scripts/training_health.py results/sun_aqsoldb_max
 ./scripts/run_sun_aqsoldb_max.sh && ./scripts/run_sun_aqsoldb_max.sh --merge
 

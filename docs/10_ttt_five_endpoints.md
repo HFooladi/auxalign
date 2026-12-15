@@ -246,7 +246,7 @@ nvidia-smi
 uv run auxalign select-aux results/phase2_design.jsonl --curation v1 --probe-which val --top 3 \
   --json results/aux_selection_v1.json
 # only after docs/09_ttt_selection.md is committed — the runner refuses otherwise:
-./scripts/run_ttt_sharded.sh
+./scripts/exploratory/run_ttt_sharded.sh
 uv run auxalign gate3 results/phase3_ttt.jsonl --curation v1     # see §4 before believing check 2
 uv run python -c "from auxalign.figures import build_all; print(build_all())"
 ```

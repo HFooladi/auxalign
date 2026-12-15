@@ -1,10 +1,10 @@
 """Score `docs/21` §11's six pre-registered predictions for the three follow-up arms.
 
-    uv run python scripts/meta_followups.py
+    uv run python scripts/exploratory/meta_followups.py
 
 The six were committed in `docs/21_meta_training.md` §11 (commit 0fb7715) BEFORE the runs started
 and are reproduced here verbatim in `PREDICTIONS`, so the scoring cannot drift toward whatever the
-numbers turned out to be -- the same discipline `scripts/meta_select.py` applies to §6's six.
+numbers turned out to be -- the same discipline `scripts/exploratory/meta_select.py` applies to §6's six.
 
 WHAT IS COMPARED, AND WHY NOTHING REACHES ACROSS FOLDS. Every arm here carries its own matched
 `joint` baseline in the same file, at the same (endpoint, split, seed, lambda), because §9.1's
@@ -174,7 +174,9 @@ def _in(v, lo, hi):
 def main() -> int:
     missing = [n for n in FILES if not os.path.exists(f"results/{n}.jsonl")]
     if missing:
-        print("NOT MERGED YET -- run ./scripts/run_dmpnn_arch.sh <name> --merge first for:")
+        print(
+            "NOT MERGED YET -- run ./scripts/exploratory/run_dmpnn_arch.sh <name> --merge first for:"
+        )
         for n in missing:
             print(f"  {n}")
         print()

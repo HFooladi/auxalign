@@ -186,9 +186,9 @@ Alignment picked the outcome winner on the one endpoint where that prediction wa
 ## Reproduce
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 uv run auxalign phase3 experiments/configs/phase3_ld50_ttt.yaml
-CUDA_VISIBLE_DEVICES=0 uv run auxalign phase2 experiments/configs/phase2_ld50_ladder.yaml
-CUDA_VISIBLE_DEVICES=0 uv run auxalign phase3 experiments/configs/phase3_lrk_sweep.yaml
+CUDA_VISIBLE_DEVICES=0 uv run auxalign phase3 experiments/configs/exploratory/phase3/phase3_ld50_ttt.yaml
+CUDA_VISIBLE_DEVICES=0 uv run auxalign phase2 experiments/configs/exploratory/phase2/phase2_ld50_ladder.yaml
+CUDA_VISIBLE_DEVICES=0 uv run auxalign phase3 experiments/configs/exploratory/phase3/phase3_lrk_sweep.yaml
 uv run auxalign pooled results/phase3_ttt.jsonl --by aux --metric delta_mae --shifted
 ```
 

@@ -239,7 +239,7 @@ in-distribution on curated AqSolDB, and the note now escalates explicitly if it 
 
 - Re-run Phase 1 → 2 → 3 → joint at `curation: v1`. Every prior result sits on a different molecule
   set, so by this repo's own rule none of it transfers.
-- Run `experiments/configs/curation_sensitivity.yaml` (aqsoldb + caco2_wang × raw/v1 × 4 splits ×
+- Run `experiments/configs/exploratory/phase1/curation_sensitivity.yaml` (aqsoldb + caco2_wang × raw/v1 × 4 splits ×
   3 seeds, MLP). This is the deliverable that justifies making curation an axis rather than a silent
   default: it answers whether the ladder's conclusions are curation-invariant. What would make this
   a problem rather than a footnote is the aux-task ordering moving between arms, or a task crossing

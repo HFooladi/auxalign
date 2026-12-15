@@ -75,7 +75,7 @@ the paper already says of the oracle and does not yet say of Tier C.
 > budget the SSL objectives HARM (`denoise_feat` -9.19%). And `contrastive` on the MLP has a step
 > multiplier of 1.00 -- never under-stepped -- and still returns +0.144%. So the Tier-C nulls are
 > not an artifact of the step budget, and 3's conclusion stands unqualified.
-> `docs/24` 2a and 6; `scripts/gradient_norm_analysis.py` 2 and 8.
+> `docs/24` 2a and 6; `scripts/exploratory/gradient_norm_analysis.py` 2 and 8.
 
 ## 3. Reducing it more does not generally help more — except for the oracle
 

@@ -1,6 +1,6 @@
 """Score the meta-training selection stage against `docs/21` §6's six registered predictions.
 
-    uv run python scripts/meta_select.py
+    uv run python scripts/exploratory/meta_select.py
 
 The six predictions were written down BEFORE this ran and are reproduced here verbatim in
 `PREDICTIONS`, so the scoring cannot quietly drift toward whatever the numbers turned out to be.
@@ -167,7 +167,7 @@ def _pkey(r):
     it, pooling across endpoints collapses onto 9 (split, seed) keys and the dict comprehension
     below keeps only the LAST endpoint's rows -- so a three-endpoint pool silently reports one
     endpoint's number, with its CI and its fold count. That is exactly what
-    `scripts/meta_followups.py` prediction 5 printed on 2026-11-26 before this was fixed: a
+    `scripts/exploratory/meta_followups.py` prediction 5 printed on 2026-11-26 before this was fixed: a
     "pooled over the three endpoints" line identical to `lipophilicity`'s, down to the 7/9.
     """
     return (r.get("endpoint"), r["split"], r["seed"])

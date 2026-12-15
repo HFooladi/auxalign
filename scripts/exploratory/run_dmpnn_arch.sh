@@ -3,9 +3,9 @@
 # The D-MPNN split-point selection and its transport run (docs/19), sharded by SEED in one detached
 # tmux session per config, so the terminal can be closed.
 #
-#   ./scripts/run_dmpnn_arch.sh dmpnn_arch_select              # Stage 1: select on validation
-#   ./scripts/run_dmpnn_arch.sh dmpnn_arch_select --status     # progress -- NEVER judge by `tmux ls`
-#   ./scripts/run_dmpnn_arch.sh dmpnn_arch_select --merge      # fold the shards back when complete
+#   ./scripts/exploratory/run_dmpnn_arch.sh dmpnn_arch_select              # Stage 1: select on validation
+#   ./scripts/exploratory/run_dmpnn_arch.sh dmpnn_arch_select --status     # progress -- NEVER judge by `tmux ls`
+#   ./scripts/exploratory/run_dmpnn_arch.sh dmpnn_arch_select --merge      # fold the shards back when complete
 #   tmux attach -t auxalign-dmpnn_arch_select                  # watch (detach: C-b d)
 #
 # Takes a config NAME so one script serves both stages: `dmpnn_arch_select` (Stage 1, allowed to
@@ -27,7 +27,7 @@
 # trained models only -- never a single cell (docs/15 section 9.2).
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 RUN="${RUN:-uv run auxalign}"
 PYRUN="${PYRUN:-uv run python}"
 # GPU occupancy moves on this host and this default is a guess, not a fact (CLAUDE.md): read
@@ -35,7 +35,7 @@ PYRUN="${PYRUN:-uv run python}"
 GPUS=(${GPUS:-2 3})
 
 NAME="${1:?usage: run_dmpnn_arch.sh <config name> [--status|--merge]}"
-CFG="experiments/configs/${NAME}.yaml"
+CFG="experiments/configs/exploratory/dmpnn/${NAME}.yaml"
 [[ -f "$CFG" ]] || { echo "no config $CFG" >&2; exit 1; }
 SESSION="${SESSION:-auxalign-${NAME}}"
 MAIN="results/${NAME}.jsonl"
@@ -208,5 +208,5 @@ for sd in "${SEEDS[@]}"; do
 done
 
 echo "started '$SESSION' -- it survives closing this terminal"
-echo "  status:  ./scripts/run_dmpnn_arch.sh $NAME --status"
-echo "  merge:   ./scripts/run_dmpnn_arch.sh $NAME --merge   (when complete)"
+echo "  status:  ./scripts/exploratory/run_dmpnn_arch.sh $NAME --status"
+echo "  merge:   ./scripts/exploratory/run_dmpnn_arch.sh $NAME --merge   (when complete)"

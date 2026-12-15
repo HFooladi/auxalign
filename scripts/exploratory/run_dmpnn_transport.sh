@@ -3,9 +3,9 @@
 # Transport D-MPNN's own recipe (docs/15 §4) to three endpoints, sharded by endpoint in a detached
 # tmux session (so the terminal can be closed).
 #
-#   ./scripts/run_dmpnn_transport.sh              # start
-#   ./scripts/run_dmpnn_transport.sh --status     # progress -- NEVER judge by `tmux ls`
-#   ./scripts/run_dmpnn_transport.sh --merge      # fold the shards back when complete
+#   ./scripts/exploratory/run_dmpnn_transport.sh              # start
+#   ./scripts/exploratory/run_dmpnn_transport.sh --status     # progress -- NEVER judge by `tmux ls`
+#   ./scripts/exploratory/run_dmpnn_transport.sh --merge      # fold the shards back when complete
 #
 # 90 cells over 90 trained models: 3 endpoints x 3 splits x 5 seeds x {clogp, null_random} at
 # architecture (2,0), lambda 1.0, K=10, lr 1e-3, trunk-only, joint. Resumable.
@@ -14,9 +14,9 @@
 # never by golden values.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SESSION="${SESSION:-auxalign-dmpnn-tr}"
-CFG="experiments/configs/dmpnn_transport.yaml"
+CFG="experiments/configs/exploratory/dmpnn/dmpnn_transport.yaml"
 PREREG="docs/15_dmpnn_protocol.md"
 MAIN="results/dmpnn_transport.jsonl"
 SHARDS="results/dmpnn_transport_shards"
@@ -109,5 +109,5 @@ for entry in "${SHARDLIST[@]}"; do
 done
 
 echo "started '$SESSION' -- it survives closing this terminal"
-echo "  status:  ./scripts/run_dmpnn_transport.sh --status"
-echo "  merge:   ./scripts/run_dmpnn_transport.sh --merge   (when complete)"
+echo "  status:  ./scripts/exploratory/run_dmpnn_transport.sh --status"
+echo "  merge:   ./scripts/exploratory/run_dmpnn_transport.sh --merge   (when complete)"

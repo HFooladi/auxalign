@@ -3,7 +3,7 @@
 # The headline TTT cell, re-run to record each molecule's outcome against its own distance from
 # train. Sharded across two GPUs in a detached tmux session.
 #
-#   ./scripts/run_dist_bins.sh                  # start
+#   ./scripts/exploratory/run_dist_bins.sh                  # start
 #   tmux attach -t auxalign-dist                # watch (detach: C-b d)
 #   tmux kill-session -t auxalign-dist          # stop everything
 #
@@ -23,7 +23,7 @@
 # 1e-3) only. Cell time is ~40 min; the 250 trunks are the rest. Resumable.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SESSION="${SESSION:-auxalign-dist}"
 SHARDS="results/dist_shards"
 
@@ -48,7 +48,7 @@ write_shard() {
       echo "if [ \$ok -eq 1 ]; then"
       echo "  echo '--- $cfg ---'"
       echo "  CUDA_VISIBLE_DEVICES=$gpu PYTHONUNBUFFERED=1 uv run auxalign phase3 \\"
-      echo "    experiments/configs/$cfg --results-dir \"$dir\" 2>&1 | tee -a \"$dir/run.log\" || ok=0"
+      echo "    experiments/configs/exploratory/phase3/$cfg --results-dir \"$dir\" 2>&1 | tee -a \"$dir/run.log\" || ok=0"
       echo "fi"
     done
     echo "if [ \$ok -eq 1 ]; then touch \"$dir/.done\"; echo '=== GPU $gpu DONE ==='"

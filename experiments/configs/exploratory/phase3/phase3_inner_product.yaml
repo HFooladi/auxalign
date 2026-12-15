@@ -24,7 +24,7 @@
 #
 # Run:
 #   CUDA_VISIBLE_DEVICES=<idle gpu> uv run auxalign phase3 \
-#       experiments/configs/phase3_inner_product.yaml --results-dir results/inner
+#       experiments/configs/exploratory/phase3/phase3_inner_product.yaml --results-dir results/inner
 
 name: phase3_inner
 endpoints: [aqsoldb, lipophilicity]

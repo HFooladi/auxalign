@@ -141,9 +141,9 @@ reports the first and asserts the second is over-claiming, and the arithmetic ab
 ## Reproduce
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 uv run auxalign joint experiments/configs/joint_baseline.yaml \
+CUDA_VISIBLE_DEVICES=0 uv run auxalign joint experiments/configs/exploratory/joint/joint_baseline.yaml \
     --check-against results/phase3_ttt.jsonl
-CUDA_VISIBLE_DEVICES=0 uv run auxalign joint experiments/configs/joint_null_control.yaml \
+CUDA_VISIBLE_DEVICES=0 uv run auxalign joint experiments/configs/exploratory/joint/joint_null_control.yaml \
     --check-against results/phase3_ttt.jsonl        # the null arm; appends to the same file
 uv run python scripts/paper/build_artifacts.py      # regenerates every number quoted above
 ```

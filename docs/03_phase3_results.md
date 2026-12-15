@@ -137,7 +137,7 @@ For MolTTT / BindTTT, on this evidence:
 ## Reproduce
 
 ```bash
-CUDA_VISIBLE_DEVICES=2 uv run auxalign phase3 experiments/configs/phase3_aqsoldb_ttt.yaml
+CUDA_VISIBLE_DEVICES=2 uv run auxalign phase3 experiments/configs/exploratory/phase3/phase3_aqsoldb_ttt.yaml
 uv run auxalign gate3 results/phase3_ttt.jsonl
 ```
 
@@ -249,6 +249,6 @@ The per-cell resolution on ΔMAE is a median clustered CI half-width of **0.0040
 ## Reproduce
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 uv run auxalign phase3 experiments/configs/phase3_tier2_ttt.yaml
+CUDA_VISIBLE_DEVICES=0 uv run auxalign phase3 experiments/configs/exploratory/phase3/phase3_tier2_ttt.yaml
 uv run auxalign pooled results/phase3_ttt.jsonl --by aux --metric delta_mae --shifted
 ```

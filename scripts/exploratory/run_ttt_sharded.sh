@@ -2,7 +2,7 @@
 #
 # Phase 3 — realized TTT on all five endpoints, sharded across two GPUs, in a detached tmux session.
 #
-#   ./scripts/run_ttt_sharded.sh                # start
+#   ./scripts/exploratory/run_ttt_sharded.sh                # start
 #   tmux attach -t auxalign-ttt                 # watch (detach: C-b d)
 #   tmux kill-session -t auxalign-ttt           # stop everything
 #
@@ -25,7 +25,7 @@
 # what is pending and interleave writes, which breaks the dedup that makes a sweep resumable.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SESSION="${SESSION:-auxalign-ttt}"
 MAIN="results/phase3_ttt.jsonl"
 SHARDS="results/ttt_shards"
@@ -36,7 +36,7 @@ if ! git ls-files --error-unmatch "$PREREG" >/dev/null 2>&1; then
   echo "The selection must be on the record before the run it predicts. Commit it first."
   exit 1
 fi
-if ! git diff --quiet -- "$PREREG" experiments/configs/phase3_v1_*.yaml; then
+if ! git diff --quiet -- "$PREREG" experiments/configs/exploratory/phase3/phase3_v1_*.yaml; then
   echo "REFUSING TO RUN: $PREREG or a phase3_v1 config has uncommitted changes."
   echo "Whatever is on disk is what the run tests; commit it so the record matches."
   exit 1
@@ -66,7 +66,7 @@ write_shard() {
       echo "if [ \$ok -eq 1 ]; then"
       echo "  echo '--- $cfg ---'"
       echo "  CUDA_VISIBLE_DEVICES=$gpu PYTHONUNBUFFERED=1 uv run auxalign phase3 \\"
-      echo "    experiments/configs/$cfg --results-dir \"$dir\" 2>&1 | tee -a \"$dir/run.log\" || ok=0"
+      echo "    experiments/configs/exploratory/phase3/$cfg --results-dir \"$dir\" 2>&1 | tee -a \"$dir/run.log\" || ok=0"
       echo "fi"
     done
     echo "if [ \$ok -eq 1 ]; then touch \"$dir/.done\"; echo '=== GPU $gpu DONE ==='"

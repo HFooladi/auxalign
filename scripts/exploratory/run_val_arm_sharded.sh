@@ -2,7 +2,7 @@
 #
 # The Phase-2 validation-fold arm, sharded across two GPUs, in a detached tmux session.
 #
-#   ./scripts/run_val_arm_sharded.sh            # start
+#   ./scripts/exploratory/run_val_arm_sharded.sh            # start
 #   tmux attach -t auxalign-val                 # watch (detach again with C-b d)
 #   tmux kill-session -t auxalign-val           # stop everything
 #
@@ -31,9 +31,9 @@
 # strings contains a quote, and then it fails in a way that looks like a sweep bug.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 SESSION="${SESSION:-auxalign-val}"
-CONFIG="experiments/configs/phase2_val_arm.yaml"
+CONFIG="experiments/configs/exploratory/phase2/phase2_val_arm.yaml"
 MAIN="results/phase2_design.jsonl"
 SHARDS="results/shards"
 

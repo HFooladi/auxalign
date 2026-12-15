@@ -1,7 +1,7 @@
 # D-MPNN: its own recipe, and the protocol for transporting it, frozen before the transport runs
 
 **§1–3 record a completed selection stage. §4–6 are the pre-registration** for the transport run,
-and `scripts/run_dmpnn_transport.sh` refuses to launch until this file is committed — the same
+and `scripts/exploratory/run_dmpnn_transport.sh` refuses to launch until this file is committed — the same
 device as `docs/09`, `docs/13` and `docs/14`.
 
 ## 1. Why a separate recipe at all
@@ -19,7 +19,7 @@ grids. The production anchor for a graph encoder is (3,0), not (2,0), and hidden
 
 ## 2. What the selection stage ran
 
-`experiments/configs/dmpnn_aqsoldb_recipe.yaml`, committed before it ran: AqSolDB only, 5
+`experiments/configs/exploratory/dmpnn/dmpnn_aqsoldb_recipe.yaml`, committed before it ran: AqSolDB only, 5
 architectures × λ ∈ {0.3, 1, 3, 10} × {clogp, null_random} × 3 seeds × shifted splits
 (scaffold, umap) × instance × K ∈ {10, 30} at lr 1e-3, trunk-only, joint, `curation=v1`.
 **480 cells over 240 trained models, 0 skips, 1 divergent cell** (a `null_random` cell).
@@ -69,7 +69,7 @@ column in §3 favours (3,0) only because it is contaminated by K = 30.
 
 ## 5. The transport run, and what I expect
 
-`experiments/configs/dmpnn_transport.yaml`: three endpoints spanning the axis — `aqsoldb` (|r| =
+`experiments/configs/exploratory/dmpnn/dmpnn_transport.yaml`: three endpoints spanning the axis — `aqsoldb` (|r| =
 0.72), `lipophilicity` (0.42) and `mdr1_er_fang` (0.04) — × 3 splits × 5 seeds ×
 {clogp, null_random} at the §4 recipe, unchanged. **90 cells over 90 trained models**, ~1 GPU-h.
 

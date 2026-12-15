@@ -2,7 +2,7 @@
 # never saw, on the WHOLE test fold, with the main head left as training put it.
 #
 # PROTOCOL IS PRE-REGISTERED in docs/19_dmpnn_architecture.md sections 4-6, committed before this
-# runs. scripts/run_dmpnn_arch.sh refuses to launch until that file is committed and clean -- the
+# runs. scripts/exploratory/run_dmpnn_arch.sh refuses to launch until that file is committed and clean -- the
 # commit timestamp is the only thing separating "frozen in advance" from "written up afterwards".
 #
 # THE RECIPE IS FROZEN AND IS NOT RE-SELECTED HERE: split point (2,2), lambda 1.0, K=10 at
