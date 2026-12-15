@@ -271,7 +271,7 @@ against full per endpoint, and that comparison goes in the SI.
 
 ## 9.1 What the re-run returned (completed 2026-10-16)
 
-On the run host (a773-pc-s006), behind a passing preflight at 77829ed. 21,000 cells and the
+On the run host, behind a passing preflight at 77829ed. 21,000 cells and the
 feature baseline's 150, no errors. `scripts/paper_full_checks.py` passed before any number below
 was read: every row scored `n_eval == n_test_fold`, every test fold matches its pin, training is
 bitwise equal row by row, and the training curves are identical. `scripts/paper_results.py

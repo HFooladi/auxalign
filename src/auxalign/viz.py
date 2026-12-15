@@ -1,4 +1,4 @@
-# Ported from /home/hfooladi/Documents/amadeus/DomainAdapatation/MolTTT/molttt/utils/visualization.py
+# Ported from ../MolTTT/molttt/utils/visualization.py
 # @ 2026-08-10. Divergences: dropped `visualize_molecules` (rdkit/IPython viewer, unrelated to
 # figures) and the deprecated Set2 palette and its accessor; renamed the diverging colormap.
 # Everything that decides how a figure LOOKS — the Okabe-Ito palette, the diverging/neutral
