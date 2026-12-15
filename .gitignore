@@ -31,6 +31,8 @@ __pycache__/
 # an ignored file is not an untracked file.
 /data/*
 !/data/raw/
+# ...and the UMAP cluster labels behind the paper's folds (data/umap_labels/README.md).
+!/data/umap_labels/
 
 # Experiment output: append-only JSONL run logs, figures, summaries.
 # Reproducible by re-running the config that produced them.

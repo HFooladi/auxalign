@@ -14,10 +14,16 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 
 import numpy as np
 
+from ..harness.paths import REPO_ROOT
 from .featurize import CACHE_DIR, murcko_scaffold
+
+# The UMAP cluster labels behind the paper's folds (nine endpoints x five seeds), git-tracked like
+# data/raw/. Written by this module on the reference host; see data/umap_labels/README.md.
+VENDORED_UMAP_DIR = os.path.join(REPO_ROOT, "data", "umap_labels")
 
 Frac = tuple[float, float, float]
 DEFAULT_FRAC: Frac = (0.8, 0.1, 0.1)
@@ -119,6 +125,14 @@ def scaffold_split(smiles_list, frac: Frac = DEFAULT_FRAC, seed: int = 0):
     return _grouped_assign(list(groups.values()), len(smiles_list), frac, seed)
 
 
+def _umap_key(smiles_list, seed: int, n_clusters: int) -> str:
+    """The cache key of one UMAP labelling: content + seed + hyperparameters."""
+    content = hashlib.md5("\x01".join(smiles_list).encode()).hexdigest()[:8]
+    return hashlib.md5(f"umap|{content}|s{seed}|c{n_clusters}|nn100|md0.1".encode()).hexdigest()[
+        :12
+    ]
+
+
 def umap_labels(X: np.ndarray, smiles_list, seed: int = 0, n_clusters: int = 10) -> np.ndarray:
     """The UMAP cluster label per molecule -- the grouping `umap_split` then assigns to folds.
 
@@ -129,9 +143,15 @@ def umap_labels(X: np.ndarray, smiles_list, seed: int = 0, n_clusters: int = 10)
 
     UMAP is slow, so the labels are cached keyed on content + seed + hyperparameters.
     """
-    content = hashlib.md5("\x01".join(smiles_list).encode()).hexdigest()[:8]
-    key = hashlib.md5(f"umap|{content}|s{seed}|c{n_clusters}|nn100|md0.1".encode()).hexdigest()[:12]
+    key = _umap_key(smiles_list, seed, n_clusters)
     path = os.path.join(CACHE_DIR, f"umap_{key}.npz")
+    if not os.path.exists(path):
+        # A clone has no cache. For the paper's 45 UMAP folds the labels are vendored, so the folds
+        # the results were measured on are read rather than re-embedded -- a UMAP fit is only
+        # reproducible under the locked toolchain, and `_load_umap_labels` below refuses any other.
+        vendored = os.path.join(VENDORED_UMAP_DIR, f"umap_{key}.npz")
+        if os.path.exists(vendored):
+            shutil.copyfile(vendored, path)
     toolchain = _umap_toolchain()
     x_sha = hashlib.sha256(np.ascontiguousarray(X, dtype=np.float32).tobytes()).hexdigest()
     if os.path.exists(path):

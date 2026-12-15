@@ -998,7 +998,9 @@ def build_figures() -> list[str]:
     # The embedding behind fig:shift costs a UMAP fit (~2 min) and is cached in results/; the
     # figure itself is cheap. A missing cache is reported rather than silently skipped, because a
     # paper that builds without its first figure is worse than one that refuses to build.
-    space = split_space()
+    # Absolute: the default is relative to the working directory, so a build started from the
+    # manuscript tree used to keep a second copy of the cache there.
+    space = split_space(REPO / "results/fig_split_space.npz")
     agg = aggregate_by_split(load_split_stats())
     rows = [{"endpoint": e, "split": sp, **v} for (e, sp), v in agg.items()]
     res = fig_split_separation(space, rows, outdir, examples=split_examples(space))
@@ -1269,7 +1271,7 @@ def _check_endpoint_labels() -> None:
                 bad.append(f"  {name}: figures.{map_name} says {got!r}, tab:endpoints {want!r}")
     if bad:
         raise SystemExit(
-            "endpoint labels disagree between figures.py and tab:endpoints:\n"
+            "endpoint labels disagree between auxalign.figures and tab:endpoints:\n"
             + "\n".join(bad)
             + "\nThe paper must use one name per endpoint. Change `_ENDPOINT_ROWS` and the "
             "figure maps together, or record the shortening in `_FIGURE_LABEL_SHORTENINGS`."
@@ -1554,11 +1556,11 @@ def build_tab_splits(outdir: Path) -> str:
     tr, va, te = (int(round(100 * f)) for f in S.DEFAULT_FRAC)
     frac = f"{tr}/{va}/{te}"
     n_clusters = inspect.signature(S.umap_split).parameters["n_clusters"].default
-    # Both functions: the embedding and clustering settings live in `umap_labels` (which
-    # `stats.invariance`'s matched null also reads, so its groups are the split's own), while
-    # `umap_split` keeps the fold assignment. Reading only one of them is how this guard came to
-    # fire on a pure refactor that moved no hyperparameter.
-    src = inspect.getsource(S.umap_labels) + inspect.getsource(S.umap_split)
+    # All three functions: the embedding and clustering settings live in `umap_labels` (which
+    # `stats.invariance`'s matched null also reads, so its groups are the split's own), the cache
+    # key in `_umap_key`, and the fold assignment in `umap_split`. Reading only some of them is how
+    # this guard came to fire, twice, on a pure refactor that moved no hyperparameter.
+    src = "".join(inspect.getsource(f) for f in (S._umap_key, S.umap_labels, S.umap_split))
     # Pinned in the cache key, so moving them moves the key rather than only the prose.
     assert "nn100|md0.1" in src, "UMAP hyperparameters moved"
     assert '"jaccard"' in src and '"ward"' in src, "UMAP metric or linkage moved"

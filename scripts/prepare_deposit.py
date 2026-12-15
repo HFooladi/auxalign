@@ -114,6 +114,9 @@ RECORDS = [
         "results/invariance_folds.json",
         "per-fold correlation axis and matched nulls, from scripts/invariance_axis.py",
     ),
+    # Not an input the builder requires -- it refits the embedding when this is absent -- but with
+    # it the chemical-space figure comes out identical instead of as a fresh UMAP layout.
+    ("results/fig_split_space.npz", "2-D embedding drawn in the chemical-space figure (a cache)"),
     (
         "results/dependence_axis.json",
         "non-linear dependence per endpoint x descriptor, from scripts/dependence_axis.py",
