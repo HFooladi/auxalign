@@ -492,7 +492,7 @@ def learnability(rows, endpoint: str) -> float:
     rows as `base_mae` (`auxalign.stats.paper_quality`); until 2026-10-15 it was the full fold
     against a 256-molecule `base_mae`.
 
-    Over ALL THREE splits, as `docs/13` §7.1, `docs/14` §10 and the paper's `\learn*` macros
+    Over ALL THREE splits, as `docs/13` §7.1, `docs/14` §10 and the paper's `\\learn*` macros
     (`build_data.py`) define it. This read the shifted splits only until 2026-10-16, so section 8
     printed a different learnability (aqsoldb 25.4% against the paper's 34.9%) and a different
     confound statistic than the paper quotes.

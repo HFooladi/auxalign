@@ -1,0 +1,105 @@
+%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts
+%% tab:si:health; source: scripts/training_health.py::gate_rows
+\setlength{\tabcolsep}{3pt}%
+{\scriptsize
+\begin{longtable}{llrlrrrrrrr}
+\caption{Training-health checks for every setting on the development endpoint. Entries are the percentage of trained models passing each check, for each architecture, regime, auxiliary weight, and auxiliary task. A dash marks a check that is undefined in that regime and is not a failure: under \texttt{probe}, there is no auxiliary training curve, because the auxiliary loss never reaches the trunk. The \texttt{null\_random} rows are expected to fail \texttt{aux gen}: a target that carries no information cannot generalize to held-out molecules unless the pipeline leaks, so these rows serve as a control on the checks themselves.}\label{tab:si:health}\\
+\toprule
+Arch. & Regime & $\lambda$ & Auxiliary & $n$ & main tr & main val & aux tr & aux val & aux gen & ridge \\
+\midrule
+\endfirsthead
+\toprule
+Arch. & Regime & $\lambda$ & Auxiliary & $n$ & main tr & main val & aux tr & aux val & aux gen & ridge \\
+\midrule
+\endhead
+\midrule
+\multicolumn{11}{r}{\itshape continued on the next page}\\
+\endfoot
+\bottomrule
+\endlastfoot
+(4,0) & joint & 0.1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(3,1) & joint & 0.1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(3,0) & joint & 0.1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(2,2) & joint & 0.1 & clogp & 9 & 100 & 89 & 100 & 100 & 100 & -- \\
+(2,0) & joint & 0.1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,3) & joint & 0.1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,0) & joint & 0.1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(4,0) & joint & 0.3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(3,1) & joint & 0.3 & clogp & 9 & 100 & 89 & 100 & 100 & 100 & -- \\
+(3,0) & joint & 0.3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(2,2) & joint & 0.3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(2,0) & joint & 0.3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,3) & joint & 0.3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,0) & joint & 0.3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(4,0) & joint & 1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(3,1) & joint & 1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(3,0) & joint & 1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(2,2) & joint & 1 & clogp & 9 & 100 & 100 & 100 & 89 & 100 & -- \\
+(2,0) & joint & 1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,3) & joint & 1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,0) & joint & 1 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(4,0) & joint & 3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(3,1) & joint & 3 & clogp & 9 & 100 & 100 & 100 & 89 & 100 & -- \\
+(3,0) & joint & 3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(2,2) & joint & 3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(2,0) & joint & 3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,3) & joint & 3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,0) & joint & 3 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(4,0) & joint & 10 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(3,1) & joint & 10 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(3,0) & joint & 10 & clogp & 9 & 100 & 100 & 100 & 89 & 100 & -- \\
+(2,2) & joint & 10 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(2,0) & joint & 10 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,3) & joint & 10 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(1,0) & joint & 10 & clogp & 9 & 100 & 100 & 100 & 100 & 100 & -- \\
+(4,0) & probe & 0 & clogp & 9 & 100 & 100 & -- & -- & 100 & 100 \\
+(3,1) & probe & 0 & clogp & 9 & 100 & 100 & 100 & -- & 100 & 89 \\
+(3,0) & probe & 0 & clogp & 9 & 100 & 100 & -- & -- & 100 & 89 \\
+(2,2) & probe & 0 & clogp & 9 & 100 & 100 & 100 & -- & 100 & 100 \\
+(2,0) & probe & 0 & clogp & 9 & 100 & 100 & -- & -- & 100 & 100 \\
+(1,3) & probe & 0 & clogp & 9 & 100 & 100 & 100 & -- & 100 & 100 \\
+(1,0) & probe & 0 & clogp & 9 & 100 & 100 & -- & -- & 100 & 100 \\
+(4,0) & joint & 0.1 & null\_random & 9 & 100 & 89 & 89 & 22 & 0 & -- \\
+(3,1) & joint & 0.1 & null\_random & 9 & 100 & 100 & 100 & 44 & 0 & -- \\
+(3,0) & joint & 0.1 & null\_random & 9 & 100 & 100 & 100 & 11 & 0 & -- \\
+(2,2) & joint & 0.1 & null\_random & 9 & 100 & 100 & 100 & 11 & 0 & -- \\
+(2,0) & joint & 0.1 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(1,3) & joint & 0.1 & null\_random & 9 & 100 & 89 & 100 & 0 & 0 & -- \\
+(1,0) & joint & 0.1 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(4,0) & joint & 0.3 & null\_random & 9 & 100 & 100 & 100 & 11 & 0 & -- \\
+(3,1) & joint & 0.3 & null\_random & 9 & 100 & 89 & 100 & 22 & 0 & -- \\
+(3,0) & joint & 0.3 & null\_random & 9 & 100 & 100 & 89 & 0 & 0 & -- \\
+(2,2) & joint & 0.3 & null\_random & 9 & 100 & 100 & 89 & 22 & 0 & -- \\
+(2,0) & joint & 0.3 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(1,3) & joint & 0.3 & null\_random & 9 & 100 & 100 & 89 & 11 & 0 & -- \\
+(1,0) & joint & 0.3 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(4,0) & joint & 1 & null\_random & 9 & 100 & 100 & 89 & 22 & 0 & -- \\
+(3,1) & joint & 1 & null\_random & 9 & 100 & 100 & 100 & 12 & 0 & -- \\
+(3,0) & joint & 1 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(2,2) & joint & 1 & null\_random & 9 & 100 & 89 & 100 & 11 & 0 & -- \\
+(2,0) & joint & 1 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(1,3) & joint & 1 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(1,0) & joint & 1 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(4,0) & joint & 3 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(3,1) & joint & 3 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(3,0) & joint & 3 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(2,2) & joint & 3 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(2,0) & joint & 3 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(1,3) & joint & 3 & null\_random & 9 & 100 & 89 & 100 & 0 & 0 & -- \\
+(1,0) & joint & 3 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(4,0) & joint & 10 & null\_random & 9 & 100 & 100 & 88 & 12 & 0 & -- \\
+(3,1) & joint & 10 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(3,0) & joint & 10 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(2,2) & joint & 10 & null\_random & 9 & 100 & 89 & 100 & 0 & 0 & -- \\
+(2,0) & joint & 10 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(1,3) & joint & 10 & null\_random & 9 & 100 & 89 & 100 & 0 & 0 & -- \\
+(1,0) & joint & 10 & null\_random & 9 & 100 & 100 & 100 & 0 & 0 & -- \\
+(4,0) & probe & 0 & null\_random & 9 & 100 & 100 & -- & -- & 0 & 89 \\
+(3,1) & probe & 0 & null\_random & 9 & 100 & 100 & 100 & -- & 0 & 44 \\
+(3,0) & probe & 0 & null\_random & 9 & 100 & 100 & -- & -- & 0 & 89 \\
+(2,2) & probe & 0 & null\_random & 9 & 100 & 100 & 100 & -- & 0 & 56 \\
+(2,0) & probe & 0 & null\_random & 9 & 100 & 100 & -- & -- & 0 & 100 \\
+(1,3) & probe & 0 & null\_random & 9 & 100 & 100 & 100 & -- & 0 & 67 \\
+(1,0) & probe & 0 & null\_random & 9 & 100 & 100 & -- & -- & 0 & 78 \\
+\end{longtable}
+}

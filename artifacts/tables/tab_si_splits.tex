@@ -1,0 +1,47 @@
+%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts
+%% tab:si:splits; source: scripts/paper_journal/build_artifacts.py::build_tab_si_splits
+\setlength{\tabcolsep}{2.6pt}%
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}lrrrccc@{}}
+\toprule
+ & \multicolumn{3}{c}{Fold size} & \multicolumn{3}{c}{Similarity to the training fold\footnotemark[1]} \\
+\cmidrule{2-4}\cmidrule{5-7}
+Endpoint & Train & Val. & Test & \begin{tabular}[b]{@{}c@{}}Test,\\mean top-5\end{tabular} & \begin{tabular}[b]{@{}c@{}}Validation,\\mean top-5\footnotemark[2]\end{tabular} & \begin{tabular}[b]{@{}c@{}}Test, frac.\\$\geq0.4$\footnotemark[3]\end{tabular} \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{Random (in-distribution control)}} \\[2pt]
+AqSolDB & 7{,}046 & 880 & 882 & $0.511 \pm 0.002$ & $0.513 \pm 0.002$ & $0.89 \pm 0.00$ \\
+Lipophilicity & 3{,}280 & 410 & 410 & $0.523 \pm 0.011$ & $0.527 \pm 0.008$ & $0.81 \pm 0.02$ \\
+Caco-2 & 656 & 82 & 82 & $0.467 \pm 0.014$ & $0.456 \pm 0.015$ & $0.76 \pm 0.03$ \\
+LD$_{50}$ & 5{,}870 & 733 & 735 & $0.476 \pm 0.005$ & $0.480 \pm 0.003$ & $0.85 \pm 0.01$ \\
+HLM-AZ & 870 & 108 & 110 & $0.478 \pm 0.026$ & $0.467 \pm 0.026$ & $0.68 \pm 0.05$ \\
+HLM & 2{,}469 & 308 & 310 & $0.356 \pm 0.004$ & $0.354 \pm 0.002$ & $0.58 \pm 0.02$ \\
+RLM & 2{,}443 & 305 & 306 & $0.352 \pm 0.003$ & $0.354 \pm 0.003$ & $0.55 \pm 0.01$ \\
+Kinetic solubility & 1{,}738 & 217 & 218 & $0.347 \pm 0.008$ & $0.349 \pm 0.005$ & $0.51 \pm 0.05$ \\
+MDR1-MDCK & 2{,}113 & 264 & 265 & $0.344 \pm 0.004$ & $0.343 \pm 0.005$ & $0.52 \pm 0.03$ \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{Bemis--Murcko scaffold}} \\[2pt]
+AqSolDB & 7{,}046 & 880 & 882 & $0.384 \pm 0.002$ & $0.391 \pm 0.005$ & $0.59 \pm 0.01$ \\
+Lipophilicity & 3{,}280 & 410 & 410 & $0.448 \pm 0.004$ & $0.448 \pm 0.006$ & $0.65 \pm 0.01$ \\
+Caco-2 & 656 & 82 & 82 & $0.349 \pm 0.011$ & $0.340 \pm 0.010$ & $0.48 \pm 0.03$ \\
+LD$_{50}$ & 5{,}870 & 733 & 735 & $0.360 \pm 0.002$ & $0.354 \pm 0.004$ & $0.52 \pm 0.01$ \\
+HLM-AZ & 870 & 108 & 110 & $0.379 \pm 0.015$ & $0.369 \pm 0.014$ & $0.49 \pm 0.04$ \\
+HLM & 2{,}469 & 308 & 310 & $0.346 \pm 0.003$ & $0.346 \pm 0.002$ & $0.52 \pm 0.03$ \\
+RLM & 2{,}443 & 305 & 306 & $0.345 \pm 0.003$ & $0.346 \pm 0.004$ & $0.52 \pm 0.01$ \\
+Kinetic solubility & 1{,}738 & 217 & 218 & $0.339 \pm 0.005$ & $0.334 \pm 0.005$ & $0.49 \pm 0.03$ \\
+MDR1-MDCK & 2{,}113 & 264 & 265 & $0.338 \pm 0.002$ & $0.334 \pm 0.003$ & $0.49 \pm 0.01$ \\
+\midrule
+\multicolumn{7}{@{}l}{\textit{UMAP-cluster}} \\[2pt]
+AqSolDB & 6{,}900--7{,}206 & 984--1{,}067 & 559--924 & $0.311 \pm 0.022$ & $0.327 \pm 0.023$ & $0.28 \pm 0.10$ \\
+Lipophilicity & 3{,}210--3{,}304 & 344--449 & 387--473 & $0.270 \pm 0.005$ & $0.282 \pm 0.013$ & $0.08 \pm 0.02$ \\
+Caco-2 & 649--679 & 64--79 & 71--107 & $0.209 \pm 0.007$ & $0.221 \pm 0.024$ & $0.02 \pm 0.01$ \\
+LD$_{50}$ & 5{,}752--5{,}911 & 683--947 & 590--770 & $0.302 \pm 0.043$ & $0.315 \pm 0.019$ & $0.31 \pm 0.15$ \\
+HLM-AZ & 845--868 & 135--147 & 83--97 & $0.248 \pm 0.026$ & $0.244 \pm 0.006$ & $0.08 \pm 0.08$ \\
+HLM & 2{,}408--2{,}582 & 234--410 & 237--371 & $0.292 \pm 0.009$ & $0.311 \pm 0.005$ & $0.19 \pm 0.04$ \\
+RLM & 2{,}389--2{,}541 & 236--383 & 273--282 & $0.307 \pm 0.011$ & $0.303 \pm 0.008$ & $0.26 \pm 0.04$ \\
+Kinetic solubility & 1{,}704--1{,}832 & 167--275 & 159--194 & $0.298 \pm 0.018$ & $0.293 \pm 0.005$ & $0.22 \pm 0.09$ \\
+MDR1-MDCK & 2{,}053--2{,}160 & 286--377 & 171--266 & $0.307 \pm 0.002$ & $0.294 \pm 0.010$ & $0.24 \pm 0.01$ \\
+\botrule
+\end{tabular*}
+\footnotetext{Values are means $\pm$ SD over the five seeds. Fold sizes are given as a single value where all five seeds agree, which holds by construction for the random and scaffold splits. The UMAP-cluster split holds out whole clusters, so the partition changes with the seed, and the spread reflects the split itself and not measurement error.}
+\footnotetext[1]{Mean Tanimoto similarity to the five nearest training molecules, computed on the Morgan fingerprints that the model takes as input (radius 2, 2048 bits), so the column reflects the distance the model itself experiences.}
+\footnotetext[2]{The validation fold is drawn by the same rule as the test fold, so model selection is not carried out on an easier distribution than the one reported.}
+\footnotetext[3]{Fraction of test molecules whose nearest training neighbor has a Tanimoto similarity $\geq0.4$, a conventional threshold for a close analogue. It is reported for interpretability only; nothing in this work is selected, tuned, or excluded on the basis of it.}

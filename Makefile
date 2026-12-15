@@ -1,9 +1,9 @@
-# GPUs 0/1 on this host are usually saturated; 2 and 3 are idle. Override with `make GPU=3 ...`.
+# GPU occupancy moves: read `nvidia-smi` before a run and override with `make GPU=0 ...`.
 GPU ?= 2
 RUN := CUDA_VISIBLE_DEVICES=$(GPU) uv run
 
-.PHONY: sync hooks test test-all lint format notebooks notebooks-check smoke phase0 ladder \
-        phase2 lipo ld50 caco2 clearance clean
+.PHONY: sync hooks test test-all lint format notebooks notebooks-check smoke artifacts \
+        check-numbers phase0 ladder phase2 lipo ld50 caco2 clearance clean
 
 # Notebooks in commit order: 01 is the tour, 02-07 the decision audit. Order matters for
 # `make notebooks` only in that a failure should surface at the earliest broken stage.
@@ -26,12 +26,12 @@ test-all:
 	uv run pytest tests/ -q -m ""
 
 lint:
-	uv run ruff check src/auxalign tests
-	uv run ruff format --check src/auxalign tests
+	uv run ruff check src/auxalign tests scripts
+	uv run ruff format --check src/auxalign tests scripts
 
 format:
-	uv run ruff check --fix src/auxalign tests
-	uv run ruff format src/auxalign tests
+	uv run ruff check --fix src/auxalign tests scripts
+	uv run ruff format src/auxalign tests scripts
 
 # Committed notebooks carry no outputs (nbstripout), so this is how a reader gets the figures back.
 # 02-04 train small models on CPU; 05 trains one then reads the sweeps; 06-07 read results/ only.
@@ -67,6 +67,16 @@ notebooks-check:
 
 smoke:
 	uv run auxalign smoke
+
+# Every figure, table and quoted number of the paper, rebuilt from the record files in results/
+# into artifacts/ (~6 min, CPU). The records come from the data deposit or from re-running the
+# sweeps -- REPRODUCING.md says how. `make artifacts ONLY=tab_headline` rebuilds one piece.
+artifacts:
+	uv run python scripts/paper_journal/build_artifacts.py $(if $(ONLY),--only $(ONLY))
+
+# Fails if artifacts/tables/numbers.tex no longer matches what the records produce.
+check-numbers:
+	uv run python scripts/paper_journal/build_artifacts.py --check-numbers
 
 phase0:
 	$(RUN) auxalign run experiments/configs/phase0_esol_rig.yaml

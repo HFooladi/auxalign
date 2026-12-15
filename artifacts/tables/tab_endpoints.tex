@@ -1,0 +1,30 @@
+%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts
+%% tab:endpoints; source: scripts/paper_journal/build_artifacts.py::build_tab_endpoints
+\setlength{\tabcolsep}{2.6pt}%
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}llrrcccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{Molecules} & \multicolumn{2}{c}{Test-fold size} & & \\
+\cmidrule{3-4}\cmidrule{5-6}
+Endpoint & Property, label (unit) & Raw\footnotemark[2] & Curated & \begin{tabular}[b]{@{}c@{}}Random/\\scaffold\footnotemark[3]\end{tabular} & \begin{tabular}[b]{@{}c@{}}UMAP-\\cluster\footnotemark[4]\end{tabular} & \begin{tabular}[b]{@{}c@{}}Label\\mean $\pm$ SD\end{tabular} & $|r_{\mathrm{cLogP}}|$\footnotemark[5] \\
+\midrule
+\multicolumn{8}{@{}l}{\textit{Therapeutics Data Commons~\cite{huang2021tdc}\footnotemark[6]}} \\[2pt]
+AqSolDB~\cite{sorkun2019aqsoldb} & \begin{tabular}[t]{@{}l@{}}Aqueous solubility\\ $\log S$ (mol/L)\end{tabular} & 9{,}982 & 8{,}808 & 882 & 559--924 & $-2.93 \pm 2.32$ & 0.72 \\[3pt]
+Lipophilicity~\cite{astrazeneca2016chembl} & \begin{tabular}[t]{@{}l@{}}Distribution coefficient\\ $\log D_{7.4}$\end{tabular} & 4{,}200 & 4{,}100 & 410 & 387--473 & $2.19 \pm 1.20$ & 0.42 \\[3pt]
+Caco-2~\cite{wang2016caco2} & \begin{tabular}[t]{@{}l@{}}Caco-2 permeability\\ $\log P_{\mathrm{app}}$ (cm/s)\end{tabular} & 910 & 820 & 82 & 71--107 & $-5.22 \pm 0.78$ & 0.33 \\[3pt]
+LD$_{50}$~\cite{zhu2009ld50} & \begin{tabular}[t]{@{}l@{}}Rat acute oral toxicity\\ $-\log \mathrm{LD}_{50}$ (mol/kg)\end{tabular} & 7{,}385 & 7{,}338 & 735 & 590--770 & $2.54 \pm 0.96$ & 0.22 \\[3pt]
+HLM-AZ~\cite{astrazeneca2016chembl} & \begin{tabular}[t]{@{}l@{}}HLM intrinsic clearance\\ $\log \mathrm{CL}_{\mathrm{int}}$ ($\mu$L/min/mg)\footnotemark[1]\end{tabular} & 1{,}102 & 1{,}088 & 110 & 83--97 & $1.16 \pm 0.58$ & 0.09 \\[3pt]
+\midrule
+\multicolumn{8}{@{}l}{\textit{Biogen public ADME set~\cite{fang2023adme}}} \\[2pt]
+HLM & \begin{tabular}[t]{@{}l@{}}HLM intrinsic clearance\\ $\log \mathrm{CL}_{\mathrm{int}}$ (mL/min/kg)\end{tabular} & 3{,}087 & 3{,}087 & 310 & 237--371 & $1.32 \pm 0.62$ & 0.48 \\[3pt]
+RLM & \begin{tabular}[t]{@{}l@{}}RLM intrinsic clearance\\ $\log \mathrm{CL}_{\mathrm{int}}$ (mL/min/kg)\end{tabular} & 3{,}054 & 3{,}054 & 306 & 273--282 & $2.26 \pm 0.75$ & 0.42 \\[3pt]
+Kinetic solubility & \begin{tabular}[t]{@{}l@{}}Kinetic solubility\\ $\log S$ ($\mu$g/mL), pH 6.8\end{tabular} & 2{,}173 & 2{,}173 & 218 & 159--194 & $1.26 \pm 0.68$ & 0.35 \\[3pt]
+MDR1-MDCK & \begin{tabular}[t]{@{}l@{}}P-gp efflux ratio\\ $\log \mathrm{ER}$ (B$\to$A / A$\to$B)\end{tabular} & 2{,}642 & 2{,}642 & 265 & 171--266 & $0.40 \pm 0.69$ & 0.04 \\[3pt]
+\botrule
+\end{tabular*}
+\footnotetext{Endpoints are grouped by source and ordered within each source by decreasing $|r_{\mathrm{cLogP}}|$, the absolute Pearson correlation between the endpoint and cLogP. Compound counts are given before and after curation; the number of compounds removed at each curation step is reported in Additional file~1, \sitab{tab:si:curation}. All endpoints are single-task regressions on curated structures. The label mean and SD are of the regression target itself, in the unit given beside it, across all curated molecules. Logarithms are base 10.}
+\footnotetext[1]{The one label we transform. TDC distributes this endpoint as a raw rate (3--150\,$\mu$L/min/mg, skew $+1.61$); the other eight labels are already logarithmic, so we apply $\log_{10}$ to make all nine commensurate. Every other label is used as distributed.}
+\footnotetext[2]{Before structure curation. For the Biogen endpoints, the number of the 3{,}521 compounds measured in that assay.}
+\footnotetext[3]{Random and Bemis--Murcko scaffold splits, 80/10/10 train/validation/test; both give the same fold sizes at all five seeds.}
+\footnotetext[4]{UMAP-cluster split: whole clusters are held out, so the test-fold size varies with the seed; range over the five seeds.}
+\footnotetext[5]{Absolute Pearson correlation between the label and RDKit Crippen cLogP, computed across the curated set. The endpoints were chosen to span this axis (Section~\ref{sec:methods:datasets}).}
+\footnotetext[6]{TDC loader names, in the order of the rows above: \texttt{Solubility\_AqSolDB}, \texttt{Lipophilicity\_AstraZeneca}, \texttt{Caco2\_Wang}, \texttt{LD50\_Zhu} and \texttt{Clearance\_Microsome\_AZ}.}

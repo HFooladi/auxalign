@@ -1,0 +1,52 @@
+%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts
+%% tab:si:hyperparameters; source: build_artifacts.py::build_tab_si_hyperparameters
+\begin{tabular}{@{}lP{0.6\linewidth}@{}}
+\toprule
+\multicolumn{2}{l}{\textit{Fixed for every run}} \\
+\midrule
+Input featurization & Morgan/ECFP4, radius 2, 2048 bits \\
+Encoder $\enc_{\encp}$ width & 512 \\
+Dropout (training) & 0.25 \\
+Optimiser (training) & Adam, lr 0.001, weight decay 0 \\
+Batch size & 64 \\
+Epochs / patience & 60 / 12 \\
+$\auxhead_{\auxp}$ ridge grid (probe regime) & 1e-08 to 100000, selected on validation \\
+TTT optimiser & SGD, momentum 0.9 \\
+TTT gradient clip & 1 \\
+Dropout during TTT & disabled \\
+Molecules scored & whole test fold \\
+\midrule
+\multicolumn{2}{l}{\textit{Swept}} \\
+\midrule
+Endpoints & aqsoldb, lipophilicity, caco2\_wang, ld50\_zhu, clearance\_microsome, hlm\_fang, rlm\_fang, solubility\_fang, mdr1\_er\_fang \\
+Splits & random, scaffold, umap \\
+Seeds & 0, 1, 2, 3, 4 \\
+Training regime & probe, joint \\
+Auxiliary weight $\lambda$ & 0.3, 1.0, 3.0, 10.0 \\
+Auxiliary task & clogp, null\_random \\
+Split point (encoder, branch) & (4,0), (3,1), (2,2), (1,3), (3,0), (2,0), (1,0) \\
+TTT steps $K$ & 10, 30 \\
+TTT learning rate & 0.001, 0.01 \\
+Adapted parameters & $\encp$ (\texttt{trunk}) \\
+\midrule
+\multicolumn{2}{l}{\textit{Parameters by split point (encoder / auxiliary branch)}} \\
+\midrule
+(4,0) & 1{,}837{,}056 / 513 \\
+(3,1) & 1{,}574{,}400 / 263{,}169 \\
+(2,2) & 1{,}311{,}744 / 525{,}825 \\
+(1,3) & 1{,}049{,}088 / 788{,}481 \\
+(3,0) & 1{,}574{,}400 / 513 \\
+(2,0) & 1{,}311{,}744 / 513 \\
+(1,0) & 1{,}049{,}088 / 513 \\
+\midrule
+\multicolumn{2}{l}{\textit{Software and hardware}} \\
+\midrule
+Python & 3.12 \\
+PyTorch & 2.13.0 \\
+RDKit & 2026.3.4 \\
+NumPy & 2.4.6 \\
+scikit-learn & 1.9.0 \\
+umap-learn & 0.5.12 \\
+Hardware (all runs) & CUDA GPU \\
+\bottomrule
+\end{tabular}

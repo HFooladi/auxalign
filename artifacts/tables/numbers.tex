@@ -1,0 +1,477 @@
+%% GENERATED FILE -- do not edit by hand.
+%% Regenerate with: make artifacts
+%% Built 2026-12-15 from commit 94257fd
+%% Input digest: 54063f39e326  (paper_main_full.jsonl, paper_main_full_curves.jsonl, paper_adme_full.jsonl, paper_adme_full_curves.jsonl, paper_clogp_rawbits_full.jsonl, sun_aqsoldb_freshseeds_full.jsonl, sun_aqsoldb_freshseeds_full_curves.jsonl, sun_aqsoldb_recipe_full.jsonl, sun_aqsoldb_recipe_full_curves.jsonl, sun_aqsoldb_val_grid.jsonl, sun_aqsoldb_val_recipe.jsonl, sun_aqsoldb_max.jsonl, sun_aqsoldb_max_curves.jsonl, split_stats.jsonl, paper_main_full_bins.jsonl, paper_adme_full_bins.jsonl, paper_descriptors.jsonl, paper_descriptors_numbers.json, descriptor_dominance.json, invariance_folds.json, paper_steps.jsonl, dependence_axis.json)
+%%
+%% results/ is NOT version controlled, so the digest above is the provenance: it changes
+%% whenever the underlying records change, which is what makes a stale numbers.tex
+%% detectable rather than silent.
+%%
+%% Prose must quote these macros rather than literals, so a statistic cannot be retyped
+%% wrong or drift away from the figure beside it.
+
+\newcommand{\alignCosR}{+0.90}  % Pearson r across folds, mean_cosine vs realised improvement (fig:alignment a)
+\newcommand{\alignFolds}{90}  % folds in fig:alignment
+\newcommand{\alignInnerR}{+0.79}  % Pearson r across folds, mean_inner vs realised improvement (fig:alignment a)
+\newcommand{\alignWithinMax}{+0.89}  % within-fold Spearman, highest fold
+\newcommand{\alignWithinMedian}{+0.78}  % within-fold Spearman, median
+\newcommand{\alignWithinMin}{+0.63}  % within-fold Spearman, lowest fold
+\newcommand{\armBatch}{+0.80\%}  % mean gain, batch arm at the frozen recipe, shifted splits, whole test fold
+\newcommand{\armInstance}{+10.88\%}  % mean gain, instance arm at the frozen recipe, shifted splits, whole test fold
+\newcommand{\armOnline}{+5.36\%}  % mean gain, online arm at the frozen recipe, shifted splits, whole test fold
+\newcommand{\bestEndpointGainMax}{+15.94\%}  % largest endpoint gain, highest over splits
+\newcommand{\bestEndpointGainMin}{+11.30\%}  % largest endpoint gain, lowest over splits
+\newcommand{\blindCost}{0.83}  % mean points of gain that rule cost
+\newcommand{\blindHits}{0 of 9}  % endpoints where a validation-only rule picked best
+\newcommand{\cellAqsoldbUmapCI}{[+2.1, +12.7]}  % 95% CI of one cell (five trunks): AqSolDB, UMAP-cluster split
+\newcommand{\ciAqsoldb}{[+7.07\%, +13.94\%]}  % 95% trunk-clustered CI, aqsoldb (AqSolDB)
+\newcommand{\ciCaco}{[$-$1.60\%, +3.24\%]}  % 95% trunk-clustered CI, caco2_wang (Caco-2)
+\newcommand{\ciClearance}{[$-$2.28\%, +3.15\%]}  % 95% trunk-clustered CI, clearance_microsome (AZ clearance)
+\newcommand{\ciHlm}{[+5.84\%, +8.01\%]}  % 95% trunk-clustered CI, hlm_fang (Biogen ADME)
+\newcommand{\ciKinsol}{[+1.47\%, +3.74\%]}  % 95% trunk-clustered CI, solubility_fang (Biogen ADME)
+\newcommand{\ciLdfifty}{[$-$0.56\%, +0.59\%]}  % 95% trunk-clustered CI, ld50_zhu (LD50)
+\newcommand{\ciLipo}{[+9.37\%, +12.64\%]}  % 95% trunk-clustered CI, lipophilicity (AZ logD)
+\newcommand{\ciMdr}{[$-$0.06\%, +0.52\%]}  % 95% trunk-clustered CI, mdr1_er_fang (Biogen ADME)
+\newcommand{\ciRlm}{[+4.53\%, +7.43\%]}  % 95% trunk-clustered CI, rlm_fang (Biogen ADME)
+\newcommand{\ciallAqsoldb}{[+9.75\%, +14.90\%]}  % 95% CI, all splits, aqsoldb (AqSolDB)
+\newcommand{\ciallCaco}{[$-$0.61\%, +3.08\%]}  % 95% CI, all splits, caco2_wang (Caco-2)
+\newcommand{\ciallClearance}{[$-$0.90\%, +2.95\%]}  % 95% CI, all splits, clearance_microsome (AZ clearance)
+\newcommand{\ciallHlm}{[+5.89\%, +7.51\%]}  % 95% CI, all splits, hlm_fang (Biogen ADME)
+\newcommand{\ciallKinsol}{[+1.56\%, +3.56\%]}  % 95% CI, all splits, solubility_fang (Biogen ADME)
+\newcommand{\ciallLdfifty}{[$-$0.52\%, +0.41\%]}  % 95% CI, all splits, ld50_zhu (LD50)
+\newcommand{\ciallLipo}{[+9.60\%, +11.82\%]}  % 95% CI, all splits, lipophilicity (AZ logD)
+\newcommand{\ciallMdr}{[+0.08\%, +0.59\%]}  % 95% CI, all splits, mdr1_er_fang (Biogen ADME)
+\newcommand{\ciallRlm}{[+5.44\%, +7.87\%]}  % 95% CI, all splits, rlm_fang (Biogen ADME)
+\newcommand{\collinFive}{+0.70}  % Spearman(|r|, learnability) -- the confound itself, the five
+\newcommand{\collinFour}{$-$1.00}  % Spearman(|r|, learnability) -- the confound itself, the four
+\newcommand{\collinNine}{+0.18}  % Spearman(|r|, learnability) -- the confound itself, the nine
+\newcommand{\corrAqsoldb}{0.72}  % |corr(cLogP, y)|, aqsoldb (AqSolDB)
+\newcommand{\corrCaco}{0.33}  % |corr(cLogP, y)|, caco2_wang (Caco-2)
+\newcommand{\corrClearance}{0.09}  % |corr(cLogP, y)|, clearance_microsome (AZ clearance)
+\newcommand{\corrHlm}{0.48}  % |corr(cLogP, y)|, hlm_fang (Biogen ADME)
+\newcommand{\corrKinsol}{0.35}  % |corr(cLogP, y)|, solubility_fang (Biogen ADME)
+\newcommand{\corrLdfifty}{0.22}  % |corr(cLogP, y)|, ld50_zhu (LD50)
+\newcommand{\corrLipo}{0.42}  % |corr(cLogP, y)|, lipophilicity (AZ logD)
+\newcommand{\corrMdr}{0.04}  % |corr(cLogP, y)|, mdr1_er_fang (Biogen ADME)
+\newcommand{\corrRlm}{0.42}  % |corr(cLogP, y)|, rlm_fang (Biogen ADME)
+\newcommand{\corrTrainAqsoldb}{0.74}  % |corr(cLogP, y)| on the training fold, mean over shifted folds, aqsoldb
+\newcommand{\corrTrainCaco}{0.33}  % |corr(cLogP, y)| on the training fold, mean over shifted folds, caco2_wang
+\newcommand{\corrTrainClearance}{0.07}  % |corr(cLogP, y)| on the training fold, mean over shifted folds, clearance_microsome
+\newcommand{\corrTrainHlm}{0.48}  % |corr(cLogP, y)| on the training fold, mean over shifted folds, hlm_fang
+\newcommand{\corrTrainKinsol}{0.34}  % |corr(cLogP, y)| on the training fold, mean over shifted folds, solubility_fang
+\newcommand{\corrTrainLdfifty}{0.23}  % |corr(cLogP, y)| on the training fold, mean over shifted folds, ld50_zhu
+\newcommand{\corrTrainLipo}{0.41}  % |corr(cLogP, y)| on the training fold, mean over shifted folds, lipophilicity
+\newcommand{\corrTrainMaxDiff}{0.02}  % largest |training-fold mean - whole-dataset| cLogP correlation over the nine endpoints
+\newcommand{\corrTrainMdr}{0.04}  % |corr(cLogP, y)| on the training fold, mean over shifted folds, mdr1_er_fang
+\newcommand{\corrTrainRlm}{0.43}  % |corr(cLogP, y)| on the training fold, mean over shifted folds, rlm_fang
+\newcommand{\depExcessMax}{0.064}  % largest non-linear excess for cLogP, nine endpoints
+\newcommand{\depExcessMaxEndpoint}{Caco-2}  % ... and the endpoint it is on
+\newcommand{\depExcessNDetected}{4}  % endpoints whose cLogP non-linear excess exceeds 1.96 scaffold-clustered SE
+\newcommand{\depGainInfoGrid}{+0.40}  % Spearman(info_corr(descriptor, label), gain) over the 72 endpoint-descriptor cells
+\newcommand{\depGainInfoNine}{+0.75}  % Spearman(info_corr(cLogP, label), gain) over the nine endpoints
+\newcommand{\depGainLineGrid}{+0.74}  % Spearman(lin_cv(descriptor, label), gain) over the 72 endpoint-descriptor cells
+\newcommand{\depGainLineNine}{+0.85}  % Spearman(lin_cv(cLogP, label), gain) over the nine endpoints
+\newcommand{\depGainPearsonGrid}{+0.72}  % Spearman(pearson(descriptor, label), gain) over the 72 endpoint-descriptor cells
+\newcommand{\depGainPearsonNine}{+0.85}  % Spearman(pearson(cLogP, label), gain) over the nine endpoints
+\newcommand{\depGainSpearmanGrid}{+0.67}  % Spearman(spearman(descriptor, label), gain) over the 72 endpoint-descriptor cells
+\newcommand{\depGainSpearmanNine}{+0.80}  % Spearman(spearman(cLogP, label), gain) over the nine endpoints
+\newcommand{\depGainSplineGrid}{+0.62}  % Spearman(eta_cv(descriptor, label), gain) over the 72 endpoint-descriptor cells
+\newcommand{\depGainSplineNine}{+0.83}  % Spearman(eta_cv(cLogP, label), gain) over the nine endpoints
+\newcommand{\depInfoClear}{0.197}  % info_corr(cLogP, label), clearance_microsome
+\newcommand{\depInfoMdr}{0.237}  % info_corr(cLogP, label), mdr1_er_fang
+\newcommand{\depInfoNullClear}{0.256}  % its null's 95th centile, clearance_microsome
+\newcommand{\depInfoNullMdr}{0.218}  % its null's 95th centile, mdr1_er_fang
+\newcommand{\depInfoQClear}{0.193}  % BH q of info_corr vs the null, clearance_microsome
+\newcommand{\depInfoQMdr}{0.031}  % BH q of info_corr vs the null, mdr1_er_fang
+\newcommand{\depLowInfoDetected}{15}  % ... of which mutual information still detects dependence (BH over 72)
+\newcommand{\depLowN}{23}  % cells with |r| < 0.1 (a line sees almost nothing)
+\newcommand{\depLowSplineDetected}{20}  % ... of which a smooth fit still detects dependence (BH over 72)
+\newcommand{\depNPairs}{72}  % endpoint-descriptor pairs tested
+\newcommand{\depNPerm}{1000}  % label permutations per (endpoint, descriptor) null
+\newcommand{\depRankInfo}{+0.87}  % Spearman(|r|, info_corr) over the nine endpoints: does the ORDERING survive?
+\newcommand{\depRankLine}{+1.00}  % Spearman(|r|, lin_cv) over the nine endpoints: does the ORDERING survive?
+\newcommand{\depRankPearson}{+1.00}  % Spearman(|r|, pearson) over the nine endpoints: does the ORDERING survive?
+\newcommand{\depRankSpearman}{+0.98}  % Spearman(|r|, spearman) over the nine endpoints: does the ORDERING survive?
+\newcommand{\depRankSpline}{+0.98}  % Spearman(|r|, eta_cv) over the nine endpoints: does the ORDERING survive?
+\newcommand{\depSpearmanClear}{0.073}  % spearman(cLogP, label), clearance_microsome
+\newcommand{\depSpearmanMdr}{0.003}  % spearman(cLogP, label), mdr1_er_fang
+\newcommand{\depSplineClear}{0.097}  % eta_cv(cLogP, label), clearance_microsome
+\newcommand{\depSplineMdr}{0.083}  % eta_cv(cLogP, label), mdr1_er_fang
+\newcommand{\depSplineSeClear}{0.097}  % its SE, clearance
+\newcommand{\depSplineSeMdr}{0.058}  % its SE, MDR1
+\newcommand{\descAlways}{+4.27\%}  % gain of always-cLogP on the same folds
+\newcommand{\descBlind}{+5.09\%}  % gain of the train-fold-only selection rule
+\newcommand{\descBlindDiff}{+0.82\%}  % blind rule minus always-cLogP
+\newcommand{\descBlindDiffCI}{[$-$0.68\%, +2.79\%]}  % 95% CI -- spans zero, so the rule is not established
+\newcommand{\descBlindPicks}{47 of 90}  % folds on which the blind rule picked cLogP
+\newcommand{\descCacoClogp}{+1.09\%}  % gain, caco2_wang / clogp, docs/17
+\newcommand{\descCacoClogpCI}{[$-$1.68\%, +3.57\%]}  % 95% CI, caco2_wang / clogp
+\newcommand{\descCacoHbd}{+3.60\%}  % gain, caco2_wang / hbd, docs/17
+\newcommand{\descCacoHbdCI}{[$-$4.31\%, +8.44\%]}  % 95% CI, caco2_wang / hbd
+\newcommand{\descCacoHbdDiff}{+2.52\%}  % paired difference vs cLogP, caco2_wang / hbd
+\newcommand{\descCacoHbdQ}{0.5378}  % BH q over 63 comparisons, caco2_wang|hbd
+\newcommand{\descCeiling}{+6.86\%}  % test-optimal choice -- a CEILING, not a result
+\newcommand{\descCells}{1,215}  % cells in the descriptor run
+\newcommand{\descComparisons}{63}  % paired descriptor-vs-cLogP comparisons, the family the BH correction spans
+\newcommand{\descKeptDrop}{9.22}  % points by which the best alternative still trails cLogP, worst of those endpoints
+\newcommand{\descKeptDropWord}{nine}  % that gap floored to a word, for the "as much as" hedge
+\newcommand{\descMdrClogp}{$-$0.07\%}  % gain, mdr1_er_fang / clogp, docs/17
+\newcommand{\descMdrClogpCI}{[$-$0.59\%, +0.43\%]}  % 95% CI, mdr1_er_fang / clogp
+\newcommand{\descMdrMw}{+7.48\%}  % gain, mdr1_er_fang / mw, docs/17
+\newcommand{\descMdrMwCI}{[+5.50\%, +9.70\%]}  % 95% CI, mdr1_er_fang / mw
+\newcommand{\descMdrMwDiff}{+7.54\%}  % paired difference vs cLogP, mdr1_er_fang / mw
+\newcommand{\descMdrMwQ}{0.0033}  % BH q over 63 comparisons, mdr1_er_fang|mw
+\newcommand{\descMdrTpsa}{+8.64\%}  % gain, mdr1_er_fang / tpsa, docs/17
+\newcommand{\descMdrTpsaCI}{[+6.84\%, +10.66\%]}  % 95% CI, mdr1_er_fang / tpsa
+\newcommand{\descMdrTpsaDiff}{+8.71\%}  % paired difference vs cLogP, mdr1_er_fang / tpsa
+\newcommand{\descMdrTpsaQ}{0.0033}  % BH q over 63 comparisons, mdr1_er_fang|tpsa
+\newcommand{\descPoints}{720}  % (fold, descriptor) points behind the axis
+\newcommand{\descRho}{+0.37}  % mean WITHIN-endpoint Spearman(|r|, gain), docs/17
+\newcommand{\descRhoCI}{[+0.21, +0.53]}  % 95% CI, resampling endpoints
+\newcommand{\descRhoPos}{8 of 9}  % endpoints with a positive within-endpoint rank correlation
+\newcommand{\descSlope}{+13.27}  % fixed-effects slope, points of gain per unit |r|, endpoint dummies
+\newcommand{\descSlopeCI}{[+8.81, +17.08]}  % 95% CI, resampling endpoints
+\newcommand{\divFrozenClogp}{0 of 4{,}725}  % diverged runs, clogp, K = 30, lr = 0.001 (tab:si:divergence)
+\newcommand{\divFrozenNull}{2 of 4{,}725}  % diverged runs, null_random, K = 30, lr = 0.001 (tab:si:divergence)
+\newcommand{\divHighClogp}{10 of 4{,}725}  % diverged runs, clogp, K = 30, lr = 0.01 (tab:si:divergence)
+\newcommand{\divHighNull}{350 of 4{,}725}  % diverged runs, null_random, K = 30, lr = 0.01 (tab:si:divergence)
+\newcommand{\divLrHigh}{0.01}  % largest TTT learning rate in the paper files
+\newcommand{\featAqsoldb}{+10.21\%}  % cLogP as an input feature vs the (2,0) single-task model, aqsoldb (AqSolDB)
+\newcommand{\featCaco}{+1.24\%}  % cLogP as an input feature vs the (2,0) single-task model, caco2_wang (Caco-2)
+\newcommand{\featClearance}{+1.30\%}  % cLogP as an input feature vs the (2,0) single-task model, clearance_microsome (AZ clearance)
+\newcommand{\featHlm}{+7.15\%}  % cLogP as an input feature vs the (2,0) single-task model, hlm_fang (Biogen ADME)
+\newcommand{\featKinsol}{+2.59\%}  % cLogP as an input feature vs the (2,0) single-task model, solubility_fang (Biogen ADME)
+\newcommand{\featLdfifty}{+0.58\%}  % cLogP as an input feature vs the (2,0) single-task model, ld50_zhu (LD50)
+\newcommand{\featLipo}{+11.41\%}  % cLogP as an input feature vs the (2,0) single-task model, lipophilicity (AZ logD)
+\newcommand{\featMdr}{+1.93\%}  % cLogP as an input feature vs the (2,0) single-task model, mdr1_er_fang (Biogen ADME)
+\newcommand{\featRlm}{+5.54\%}  % cLogP as an input feature vs the (2,0) single-task model, rlm_fang (Biogen ADME)
+\newcommand{\floorAqsoldb}{$-$5.16\%}  % random-target floor, shifted splits, aqsoldb (AqSolDB)
+\newcommand{\floorCaco}{$-$4.19\%}  % random-target floor, shifted splits, caco2_wang (Caco-2)
+\newcommand{\floorClearance}{$-$1.37\%}  % random-target floor, shifted splits, clearance_microsome (AZ clearance)
+\newcommand{\floorHlm}{$-$0.81\%}  % random-target floor, shifted splits, hlm_fang (Biogen ADME)
+\newcommand{\floorKinsol}{$-$0.65\%}  % random-target floor, shifted splits, solubility_fang (Biogen ADME)
+\newcommand{\floorLargest}{7.04\%}  % largest error INCREASE under the random target
+\newcommand{\floorLdfifty}{$-$3.34\%}  % random-target floor, shifted splits, ld50_zhu (LD50)
+\newcommand{\floorLipo}{$-$1.28\%}  % random-target floor, shifted splits, lipophilicity (AZ logD)
+\newcommand{\floorMdr}{$-$1.19\%}  % random-target floor, shifted splits, mdr1_er_fang (Biogen ADME)
+\newcommand{\floorRlm}{$-$7.04\%}  % random-target floor, shifted splits, rlm_fang (Biogen ADME)
+\newcommand{\floorSmallest}{0.65\%}  % smallest error INCREASE under the random target
+\newcommand{\floorWidthRatio}{2.7}  % floor CI width, UMAP-cluster split over random split
+\newcommand{\floorallAqsoldb}{$-$4.60\%}  % floor, all splits, aqsoldb (AqSolDB)
+\newcommand{\floorallCaco}{$-$2.38\%}  % floor, all splits, caco2_wang (Caco-2)
+\newcommand{\floorallClearance}{$-$1.57\%}  % floor, all splits, clearance_microsome (AZ clearance)
+\newcommand{\floorallHlm}{$-$1.13\%}  % floor, all splits, hlm_fang (Biogen ADME)
+\newcommand{\floorallKinsol}{$-$0.68\%}  % floor, all splits, solubility_fang (Biogen ADME)
+\newcommand{\floorallLdfifty}{$-$3.77\%}  % floor, all splits, ld50_zhu (LD50)
+\newcommand{\floorallLipo}{$-$1.83\%}  % floor, all splits, lipophilicity (AZ logD)
+\newcommand{\floorallMdr}{$-$0.79\%}  % floor, all splits, mdr1_er_fang (Biogen ADME)
+\newcommand{\floorallRlm}{$-$5.61\%}  % floor, all splits, rlm_fang (Biogen ADME)
+\newcommand{\freshCI}{[+8.40\%, +16.21\%]}  % 95% trunk-clustered CI, held-out seeds
+\newcommand{\freshFloor}{$-$2.48\%}  % random-target floor at the same held-out seeds
+\newcommand{\freshGain}{+12.66\%}  % TTT gain at held-out seeds 5-9, shifted splits, whole test fold
+\newcommand{\freshSeeds}{5--9}  % the held-out seeds, none of which the recipe was frozen on
+\newcommand{\frozenArch}{2, 2}  % frozen (trunk, branch) depth
+\newcommand{\frozenCost}{0.45}  % mean points the frozen architecture cost
+\newcommand{\frozenLr}{0.001}  % TTT learning rate at the frozen recipe
+\newcommand{\frozenSteps}{30}  % TTT steps at the frozen recipe
+\newcommand{\gainAqsoldb}{+10.88\%}  % TTT gain, shifted splits, frozen recipe, aqsoldb (AqSolDB)
+\newcommand{\gainCaco}{+0.81\%}  % TTT gain, shifted splits, frozen recipe, caco2_wang (Caco-2)
+\newcommand{\gainClearance}{+0.59\%}  % TTT gain, shifted splits, frozen recipe, clearance_microsome (AZ clearance)
+\newcommand{\gainHlm}{+6.95\%}  % TTT gain, shifted splits, frozen recipe, hlm_fang (Biogen ADME)
+\newcommand{\gainKinsol}{+2.51\%}  % TTT gain, shifted splits, frozen recipe, solubility_fang (Biogen ADME)
+\newcommand{\gainLdfifty}{$-$0.04\%}  % TTT gain, shifted splits, frozen recipe, ld50_zhu (LD50)
+\newcommand{\gainLipo}{+10.99\%}  % TTT gain, shifted splits, frozen recipe, lipophilicity (AZ logD)
+\newcommand{\gainMdr}{+0.24\%}  % TTT gain, shifted splits, frozen recipe, mdr1_er_fang (Biogen ADME)
+\newcommand{\gainRlm}{+6.03\%}  % TTT gain, shifted splits, frozen recipe, rlm_fang (Biogen ADME)
+\newcommand{\gainallAqsoldb}{+12.56\%}  % TTT gain, ALL splits incl. random, aqsoldb (AqSolDB)
+\newcommand{\gainallCaco}{+1.24\%}  % TTT gain, ALL splits incl. random, caco2_wang (Caco-2)
+\newcommand{\gainallClearance}{+1.12\%}  % TTT gain, ALL splits incl. random, clearance_microsome (AZ clearance)
+\newcommand{\gainallHlm}{+6.71\%}  % TTT gain, ALL splits incl. random, hlm_fang (Biogen ADME)
+\newcommand{\gainallKinsol}{+2.52\%}  % TTT gain, ALL splits incl. random, solubility_fang (Biogen ADME)
+\newcommand{\gainallLdfifty}{$-$0.08\%}  % TTT gain, ALL splits incl. random, ld50_zhu (LD50)
+\newcommand{\gainallLipo}{+10.68\%}  % TTT gain, ALL splits incl. random, lipophilicity (AZ logD)
+\newcommand{\gainallMdr}{+0.33\%}  % TTT gain, ALL splits incl. random, mdr1_er_fang (Biogen ADME)
+\newcommand{\gainallRlm}{+6.68\%}  % TTT gain, ALL splits incl. random, rlm_fang (Biogen ADME)
+\newcommand{\gateAucMax}{0.78}  % label-free gate AUC, highest fold
+\newcommand{\gateAucMedian}{0.51}  % label-free gate, AUC for 'helped', median fold
+\newcommand{\gateAucMin}{0.26}  % label-free gate AUC, lowest fold
+\newcommand{\headlineSplits}{scaffold and umap}  % splits the headline averages (figures.SHIFTED since 2026-08-10; random is the control)
+\newcommand{\helpedAqsoldb}{60\%}  % test molecules improved, aqsoldb (AqSolDB)
+\newcommand{\helpedCaco}{50\%}  % test molecules improved, caco2_wang (Caco-2)
+\newcommand{\helpedClearance}{51\%}  % test molecules improved, clearance_microsome (AZ clearance)
+\newcommand{\helpedFlatMax}{51\%}  % highest helped fraction, endpoints without a gain
+\newcommand{\helpedFlatMin}{48\%}  % lowest helped fraction, endpoints without a gain
+\newcommand{\helpedGainMax}{63\%}  % highest helped fraction, endpoints that gain
+\newcommand{\helpedGainMin}{52\%}  % lowest helped fraction, endpoints that gain
+\newcommand{\helpedHlm}{59\%}  % test molecules improved, hlm_fang (Biogen ADME)
+\newcommand{\helpedKinsol}{52\%}  % test molecules improved, solubility_fang (Biogen ADME)
+\newcommand{\helpedLdfifty}{51\%}  % test molecules improved, ld50_zhu (LD50)
+\newcommand{\helpedLipo}{63\%}  % test molecules improved, lipophilicity (AZ logD)
+\newcommand{\helpedMdr}{48\%}  % test molecules improved, mdr1_er_fang (Biogen ADME)
+\newcommand{\helpedRlm}{58\%}  % test molecules improved, rlm_fang (Biogen ADME)
+\newcommand{\invDescRatioRandom}{1.10}  % median of the same ratio over the other seven Tier-A descriptors, random split
+\newcommand{\invDescRatioScaffold}{0.79}  % median of the same ratio over the other seven Tier-A descriptors, scaffold split
+\newcommand{\invDescRatioUmap}{1.08}  % median of the same ratio over the other seven Tier-A descriptors, umap split
+\newcommand{\invRatioCIRandom}{[0.70, 1.17]}  % 95% CI, resampling the nine endpoints
+\newcommand{\invRatioCIScaffold}{[1.05, 1.61]}  % 95% CI, resampling the nine endpoints
+\newcommand{\invRatioCIUmap}{[0.78, 1.17]}  % 95% CI, resampling the nine endpoints
+\newcommand{\invRatioRandom}{0.92}  % mean observed/null train-test drift for cLogP, random split, nine endpoints
+\newcommand{\invRatioScaffold}{1.31}  % mean observed/null train-test drift for cLogP, scaffold split, nine endpoints
+\newcommand{\invRatioUmap}{0.98}  % mean observed/null train-test drift for cLogP, umap split, nine endpoints
+\newcommand{\invWorstEndpoint}{AqSolDB}  % the one endpoint x split whose drift exceeds its matched null at q < 0.05
+\newcommand{\invWorstQ}{0.003}  % its BH q-value over the 27 endpoint x split cells
+\newcommand{\invWorstRatio}{2.08}  % its observed/null ratio
+\newcommand{\invWorstSplit}{scaffold}  % its split
+\newcommand{\jointvsAqsoldb}{+0.17\%}  % joint training alone vs single-task, aqsoldb, shifted splits (tab:baselines)
+\newcommand{\jointvsCaco}{+1.33\%}  % joint training alone vs single-task, caco2_wang, shifted splits (tab:baselines)
+\newcommand{\jointvsClearance}{+1.28\%}  % joint training alone vs single-task, clearance_microsome, shifted splits (tab:baselines)
+\newcommand{\jointvsHlm}{+0.20\%}  % joint training alone vs single-task, hlm_fang, shifted splits (tab:baselines)
+\newcommand{\jointvsKinsol}{+0.63\%}  % joint training alone vs single-task, solubility_fang, shifted splits (tab:baselines)
+\newcommand{\jointvsLdfifty}{+0.81\%}  % joint training alone vs single-task, ld50_zhu, shifted splits (tab:baselines)
+\newcommand{\jointvsLipo}{+0.06\%}  % joint training alone vs single-task, lipophilicity, shifted splits (tab:baselines)
+\newcommand{\jointvsMax}{+1.33\%}  % largest joint-alone change
+\newcommand{\jointvsMdr}{+1.17\%}  % joint training alone vs single-task, mdr1_er_fang, shifted splits (tab:baselines)
+\newcommand{\jointvsMin}{+0.06\%}  % smallest joint-alone change
+\newcommand{\jointvsRlm}{+0.61\%}  % joint training alone vs single-task, rlm_fang, shifted splits (tab:baselines)
+\newcommand{\jointvsciAqsoldb}{[$-$0.82\%, +1.14\%]}  % 95% trunk-clustered CI of joint alone vs single-task, aqsoldb, shifted splits (tab:baselines)
+\newcommand{\jointvsciCaco}{[$-$0.68\%, +3.42\%]}  % 95% trunk-clustered CI of joint alone vs single-task, caco2_wang, shifted splits (tab:baselines)
+\newcommand{\jointvsciClearance}{[$-$2.31\%, +4.88\%]}  % 95% trunk-clustered CI of joint alone vs single-task, clearance_microsome, shifted splits (tab:baselines)
+\newcommand{\jointvsciHlm}{[$-$0.87\%, +1.32\%]}  % 95% trunk-clustered CI of joint alone vs single-task, hlm_fang, shifted splits (tab:baselines)
+\newcommand{\jointvsciKinsol}{[$-$0.71\%, +2.05\%]}  % 95% trunk-clustered CI of joint alone vs single-task, solubility_fang, shifted splits (tab:baselines)
+\newcommand{\jointvsciLdfifty}{[$-$0.45\%, +1.90\%]}  % 95% trunk-clustered CI of joint alone vs single-task, ld50_zhu, shifted splits (tab:baselines)
+\newcommand{\jointvsciLipo}{[$-$1.68\%, +1.62\%]}  % 95% trunk-clustered CI of joint alone vs single-task, lipophilicity, shifted splits (tab:baselines)
+\newcommand{\jointvsciMdr}{[$-$1.00\%, +3.66\%]}  % 95% trunk-clustered CI of joint alone vs single-task, mdr1_er_fang, shifted splits (tab:baselines)
+\newcommand{\jointvsciRlm}{[$-$2.45\%, +2.81\%]}  % 95% trunk-clustered CI of joint alone vs single-task, rlm_fang, shifted splits (tab:baselines)
+\newcommand{\learnAqsoldb}{33.3\%}  % margin over a train-mean predictor, aqsoldb (AqSolDB)
+\newcommand{\learnCaco}{33.5\%}  % margin over a train-mean predictor, caco2_wang (Caco-2)
+\newcommand{\learnClearance}{13.3\%}  % margin over a train-mean predictor, clearance_microsome (AZ clearance)
+\newcommand{\learnGainFive}{+0.50}  % Spearman(learnability, gain), the five
+\newcommand{\learnGainFour}{$-$1.00}  % Spearman(learnability, gain), the four
+\newcommand{\learnGainNine}{+0.32}  % Spearman(learnability, gain), the nine
+\newcommand{\learnHlm}{21.1\%}  % margin over a train-mean predictor, hlm_fang (Biogen ADME)
+\newcommand{\learnKinsol}{25.8\%}  % margin over a train-mean predictor, solubility_fang (Biogen ADME)
+\newcommand{\learnLdfifty}{22.0\%}  % margin over a train-mean predictor, ld50_zhu (LD50)
+\newcommand{\learnLipo}{28.7\%}  % margin over a train-mean predictor, lipophilicity (AZ logD)
+\newcommand{\learnMdr}{28.5\%}  % margin over a train-mean predictor, mdr1_er_fang (Biogen ADME)
+\newcommand{\learnRlm}{24.2\%}  % margin over a train-mean predictor, rlm_fang (Biogen ADME)
+\newcommand{\loeoBest}{+5.85\%}  % each endpoint's own best configuration, mean over the nine held-out endpoints, gain over the same model, selection by that quantity
+\newcommand{\loeoBestProd}{+7.50\%}  % each endpoint's own best configuration, mean over the nine held-out endpoints, reduction in test MAE vs single-task, selection by that quantity
+\newcommand{\loeoDiff}{+0.14}  % LOEO-selected minus paper, points, mean over the nine held-out endpoints, gain over the same model, selection by that quantity
+\newcommand{\loeoDiffCI}{[$-$0.42, +0.73]}  % 95% fold-clustered CI of LOEO-selected minus paper (conditional on the picks), mean over the nine held-out endpoints, gain over the same model, selection by that quantity
+\newcommand{\loeoDiffCIProd}{[$-$0.19, +2.20]}  % 95% fold-clustered CI of LOEO-selected minus paper (conditional on the picks), mean over the nine held-out endpoints, reduction in test MAE vs single-task, selection by that quantity
+\newcommand{\loeoDiffProd}{+0.98}  % LOEO-selected minus paper, points, mean over the nine held-out endpoints, reduction in test MAE vs single-task, selection by that quantity
+\newcommand{\loeoNAxesWord}{five}  % settings varied in the LOEO grid: regime, split point, lambda, K, learning rate
+\newcommand{\loeoNOthersWord}{eight}  % endpoints a LOEO configuration is selected on, spelled out
+\newcommand{\loeoNSettings}{140}  % configurations in the nine-endpoint grid (LOEO)
+\newcommand{\loeoOracleCost}{1.52}  % per-endpoint best minus paper configuration, points, mean over the nine held-out endpoints, gain over the same model, selection by that quantity
+\newcommand{\loeoOracleCostProd}{2.49}  % per-endpoint best minus paper configuration, points, mean over the nine held-out endpoints, reduction in test MAE vs single-task, selection by that quantity
+\newcommand{\loeoPaper}{+4.33\%}  % paper configuration, mean over the nine held-out endpoints, gain over the same model, selection by that quantity
+\newcommand{\loeoPaperProd}{+5.01\%}  % paper configuration, mean over the nine held-out endpoints, reduction in test MAE vs single-task, selection by that quantity
+\newcommand{\loeoPaperRank}{18}  % rank of the paper configuration among all, by nine-endpoint mean, gain over the same model
+\newcommand{\loeoPaperRankProd}{8}  % rank of the paper configuration among all, by nine-endpoint mean, reduction in test MAE vs single-task
+\newcommand{\loeoRankRho}{+0.36}  % median pairwise Spearman of the configuration ranking between endpoints, gain over the same model
+\newcommand{\loeoRankRhoProd}{+0.38}  % median pairwise Spearman of the configuration ranking between endpoints, reduction in test MAE vs single-task
+\newcommand{\loeoSel}{+4.47\%}  % configuration chosen on the other eight, mean over the nine held-out endpoints, gain over the same model, selection by that quantity
+\newcommand{\loeoSelProd}{+5.99\%}  % configuration chosen on the other eight, mean over the nine held-out endpoints, reduction in test MAE vs single-task, selection by that quantity
+\newcommand{\loeoStable}{9}  % held-out endpoints whose LOEO pick keeps joint training, K=30, lr=1e-3; gain over the same model
+\newcommand{\loeoStableProd}{9}  % held-out endpoints whose LOEO pick keeps joint training, K=30, lr=1e-3; reduction in test MAE vs single-task
+\newcommand{\maeAfterAqsoldb}{1.13}  % test MAE with TTT, own units, aqsoldb (AqSolDB)
+\newcommand{\maeAfterCaco}{0.42}  % test MAE with TTT, own units, caco2_wang (Caco-2)
+\newcommand{\maeAfterClearance}{0.46}  % test MAE with TTT, own units, clearance_microsome (AZ clearance)
+\newcommand{\maeAfterHlm}{0.39}  % test MAE with TTT, own units, hlm_fang (Biogen ADME)
+\newcommand{\maeAfterKinsol}{0.37}  % test MAE with TTT, own units, solubility_fang (Biogen ADME)
+\newcommand{\maeAfterLdfifty}{0.59}  % test MAE with TTT, own units, ld50_zhu (LD50)
+\newcommand{\maeAfterLipo}{0.64}  % test MAE with TTT, own units, lipophilicity (AZ logD)
+\newcommand{\maeAfterMdr}{0.42}  % test MAE with TTT, own units, mdr1_er_fang (Biogen ADME)
+\newcommand{\maeAfterRlm}{0.45}  % test MAE with TTT, own units, rlm_fang (Biogen ADME)
+\newcommand{\maeBeforeAqsoldb}{1.25}  % test MAE without TTT, own units, aqsoldb (AqSolDB)
+\newcommand{\maeBeforeCaco}{0.43}  % test MAE without TTT, own units, caco2_wang (Caco-2)
+\newcommand{\maeBeforeClearance}{0.46}  % test MAE without TTT, own units, clearance_microsome (AZ clearance)
+\newcommand{\maeBeforeHlm}{0.42}  % test MAE without TTT, own units, hlm_fang (Biogen ADME)
+\newcommand{\maeBeforeKinsol}{0.38}  % test MAE without TTT, own units, solubility_fang (Biogen ADME)
+\newcommand{\maeBeforeLdfifty}{0.59}  % test MAE without TTT, own units, ld50_zhu (LD50)
+\newcommand{\maeBeforeLipo}{0.72}  % test MAE without TTT, own units, lipophilicity (AZ logD)
+\newcommand{\maeBeforeMdr}{0.42}  % test MAE without TTT, own units, mdr1_er_fang (Biogen ADME)
+\newcommand{\maeBeforeRlm}{0.48}  % test MAE without TTT, own units, rlm_fang (Biogen ADME)
+\newcommand{\maeSingleAqsoldb}{1.25}  % single-task test MAE, raw units, aqsoldb, shifted splits (tab:baselines)
+\newcommand{\maeSingleCaco}{0.43}  % single-task test MAE, raw units, caco2_wang, shifted splits (tab:baselines)
+\newcommand{\maeSingleClearance}{0.47}  % single-task test MAE, raw units, clearance_microsome, shifted splits (tab:baselines)
+\newcommand{\maeSingleHlm}{0.42}  % single-task test MAE, raw units, hlm_fang, shifted splits (tab:baselines)
+\newcommand{\maeSingleKinsol}{0.38}  % single-task test MAE, raw units, solubility_fang, shifted splits (tab:baselines)
+\newcommand{\maeSingleLdfifty}{0.60}  % single-task test MAE, raw units, ld50_zhu, shifted splits (tab:baselines)
+\newcommand{\maeSingleLipo}{0.72}  % single-task test MAE, raw units, lipophilicity, shifted splits (tab:baselines)
+\newcommand{\maeSingleMdr}{0.43}  % single-task test MAE, raw units, mdr1_er_fang, shifted splits (tab:baselines)
+\newcommand{\maeSingleRlm}{0.48}  % single-task test MAE, raw units, rlm_fang, shifted splits (tab:baselines)
+\newcommand{\nBiogen}{4}  % endpoints from the Biogen ADME set
+\newcommand{\nBiogenWord}{four}  % endpoints from the Biogen ADME set, spelled out
+\newcommand{\nBiogenWordCap}{Four}  % endpoints from the Biogen ADME set, spelled out, sentence-initial
+\newcommand{\nCells}{37,800}  % TTT measurements, both runs
+\newcommand{\nClogpBest}{5}  % endpoints where cLogP is already the best-correlated Tier-A descriptor, training fold
+\newcommand{\nClogpBestWord}{five}  % endpoints where cLogP is already the best-correlated Tier-A descriptor, training fold, spelled out
+\newcommand{\nClogpBestWordCap}{Five}  % endpoints where cLogP is already the best-correlated Tier-A descriptor, training fold, spelled out, sentence-initial
+\newcommand{\nDatasets}{6}  % distinct source datasets
+\newcommand{\nDesc}{8}  % auxiliary descriptors in the ablation, cLogP included
+\newcommand{\nDescAlt}{7}  % descriptors that replace cLogP one at a time
+\newcommand{\nDescAltWord}{seven}  % descriptors that replace cLogP one at a time, spelled out
+\newcommand{\nDescAltWordCap}{Seven}  % descriptors that replace cLogP one at a time, spelled out, sentence-initial
+\newcommand{\nDescWord}{eight}  % auxiliary descriptors in the ablation, cLogP included, spelled out
+\newcommand{\nDescWordCap}{Eight}  % auxiliary descriptors in the ablation, cLogP included, spelled out, sentence-initial
+\newcommand{\nEndpoints}{9}  % endpoints on the dominance axis
+\newcommand{\nEndpointsWord}{nine}  % endpoints on the dominance axis, spelled out
+\newcommand{\nEndpointsWordCap}{Nine}  % endpoints on the dominance axis, spelled out, sentence-initial
+\newcommand{\nFlat}{4}  % endpoints whose gain interval includes zero
+\newcommand{\nFlatWord}{four}  % endpoints whose gain interval includes zero, spelled out
+\newcommand{\nFlatWordCap}{Four}  % endpoints whose gain interval includes zero, spelled out, sentence-initial
+\newcommand{\nFolds}{135}  % endpoint x split x seed folds
+\newcommand{\nGain}{5}  % endpoints whose gain interval excludes zero
+\newcommand{\nGainWord}{five}  % endpoints whose gain interval excludes zero, spelled out
+\newcommand{\nGainWordCap}{Five}  % endpoints whose gain interval excludes zero, spelled out, sentence-initial
+\newcommand{\nHeadlineFolds}{10}  % folds behind each headline endpoint
+\newcommand{\nHeadlineFoldsWord}{ten}  % folds behind each headline endpoint, spelled out
+\newcommand{\nHeadlineFoldsWordCap}{Ten}  % folds behind each headline endpoint, spelled out, sentence-initial
+\newcommand{\nJointNull}{9}  % endpoints whose joint-alone interval includes zero
+\newcommand{\nMdrRescue}{5}  % descriptors beating cLogP on MDR1-MDCK, BH-significant
+\newcommand{\nMdrRescueOther}{4}  % the same, less TPSA, which the prose names itself
+\newcommand{\nMdrRescueOtherWord}{four}  % the same, less TPSA, which the prose names itself, spelled out
+\newcommand{\nMdrRescueOtherWordCap}{Four}  % the same, less TPSA, which the prose names itself, spelled out, sentence-initial
+\newcommand{\nNoDev}{8}  % endpoints with AqSolDB, the development endpoint, excluded
+\newcommand{\nNoDevWord}{eight}  % endpoints with AqSolDB, the development endpoint, excluded, spelled out
+\newcommand{\nNoDevWordCap}{Eight}  % endpoints with AqSolDB, the development endpoint, excluded, spelled out, sentence-initial
+\newcommand{\nSeeds}{5}  % seeds per split
+\newcommand{\nSeedsWord}{five}  % seeds per split, spelled out
+\newcommand{\nSeedsWordCap}{Five}  % seeds per split, spelled out, sentence-initial
+\newcommand{\nSplits}{3}  % split types
+\newcommand{\nSplitsWord}{three}  % split types, spelled out
+\newcommand{\nSplitsWordCap}{Three}  % split types, spelled out, sentence-initial
+\newcommand{\nTdc}{5}  % endpoints from TDC
+\newcommand{\nTdcWord}{five}  % endpoints from TDC, spelled out
+\newcommand{\nTdcWordCap}{Five}  % endpoints from TDC, spelled out, sentence-initial
+\newcommand{\nTrunks}{8,505}  % trained models, both runs
+\newcommand{\nmolAqsoldb}{8,808}  % curated molecules, aqsoldb (AqSolDB)
+\newcommand{\nmolCaco}{820}  % curated molecules, caco2_wang (Caco-2)
+\newcommand{\nmolClearance}{1,088}  % curated molecules, clearance_microsome (AZ clearance)
+\newcommand{\nmolHlm}{3,087}  % curated molecules, hlm_fang (Biogen ADME)
+\newcommand{\nmolKinsol}{2,173}  % curated molecules, solubility_fang (Biogen ADME)
+\newcommand{\nmolLdfifty}{7,338}  % curated molecules, ld50_zhu (LD50)
+\newcommand{\nmolLipo}{4,100}  % curated molecules, lipophilicity (AZ logD)
+\newcommand{\nmolMdr}{2,642}  % curated molecules, mdr1_er_fang (Biogen ADME)
+\newcommand{\nmolRlm}{3,054}  % curated molecules, rlm_fang (Biogen ADME)
+\newcommand{\pGainAqsoldb}{0.004}  % sign-flip p, mean gain against zero, aqsoldb (AqSolDB)
+\newcommand{\pGainCaco}{0.56}  % sign-flip p, mean gain against zero, caco2_wang (Caco-2)
+\newcommand{\pGainClearance}{0.64}  % sign-flip p, mean gain against zero, clearance_microsome (AZ clearance)
+\newcommand{\pGainHlm}{0.002}  % sign-flip p, mean gain against zero, hlm_fang (Biogen ADME)
+\newcommand{\pGainKinsol}{0.002}  % sign-flip p, mean gain against zero, solubility_fang (Biogen ADME)
+\newcommand{\pGainLdfifty}{0.91}  % sign-flip p, mean gain against zero, ld50_zhu (LD50)
+\newcommand{\pGainLipo}{0.002}  % sign-flip p, mean gain against zero, lipophilicity (AZ logD)
+\newcommand{\pGainMdr}{0.15}  % sign-flip p, mean gain against zero, mdr1_er_fang (Biogen ADME)
+\newcommand{\pGainRlm}{0.002}  % sign-flip p, mean gain against zero, rlm_fang (Biogen ADME)
+\newcommand{\pooledCIRandom}{[+3.77\%, +6.83\%]}  % 95% trunk-clustered CI, random split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledCIScaffold}{[+3.30\%, +6.32\%]}  % 95% trunk-clustered CI, scaffold split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledCIUmap}{[+2.40\%, +5.38\%]}  % 95% trunk-clustered CI, umap split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledFloorCIRandom}{[$-$2.67\%, $-$1.18\%]}  % 95% CI of the random-target floor, random split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledFloorCIScaffold}{[$-$3.63\%, $-$1.40\%]}  % 95% CI of the random-target floor, scaffold split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledFloorCIUmap}{[$-$5.40\%, $-$1.36\%]}  % 95% CI of the random-target floor, umap split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledFloorRandom}{$-$1.89\%}  % random-target floor, random split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledFloorScaffold}{$-$2.47\%}  % random-target floor, scaffold split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledFloorUmap}{$-$3.09\%}  % random-target floor, umap split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledGainRandom}{+5.26\%}  % TTT gain, random split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledGainScaffold}{+4.81\%}  % TTT gain, scaffold split, nine endpoints pooled (fig:splits)
+\newcommand{\pooledGainUmap}{+3.85\%}  % TTT gain, umap split, nine endpoints pooled (fig:splits)
+\newcommand{\probeAqsoldb}{+3.67\%}  % TTT gain on the probe-trained model, AqSolDB (tab:si:probe)
+\newcommand{\probeDiffAqsoldb}{+7.21}  % joint minus probe, paired by split and seed, AqSolDB, percentage points (tab:si:probe)
+\newcommand{\probeDiffAqsoldbCI}{[+4.94, +9.19]}  % 95% CI of that paired difference
+\newcommand{\qFlatMin}{0.23}  % smallest BH q among the endpoints that do not gain
+\newcommand{\qGainAqsoldb}{0.007}  % BH q over the nine endpoints, aqsoldb (AqSolDB)
+\newcommand{\qGainCaco}{0.72}  % BH q over the nine endpoints, caco2_wang (Caco-2)
+\newcommand{\qGainClearance}{0.72}  % BH q over the nine endpoints, clearance_microsome (AZ clearance)
+\newcommand{\qGainHlm}{0.004}  % BH q over the nine endpoints, hlm_fang (Biogen ADME)
+\newcommand{\qGainKinsol}{0.004}  % BH q over the nine endpoints, solubility_fang (Biogen ADME)
+\newcommand{\qGainLdfifty}{0.91}  % BH q over the nine endpoints, ld50_zhu (LD50)
+\newcommand{\qGainLipo}{0.004}  % BH q over the nine endpoints, lipophilicity (AZ logD)
+\newcommand{\qGainMax}{0.007}  % largest BH q among the endpoints that gain
+\newcommand{\qGainMdr}{0.23}  % BH q over the nine endpoints, mdr1_er_fang (Biogen ADME)
+\newcommand{\qGainRlm}{0.004}  % BH q over the nine endpoints, rlm_fang (Biogen ADME)
+\newcommand{\recipeLrHigh}{+8.05\%}  % gain at learning rate 1e-2, as recipeSteps*
+\newcommand{\recipeLrLow}{+3.90\%}  % gain at learning rate 1e-4, as recipeSteps*
+\newcommand{\recipeSpreadAdapt}{0.35}  % best minus worst gain over the two adapted parameter sets, percentage points (fig:recipe)
+\newcommand{\recipeSpreadArch}{3.42}  % best minus worst gain over the seven split points, percentage points (fig:recipe)
+\newcommand{\recipeSpreadLambda}{1.94}  % best minus worst gain over the five auxiliary weights, percentage points (fig:recipe)
+\newcommand{\recipeStepsOne}{+0.22\%}  % gain at K = 1, rest of the recipe frozen, AqSolDB, shifted splits (fig:recipe)
+\newcommand{\recipeStepsTen}{+6.38\%}  % gain at K = 10, rest of the recipe frozen, AqSolDB, shifted splits (fig:recipe)
+\newcommand{\recipeStepsThree}{+1.18\%}  % gain at K = 3, rest of the recipe frozen, AqSolDB, shifted splits (fig:recipe)
+\newcommand{\simDropBiogen}{0.05}  % fall in train--test similarity, random -> UMAP, Biogen
+\newcommand{\simDropRatio}{4.6}  % simDropTdc / simDropBiogen
+\newcommand{\simDropTdc}{0.22}  % fall in train--test similarity, random -> UMAP, TDC
+\newcommand{\simRandom}{0.43}  % train--test similarity, random split, mean over the nine endpoints
+\newcommand{\simRandomBiogen}{0.35}  % train--test similarity, random split, the four Biogen endpoints
+\newcommand{\simRandomTdc}{0.49}  % train--test similarity, random split, the five TDC endpoints
+\newcommand{\simScaffold}{0.37}  % train--test similarity, scaffold split, mean over the nine
+\newcommand{\simUmap}{0.28}  % train--test similarity, UMAP-cluster split, mean over the nine
+\newcommand{\simUmapBiogen}{0.30}  % train--test similarity, UMAP-cluster split, the four Biogen endpoints
+\newcommand{\simUmapTdc}{0.27}  % train--test similarity, UMAP-cluster split, the five TDC endpoints
+\newcommand{\spearEight}{+0.86}  % Spearman(|r|, gain), AqSolDB (the development endpoint) excluded
+\newcommand{\spearFive}{+0.80}  % Spearman(|r|, gain), the five of docs/13
+\newcommand{\spearFour}{+1.00}  % Spearman(|r|, gain), the four Biogen endpoints
+\newcommand{\spearNine}{+0.85}  % Spearman(|r|, gain), all nine endpoints
+\newcommand{\spearNineCI}{[+0.45, +1.00]}  % 95% CI, resampling the 6 datasets rather than the endpoints
+\newcommand{\spearPartial}{+0.85}  % partial Spearman(|r|, gain) controlling for learnability, all nine
+\newcommand{\splitRankMax}{+0.98}  % Spearman of endpoint gains between two splits, highest
+\newcommand{\splitRankMin}{+0.82}  % Spearman of endpoint gains between two splits, lowest
+\newcommand{\splitSpread}{1.4}  % pooled gain, max minus min over splits
+\newcommand{\spreadEndpointMax}{16.1}  % gain range over endpoints, widest split
+\newcommand{\spreadEndpointMin}{11.6}  % gain range over endpoints, tightest split
+\newcommand{\stepsDivergentClogp}{0}  % divergent runs in fig:si:steps, clogp (kept in the figure, see _steps_rows)
+\newcommand{\stepsDivergentRandom}{3}  % divergent runs in fig:si:steps, null_random (kept in the figure, see _steps_rows)
+\newcommand{\stepsFlatHundred}{$-$0.60\%}  % mean cLogP gain at K=100 over the endpoints without a gain
+\newcommand{\stepsFlatOne}{+0.02\%}  % mean cLogP gain at K=1 over the endpoints without a gain
+\newcommand{\stepsFlatTen}{+0.48\%}  % mean cLogP gain at K=10 over the endpoints without a gain
+\newcommand{\stepsFlatThirty}{+0.40\%}  % mean cLogP gain at K=30 over the endpoints without a gain
+\newcommand{\stepsFlatThree}{+0.10\%}  % mean cLogP gain at K=3 over the endpoints without a gain
+\newcommand{\stepsFloorHundred}{$-$14.46\%}  % mean random-target gain at K=100 over all nine endpoints
+\newcommand{\stepsFloorOne}{+0.00\%}  % mean random-target gain at K=1 over all nine endpoints
+\newcommand{\stepsFloorTen}{$-$0.09\%}  % mean random-target gain at K=10 over all nine endpoints
+\newcommand{\stepsFloorThirty}{$-$2.78\%}  % mean random-target gain at K=30 over all nine endpoints
+\newcommand{\stepsFloorThree}{+0.02\%}  % mean random-target gain at K=3 over all nine endpoints
+\newcommand{\stepsGainHundred}{+7.33\%}  % mean cLogP gain at K=100 over the 5 endpoints that gain
+\newcommand{\stepsGainOne}{+0.13\%}  % mean cLogP gain at K=1 over the 5 endpoints that gain
+\newcommand{\stepsGainTen}{+3.89\%}  % mean cLogP gain at K=10 over the 5 endpoints that gain
+\newcommand{\stepsGainThirty}{+7.47\%}  % mean cLogP gain at K=30 over the 5 endpoints that gain
+\newcommand{\stepsGainThree}{+0.69\%}  % mean cLogP gain at K=3 over the 5 endpoints that gain
+\newcommand{\stepsPeakAtHundred}{1}  % endpoints that gain whose mean cLogP gain is largest at K=100
+\newcommand{\stepsPeakAtThirty}{4}  % endpoints that gain whose mean cLogP gain is largest at K=30
+\newcommand{\tttaddsAqsoldb}{+10.81}  % joint+TTT minus joint alone, percentage points of single-task MAE, aqsoldb, shifted splits (tab:baselines)
+\newcommand{\tttaddsCaco}{+0.87}  % joint+TTT minus joint alone, percentage points of single-task MAE, caco2_wang, shifted splits (tab:baselines)
+\newcommand{\tttaddsClearance}{+0.54}  % joint+TTT minus joint alone, percentage points of single-task MAE, clearance_microsome, shifted splits (tab:baselines)
+\newcommand{\tttaddsHlm}{+6.91}  % joint+TTT minus joint alone, percentage points of single-task MAE, hlm_fang, shifted splits (tab:baselines)
+\newcommand{\tttaddsKinsol}{+2.50}  % joint+TTT minus joint alone, percentage points of single-task MAE, solubility_fang, shifted splits (tab:baselines)
+\newcommand{\tttaddsLdfifty}{$-$0.03}  % joint+TTT minus joint alone, percentage points of single-task MAE, ld50_zhu, shifted splits (tab:baselines)
+\newcommand{\tttaddsLipo}{+11.03}  % joint+TTT minus joint alone, percentage points of single-task MAE, lipophilicity, shifted splits (tab:baselines)
+\newcommand{\tttaddsMdr}{+0.23}  % joint+TTT minus joint alone, percentage points of single-task MAE, mdr1_er_fang, shifted splits (tab:baselines)
+\newcommand{\tttaddsRlm}{+5.99}  % joint+TTT minus joint alone, percentage points of single-task MAE, rlm_fang, shifted splits (tab:baselines)
+\newcommand{\tttvsAqsoldb}{+10.98\%}  % joint+TTT vs single-task, aqsoldb (AqSolDB)
+\newcommand{\tttvsCaco}{+2.21\%}  % joint+TTT vs single-task, caco2_wang (Caco-2)
+\newcommand{\tttvsClearance}{+1.82\%}  % joint+TTT vs single-task, clearance_microsome (AZ clearance)
+\newcommand{\tttvsHlm}{+7.11\%}  % joint+TTT vs single-task, hlm_fang (Biogen ADME)
+\newcommand{\tttvsKinsol}{+3.12\%}  % joint+TTT vs single-task, solubility_fang (Biogen ADME)
+\newcommand{\tttvsLdfifty}{+0.78\%}  % joint+TTT vs single-task, ld50_zhu (LD50)
+\newcommand{\tttvsLipo}{+11.09\%}  % joint+TTT vs single-task, lipophilicity (AZ logD)
+\newcommand{\tttvsMdr}{+1.40\%}  % joint+TTT vs single-task, mdr1_er_fang (Biogen ADME)
+\newcommand{\tttvsRlm}{+6.60\%}  % joint+TTT vs single-task, rlm_fang (Biogen ADME)
+\newcommand{\tttvsciAqsoldb}{[+6.51\%, +14.53\%]}  % 95% trunk-clustered CI of joint+TTT vs single-task, aqsoldb, shifted splits (tab:baselines)
+\newcommand{\tttvsciCaco}{[+0.28\%, +4.26\%]}  % 95% trunk-clustered CI of joint+TTT vs single-task, caco2_wang, shifted splits (tab:baselines)
+\newcommand{\tttvsciClearance}{[$-$3.13\%, +6.53\%]}  % 95% trunk-clustered CI of joint+TTT vs single-task, clearance_microsome, shifted splits (tab:baselines)
+\newcommand{\tttvsciHlm}{[+5.06\%, +9.10\%]}  % 95% trunk-clustered CI of joint+TTT vs single-task, hlm_fang, shifted splits (tab:baselines)
+\newcommand{\tttvsciKinsol}{[+1.52\%, +5.02\%]}  % 95% trunk-clustered CI of joint+TTT vs single-task, solubility_fang, shifted splits (tab:baselines)
+\newcommand{\tttvsciLdfifty}{[$-$0.57\%, +2.00\%]}  % 95% trunk-clustered CI of joint+TTT vs single-task, ld50_zhu, shifted splits (tab:baselines)
+\newcommand{\tttvsciLipo}{[+9.82\%, +12.34\%]}  % 95% trunk-clustered CI of joint+TTT vs single-task, lipophilicity, shifted splits (tab:baselines)
+\newcommand{\tttvsciMdr}{[$-$0.75\%, +4.01\%]}  % 95% trunk-clustered CI of joint+TTT vs single-task, mdr1_er_fang, shifted splits (tab:baselines)
+\newcommand{\tttvsciRlm}{[+3.41\%, +9.20\%]}  % 95% trunk-clustered CI of joint+TTT vs single-task, rlm_fang, shifted splits (tab:baselines)
+\newcommand{\valselBestTest}{+11.95\%}  % validation-selected recipe, AqSolDB test gain
+\newcommand{\valselBestVal}{+14.88\%}  % validation-selected recipe, validation gain
+\newcommand{\valselDiff}{+1.07}  % validation-selected minus paper recipe, AqSolDB test, percentage points
+\newcommand{\valselDiffCI}{[+0.23, +1.87]}  % 95% CI of that paired difference (ten split-seed pairs)
+\newcommand{\valselPaperRank}{25}  % rank of the paper recipe by validation
+\newcommand{\valselPaperVal}{+13.63\%}  % paper recipe, validation gain, selection scope
+\newcommand{\valselRho}{+0.96}  % Spearman, validation gain vs test gain over those settings (seeds 0-2, three splits)
+\newcommand{\valselSameSign}{8 of 9}  % endpoints whose gain CI excludes zero under both recipes or under neither
+\newcommand{\valselSettings}{348}  % recipe settings compared on AqSolDB

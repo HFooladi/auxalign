@@ -1,0 +1,44 @@
+%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts
+%% tab:si:valsel; source: build_artifacts.py::build_tab_si_valsel
+\begin{tabular}{llrr}
+\toprule
+Setting & Value & Validation & Test \\
+\midrule
+Training regime & joint$^{\ast}$ & +13.63 & +11.49 \\
+ & probe & +6.15 & +3.35 \\
+\addlinespace[2pt]
+Split point & $(3,1)$ & +14.29 & +10.10 \\
+ & $(3,0)$ & +14.24 & +10.57 \\
+ & $(2,2)$$^{\ast}$ & +13.63 & +11.49 \\
+ & $(1,3)$ & +13.54 & +10.53 \\
+ & $(4,0)$ & +13.33 & +9.86 \\
+ & $(2,0)$ & +12.85 & +10.72 \\
+ & $(1,0)$ & +9.74 & +8.23 \\
+\addlinespace[2pt]
+Auxiliary weight $\lambda$ & 10 & +13.89 & +10.12 \\
+ & 1$^{\ast}$ & +13.63 & +11.49 \\
+ & 3 & +13.40 & +11.72 \\
+ & 0.3 & +12.85 & +11.12 \\
+ & 0.1 & +12.60 & +9.46 \\
+\addlinespace[2pt]
+Adaptation mode & per molecule$^{\ast}$ & +13.63 & +11.49 \\
+ & online & +7.95 & +5.00 \\
+ & batch & +0.77 & +0.44 \\
+\addlinespace[2pt]
+Steps $K$ & 30$^{\ast}$ & +13.63 & +11.49 \\
+ & 10 & +7.39 & +6.40 \\
+ & 3 & +1.38 & +1.18 \\
+ & 1 & +0.26 & +0.22 \\
+\addlinespace[2pt]
+Learning rate & $10^{-3}$$^{\ast}$ & +13.63 & +11.49 \\
+ & $10^{-2}$ & +11.81 & +9.54 \\
+ & $10^{-4}$ & +4.55 & +3.90 \\
+\addlinespace[2pt]
+Adapted parameters & encoder$^{\ast}$ & +13.63 & +11.49 \\
+ & encoder + auxiliary head & +12.36 & +10.43 \\
+\addlinespace[2pt]
+\midrule
+Whole configuration & selected configuration$^{\ast}$ & +13.63 & +11.49 \\
+ & best on validation (split point $(2,0)$, auxiliary weight 10) & +14.88 & +11.72 \\
+\bottomrule
+\end{tabular}

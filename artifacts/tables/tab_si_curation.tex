@@ -1,0 +1,28 @@
+%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts
+%% tab:si:curation; source: scripts/paper_journal/build_artifacts.py::build_tab_si_curation
+\setlength{\tabcolsep}{1.6pt}%
+\begin{tabular*}{\textwidth}{@{\extracolsep\fill}lrrrrrrrrr@{}}
+\toprule
+ & & \multicolumn{4}{c}{Structures rejected\footnotemark[1]} & \multicolumn{2}{c}{Rows removed} & & \\
+\cmidrule{3-6}\cmidrule{7-8}
+Endpoint & Raw & \begin{tabular}[b]{@{}c@{}}Un-\\parsable\end{tabular} & \begin{tabular}[b]{@{}c@{}}No organic\\parent\end{tabular} & \begin{tabular}[b]{@{}c@{}}Metal or\\exotic\end{tabular} & \begin{tabular}[b]{@{}c@{}}$<2$ heavy\\atoms\end{tabular} & \begin{tabular}[b]{@{}c@{}}Duplicates\\merged\footnotemark[2]\end{tabular} & \begin{tabular}[b]{@{}c@{}}Label\\conflict\footnotemark[3]\end{tabular} & Curated & \begin{tabular}[b]{@{}c@{}}Counterion\\stripped\footnotemark[4]\end{tabular} \\
+\midrule
+\multicolumn{10}{@{}l}{\textit{Therapeutics Data Commons}} \\[2pt]
+AqSolDB & 9{,}982 & 2 & 367 & 158 & 2 & 368 & 277 & 8{,}808 & 515 \\
+Lipophilicity & 4{,}200 & 0 & 1 & 0 & 0 & 97 & 2 & 4{,}100 & 1 \\
+Caco-2 & 910 & 0 & 0 & 0 & 0 & 85 & 5 & 820 & 9 \\
+LD$_{50}$ & 7{,}385 & 0 & 0 & 0 & 0 & 38 & 9 & 7{,}338 & 0 \\
+HLM-AZ & 1{,}102 & 0 & 0 & 0 & 0 & 14 & 0 & 1{,}088 & 0 \\
+\midrule
+\multicolumn{10}{@{}l}{\textit{Biogen public ADME set}} \\[2pt]
+HLM & 3{,}087 & 0 & 0 & 0 & 0 & 0 & 0 & 3{,}087 & 3 \\
+RLM & 3{,}054 & 0 & 0 & 0 & 0 & 0 & 0 & 3{,}054 & 3 \\
+Kinetic solubility & 2{,}173 & 0 & 0 & 0 & 0 & 0 & 0 & 2{,}173 & 3 \\
+MDR1-MDCK & 2{,}642 & 0 & 0 & 0 & 0 & 0 & 0 & 2{,}642 & 3 \\
+\botrule
+\end{tabular*}
+\footnotetext{One curation pipeline was applied identically to every endpoint, with RDKit 2026.03.4. For every row, Raw $-$ rejected $-$ merged $-$ conflict $=$ Curated.}
+\footnotetext[1]{Rejection reasons, in pipeline order. Three further reasons were checked and are zero for all nine endpoints (non-finite label, standardization error, empty after standardization), so they are omitted. A molecule was rejected unless it had an organic parent fragment and every discarded fragment was an acceptable counterion (Li, Na, K, Mg, Ca).}
+\footnotetext[2]{Rows removed by merging repeated structures: molecules that share a canonical SMILES string and whose labels span at most one log unit were replaced by their mean. The 368 rows removed from AqSolDB come from 326 such groups, and the 97 removed from lipophilicity from 81.}
+\footnotetext[3]{Rows removed because a group of repeated structures spanned more than one log unit and was dropped entirely instead of being averaged: 103 such groups in AqSolDB, 4 in LD$_{50}$, and 1 each in lipophilicity and Caco-2.}
+\footnotetext[4]{Rows kept but modified: salts whose counterion was stripped to leave the organic parent. These are not removals and do not enter the reconciliation.}

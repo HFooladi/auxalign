@@ -18,7 +18,7 @@ Answers, in order, and refuses to answer anything before the gate:
                  only -- and report what it realized, against always-cLogP and against the
                  test-optimal choice, which is a CEILING and is labelled as one.
 
-Every statistic reuses the paper's own estimators (`slides/build_data.py`'s frozen point and
+Every statistic reuses the paper's own estimators (`stats/paper_numbers.py`'s selected recipe and
 `gself`, `stats.clustered`, `stats.pooled`) rather than a second implementation -- the failure
 `docs/13` §7.3 shipped with was two columns computed two ways.
 
@@ -28,7 +28,6 @@ Run: `uv run python scripts/paper_descriptor_results.py [--out results/paper_des
 from __future__ import annotations
 
 import argparse
-import importlib.util
 import json
 import sys
 from collections import defaultdict
@@ -40,6 +39,7 @@ from scipy.stats import spearmanr
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
+from auxalign.stats import paper_numbers as BD  # noqa: E402
 from auxalign.stats.clustered import (  # noqa: E402
     bh_qvalues,
     cluster_bootstrap_ci,
@@ -54,19 +54,7 @@ AXIS = REPO / "results/descriptor_dominance.json"
 # The cLogP rows this run's own cLogP rows must reproduce.
 EXISTING = [REPO / "results/paper_main_full.jsonl", REPO / "results/paper_adme_full.jsonl"]
 
-N_BOOT = 4000  # matches build_data.ci_of, so every interval here agrees with the paper's
-
-
-def _build_data():
-    """The paper's own frozen point and gain definition, imported rather than restated."""
-    path = REPO / "paper_journal/slides/build_data.py"
-    spec = importlib.util.spec_from_file_location("deck_build_data", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-BD = _build_data()
+N_BOOT = 4000  # matches paper_numbers.ci_of, so every interval here agrees with the paper's
 FROZEN, HEADLINE_SPLITS, gself, sel = BD.FROZEN, BD.HEADLINE_SPLITS, BD.gself, BD.sel
 FLOOR = BD.FLOOR
 # docs/17 §2: the candidate set, and the four endpoints that are the negative control.
