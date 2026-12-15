@@ -1,0 +1,24 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync
+      - name: Lint
+        run: |
+          uv run ruff check src/auxalign tests scripts
+          uv run ruff format --check src/auxalign tests scripts
+      # The fast set: no GPU, no dataset loads beyond the vendored files. The slow marker (the
+      # 135 fold-pin checks, ~15 min) and the gpu marker are excluded by addopts in pyproject.toml.
+      - name: Tests
+        run: uv run pytest tests/ -q
+      - name: Offline end-to-end check
+        run: uv run auxalign smoke

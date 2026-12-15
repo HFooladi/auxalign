@@ -11,6 +11,10 @@ paper reports. The paper's
 numbers are the macros in [`artifacts/tables/numbers.tex`](../artifacts/tables/numbers.tex), built
 from the record files by `make artifacts`.
 
+Older documents name two paths that are not part of the repository: `paper/` and
+`scripts/paper/`, an earlier workshop manuscript and its builder. What replaced them is
+`scripts/paper_journal/build_artifacts.py` and `artifacts/`.
+
 ## Reference
 
 | document | what it is |

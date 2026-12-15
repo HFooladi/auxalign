@@ -5,132 +5,126 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Managed with uv](https://img.shields.io/badge/managed%20with-uv-purple)](https://github.com/astral-sh/uv)
 
-Searching for an auxiliary objective whose gradient is genuinely aligned with a molecular
-property-prediction task under chemical-space shift — so that test-time training on it actually
-lowers the main loss.
+Test-time training for molecular property prediction, and the measurements that say when it helps.
 
-**Research question.** Test-time training adapts a model on an unlabeled test input by descending an
-auxiliary loss. That only works if the auxiliary gradient points somewhere the main loss also
-decreases. Across three sibling projects it did not. **Is there an auxiliary task, computable without
-labels at test time, whose gradient aligns with the main task's under distribution shift — and can
-that alignment be detected without labels?**
+This repository is the code for the paper *Test-time training in molecular machine learning: a case
+study on molecular property prediction*. It contains the library, every experiment configuration,
+the scripts that ran them, and the script that builds each figure, table and quoted number from the
+measurement records.
 
-## Where this sits
+## The method
 
-Three prior results in the sibling repos define the gap:
+A model with a shared encoder and two heads is trained jointly on the property of interest and on
+an auxiliary task whose target can be computed for any molecule, such as the calculated
+octanol-water partition coefficient (cLogP). At prediction time, before each test molecule is
+scored, the encoder takes a few gradient steps on the auxiliary loss for that molecule alone. The
+main head never moves and no test label is read.
 
-| Repo | Finding | Consequence |
-|---|---|---|
-| [MolTTT](../MolTTT) | For MSE, `cos(∇L_main, ∇L_ssl) ≡ sign(ŷ−y)·g` exactly, with `g` label-free. Over 422 LOAO ChEMBL folds the mean cosine is centred on zero; the label-dependent term carries 84.8% of cross-fold variance and is **independent** of the label-free term (Fisher OR 1.02, p = 1.00). | No label-free gate can exist for blind SSL on that panel. |
-| [BindTTT](../BindTTT) | Five aux tasks on PDBbind: denoising −0.021, noise-intensity −0.025, atom-masking +0.002, docking-score-cls +0.056, **docking-score regression +0.075 / +0.139**. | Every *genuine* SSL task ≈ 0. The one aligned task was **computable supervision**. |
-| [focalign](../focalign) | Cross-task trunk cosine is ≈0 on held-out data for every encoder, is created during optimization, and is diluted by trunk width (MLP h32 → h2048: 0.233 → 0.014). | Any measurement must control for parameter count and be taken where it operates. |
+Whether those steps help depends on whether the auxiliary gradient points somewhere the main loss
+also decreases. The repository measures that directly (`src/auxalign/measure/`), measures the
+realized change in error (`src/auxalign/ttt/`), and brackets every result between two controls: an
+information-free random target, and an oracle whose target is the label.
 
-The pattern those three make is the bet this repo tests.
+## Quick start
 
-## The mechanism under test
-
-MolTTT's identity refines when the aux task is a **scalar MSE regression on a computable target**,
-because then `∇L_aux = 2·r_aux·∇ẑ`:
-
-```
-cos(∇L_main, ∇L_aux)  ≡  sign(r_main) · sign(r_aux) · h,     h := cos(∇ŷ, ∇ẑ)
+```bash
+uv sync                        # .venv with Python 3.12, from uv.lock
+uv run pytest tests/ -q        # unit and integration tests, ~40 s
+uv run auxalign smoke          # offline end-to-end check on synthetic data, no GPU
+uv run auxalign list-tasks     # the auxiliary tasks and what each declares
 ```
 
-`h` is pure Jacobian geometry — label-free. `sign(r_aux)` is **observable at test time**, because the
-aux target is computable from the molecule. That is the asymmetry against generic SSL, which has no
-observable aux residual and collapses back to MolTTT's opaque `g`.
+The nine datasets are vendored in `data/raw/` with pinned checksums
+(`uv run auxalign fetch-data` verifies them); [`DATASETS.md`](DATASETS.md) is the data card.
 
-| Hypothesis | Statement | Falsified by |
-|---|---|---|
-| **H1** | Alignment tracks how the aux gradient's *direction* relates to the label, not how much information the target carries. | A flat ladder: computable-descriptor tasks no more aligned than masking/denoising. |
-| **H2** | Generic reconstruction SSL sits at ≈0 alignment for every encoder and modality. | Any masking/denoising/contrastive task with a CI excluding 0. |
-| **H3** | `\|rho_sign\|` (where `rho_sign := mean(sign(r_main)·sign(r_aux))`) grows **with shift** and is ≈0 **in-distribution**, because shift induces a coherent trunk bias; and `rho_sign` agrees in sign with `h`. **Refined by Phase 2 §9**: it grows with shift *along the aux target's own axis*, and only weakly with shift magnitude. | `rho_sign` independent of shift magnitude ⇒ not a covariate-shift mechanism, will not transplant. |
-| **H4** | The aux-task ranking is preserved across encoders (FP-MLP vs 2D GNN). | Rank correlation < 0.5 ⇒ the finding is architectural, not chemical. |
-| **H5** | The label-free gate `sign(r_aux)·h` predicts the sign of realized ΔMAE. | Gate AUC ≤ 0.65 (MolTTT's best label-free gate reached 0.526 — worse than never adapting). |
+A slice of the headline run (one endpoint, one split, one seed) on one GPU:
 
-H3 is stated on `|rho_sign|` because the **sign** of these terms records the direction of the target
-relationship, not the quality of the alignment: solubility falls with lipophilicity, so a
-well-aligned cLogP task has `h < 0` *and* `rho_sign < 0`, and their product is the positive cosine.
+```bash
+uv run auxalign sun experiments/configs/paper_main_full.yaml \
+    --endpoints caco2_wang --splits scaffold --seeds 0 --results-dir /tmp/slice
+```
 
-## Status
+## Reproducing the paper
 
-| Phase | Milestone | State |
-|---|---|---|
-| 0 | Rig validation on ESOL | ✅ **PASS** — [`docs/01_phase0_results.md`](docs/01_phase0_results.md) |
-| 1 | Ladder screen on AqSolDB (576 cells) | ✅ **PASS** — [`docs/02_phase1_results.md`](docs/02_phase1_results.md) |
-| 2 | The design law: what makes an aux task align, and can it be scored a priori? | ⚠️ **SPLIT** — mechanism yes, rule no — [`docs/04_phase2_results.md`](docs/04_phase2_results.md) |
-| 3 | Realized ΔMAE from actual TTT steps (2 endpoints, 2160 cells) | ⚠️ **SPLIT** — TTT helps but weakens 3.6× on a second endpoint; gate does not predict — [`docs/03_phase3_results.md`](docs/03_phase3_results.md) |
-| 4 | The label-free gate | ❌ **answered by Phase 3**: gate AUC 0.461, below chance |
-| 5 | Controls + transplant spec back to MolTTT/BindTTT | partially answered by Tier 3 — [`docs/05_tier3_results.md`](docs/05_tier3_results.md) |
-| T3 | Third endpoint (cLogP not dominant) + step-size axis | ✅ principle confirmed, **`clogp` recommendation refuted**, SSL nulls shown destructive at larger steps |
+[`REPRODUCING.md`](REPRODUCING.md) has the full instructions. In short:
 
-Each phase has a falsifiable go/no-go gate. Phase 0 measured `oracle_label` at **cosine +1.0000**,
-`null_random` at **0.0074**, `clogp` at **+0.626** (96.5% of molecules positively aligned, clustered
-CI excluding zero), with both decompositions reconstructing to **exactly 0**.
+- **From the deposited records** (CPU, about six minutes): copy the record files from the data
+  deposit into `results/`, then `make artifacts`. The output in `artifacts/` is committed, so
+  `git diff` shows whether you obtained the same numbers.
+- **From scratch** (GPUs): each result file has one launcher in `scripts/` and one configuration in
+  `experiments/configs/`. The table in `REPRODUCING.md` lists them with their cost.
 
-Four things it turned up that change how later phases read:
+## How an experiment runs
 
-1. **An uncalibrated aux head reports ≈0 alignment for every task** — even `oracle_label`, whose
-   target *is* the main label (|h| = 0.12 random, 1.00 with both heads fit). MolTTT's `recipe=probing`
-   froze the SSL head, so its 422-fold null was measured in exactly that regime. `aux_head_regime`
-   is now a recorded axis.
-2. **Alignment is strongly monotone in the aux head's regularization** — cosine +0.12 at ridge 1e-8
-   and +0.94 at 1e4, same trunk, same task. The ridge is now selected on validation and recorded, and
-   no gate thresholds an absolute cosine magnitude.
-3. **The dataset's own ESOL-predicted column is not the oracle** (R² = 0.944 on our descriptors, with
-   the rotatable-bond coefficient the wrong sign). The gate uses `esol_delaney_exact` instead.
-4. **Two claims were retracted once the controls caught the bugs behind them** — see §4 and §6 of the
-   results doc. The `null_random` floor control is what surfaced a head-fit blow-up that made an
-   information-free target read +0.90.
+An experiment is a YAML file, not a script. `auxalign sun <config>` trains the models the config
+asks for, adapts each one at test time over the grid of settings, and appends one JSON line per
+measured cell to `results/<name>.jsonl`. Records are append-only and keyed, so an interrupted run
+resumes where it stopped and a finished one re-runs in zero work.
+[`docs/record_schema.md`](docs/record_schema.md) describes the fields.
 
-Running a floor control in every sweep is not ceremony. It caught both.
+```
+experiments/configs/     one YAML per experiment (README inside lists them)
+scripts/                 launchers, gates and post-processing for the paper's runs
+scripts/paper_journal/   build_artifacts.py: records -> figures, tables, numbers.tex
+artifacts/               the built figures, tables and numbers
+data/raw/                the raw datasets, checksummed
+docs/                    protocols written before each run, and what each run returned
+notebooks/               a guided tour (01) and a decision-by-decision audit (02-07)
+tests/                   unit and integration tests; the slow marker holds the fold-pin checks
+```
 
-## The aux-task ladder
-
-The operative scope rule is **label-free at test time**, not "reconstructs its input". Tasks are
-ordered by what information their target carries about the main label:
-
-| Tier | Tasks | `r_aux` observable? |
-|---|---|---|
-| **A** computable | `clogp` `tpsa` `mw` `hbd` `hba` `rotb` `fcsp3` `aromprop` `delaney4` `rdkit2d_pca8` | yes, and target correlates with `y` |
-| **B** structure | `ecfp1024` `ecfp2048` `autoencode` `atom_count` | yes, but target is structure-only |
-| **C** SSL | `mask_atom` `denoise_feat` `bit_mlm` `contrastive` | only w.r.t. injected noise |
-| **D** output | `variance_min` `aug_consistency` `feat_stat_match` | no target at all |
-| **ctrl** | `null_random` (floor) `oracle_label` (ceiling) `oracle_residual` (cheating bound) | — |
-
-The three controls bracket the instrument.
-
-## Layout
+## The library
 
 ```
 src/auxalign/
-  data/       featurize · endpoint · splits · similarity · loaders
-  models/     graph · trunks (MLP, D-MPNN, GINE) · AuxAlignModel
-  auxtasks/   base (the ladder contract) · registry · tier_a..tier_d · controls · floors
-  measure/    grads · alignment · aggregate · decompose · deployable · geometry · views · trajectory
-  ttt/        session · adapt · realized
-  stats/      clustered (scaffold bootstrap / sign-flip / ICC / BH) · corr
-  harness/    resumable append-only JSONL sweeps
-  train · evaluate · sources · runner · cli · viz
+  data/       loaders, structure curation, featurizers, splits, the pinned paper folds
+  models/     encoders (fingerprint MLP, D-MPNN, GINE) and the two-head model
+  auxtasks/   the auxiliary tasks: one contract (base.py), a registry, and four tiers
+  train.py    training under each regime (probe, joint; meta.py adds a third)
+  ttt/        the test-time adaptation loop and what it reports
+  measure/    per-sample gradient alignment and its exact decompositions
+  stats/      scaffold-clustered bootstrap, pooling, the gates on what may be pooled,
+              and the paper's headline statistics (paper_numbers.py)
+  harness/    resumable append-only records, provenance checks
+  figures/    one module per group of figures; rows and drawing kept separate
+  sun.py      the experiment driver the paper uses
+  cli.py      the `auxalign` command
 ```
 
-Ported from the siblings rather than imported — the workspace convention is copy-port, no cross-repo
-dependencies. Every ported file names its source in a header comment.
+`runner.py`, `phase2.py`, `phase3.py`, `joint.py`, `select.py` and `gates.py` drive the earlier
+alignment studies; they are kept because the later code builds on them and because
+[`docs/`](docs/README.md) reports their results.
 
-## Setup (uv-first)
+### Auxiliary tasks
+
+| Tier | Tasks | What the target is |
+|---|---|---|
+| **A** computable | `clogp` `tpsa` `mw` `hbd` `hba` `rotb` `fcsp3` `aromprop` `delaney4` `rdkit2d_pca8` | a descriptor computed from the structure |
+| **B** structure | `ecfp1024` `ecfp2048` `autoencode` `atom_count` | the structure itself |
+| **C** self-supervised | `mask_atom` `denoise_feat` `bit_mlm` `contrastive` | defined by injected noise |
+| **D** output | `variance_min` `aug_consistency` `feat_stat_match` | no target at all |
+| controls | `null_random` `oracle_label` `oracle_residual` | floor and ceilings |
+
+The paper studies tier A against the `null_random` control. The other tiers were measured in the
+exploratory phases.
+
+## Development
 
 ```bash
-uv sync                      # creates .venv (uv-managed Python 3.12), editable install
-uv run pytest tests/ -q      # unit + integration
-uv run auxalign smoke        # offline synthetic end-to-end, no data needed
-uv run auxalign list-tasks   # the ladder, with each task's declarations
-make phase0                  # the rig gate (pins to GPU 2)
-make ladder                  # the Phase-1 sweep — resumable, safe to interrupt
-uv run auxalign summarize results/phase1_aqsoldb_ladder.jsonl
-uv run auxalign gate1        results/phase1_aqsoldb_ladder.jsonl
+make hooks        # once per clone: installs the pre-commit hooks (ruff, notebook stripping)
+make lint         # ruff check and format check
+make test-all     # everything, including the slow fold-pin checks
+make notebooks    # execute the notebook series; committed notebooks carry no outputs
 ```
 
-Sweeps are append-only JSONL with a `key_fields` dedup tuple: an interrupted run resumes where it
-stopped, and a completed one re-runs in zero work.
+[`CLAUDE.md`](CLAUDE.md) records the invariants the code depends on and the mistakes that led to
+each one. Read it before changing the training, measurement or record-keeping code.
 
-A bare `pip` on this host targets Python 3.9 — always go through `uv run` / `uv sync`.
+## Citation
+
+A citation entry for the paper will be added here and to `CITATION.cff` when it is available.
+Until then, please cite this repository.
+
+## License
+
+Apache-2.0. The vendored datasets keep their own licenses, listed in [`DATASETS.md`](DATASETS.md).

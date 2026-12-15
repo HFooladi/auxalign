@@ -1,5 +1,10 @@
 # Notebooks
 
+**Scope.** These notebooks belong to the alignment study that preceded the journal paper
+(`docs/01` to `docs/12`). Where they say "the paper" they mean an earlier workshop manuscript, and
+the numbers they quote are that study's. To reproduce the journal paper, use
+[`REPRODUCING.md`](../REPRODUCING.md) instead.
+
 Two different things live here.
 
 **`01_how_auxalign_works.ipynb`** is a guided tour of the machinery for someone who has not read the
@@ -48,8 +53,12 @@ uv run jupyter lab notebooks/          # kernel: "auxalign (.venv)"
 `02`–`04` train small models on CPU (1–3 minutes each). `05` trains one and then reads the sweep
 files. `06` and `07` only read `results/*.jsonl` and finish in under a minute.
 
-`results/` is not version controlled, so `06` and `07` need the sweeps to have been run — see the
-`Reproduce` block at the end of each file in `docs/`.
+`results/` is not version controlled. The last section of `01`, and `05`, `06` and `07`, read
+sweep files of the alignment study (`phase3_ttt_v2.jsonl`, `phase1_aqsoldb_ladder.jsonl`,
+`joint_v2.jsonl`, `inner/`, `inner_attrib/`). **These are not in the paper's data deposit**, so in
+a fresh clone those notebooks stop at the first such cell until the sweeps have been run — see the
+`Reproduce` block at the end of each file in `docs/`. `01` up to section 8 and `02`–`04` need
+nothing but the repository.
 
 ## Editing
 

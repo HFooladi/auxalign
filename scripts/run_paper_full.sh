@@ -116,8 +116,17 @@ if ! git ls-files --error-unmatch "$PREREG" >/dev/null 2>&1 || ! git diff --quie
   exit 1
 fi
 head=$(git rev-parse HEAD)
-if [[ ! -f "$STAMP" ]] || ! grep -q "\"head\": \"$head\"" "$STAMP"; then
-  echo "REFUSING TO RUN: no passing preflight at HEAD ${head:0:10}. Run --preflight first." >&2
+# The preflight proves THIS host reproduces the authors' archived run bitwise, which is what lets
+# two of their runs differ by one setting and nothing else. A reproduction on other hardware cannot
+# pass it -- the MLP path is not bitwise stable across GPU models, and the reference files are not
+# in the deposit -- so it can be waived, out loud. Fold identity is still checked on every row
+# (`test_fold_sha`) and by `scripts/paper_full_checks.py` afterwards.
+if [[ "${PREFLIGHT:-}" == "skip" ]]; then
+  echo "PREFLIGHT=skip: not checked against the archived run. Expect the same conclusions and" >&2
+  echo "small numerical differences from the deposited records (REPRODUCING.md)." >&2
+elif [[ ! -f "$STAMP" ]] || ! grep -q "\"head\": \"$head\"" "$STAMP"; then
+  echo "REFUSING TO RUN: no passing preflight at HEAD ${head:0:10}. Run --preflight first," >&2
+  echo "or set PREFLIGHT=skip when reproducing on other hardware (REPRODUCING.md)." >&2
   exit 1
 fi
 if tmux has-session -t "$SESSION" 2>/dev/null; then

@@ -36,9 +36,9 @@ PYRUN="${PYRUN:-uv run python}"
 TARGET=18000
 
 # `tmux new-window "cmd"` runs cmd WITHOUT a login shell, so ~/.bashrc never runs and
-# LD_LIBRARY_PATH is lost. On this host that variable pins the userspace NVIDIA libraries to
-# /opt/nvidia-archive/610.43.02/... -- the version matching the LOADED kernel module -- while the
-# system default has moved on to 610.57.04. Without it every shard dies instantly on
+# LD_LIBRARY_PATH is lost. On a host where that variable pins the userspace NVIDIA libraries to a
+# specific driver directory -- the version matching the LOADED kernel module -- while the
+# system default has moved on, every shard without it dies instantly on
 # `cudaGetDeviceCount() ... Error 803: system has unsupported display driver / cuda driver
 # combination`, which reads like a broken driver and is not: the same command works from any
 # interactive shell. Forwarding it explicitly is the fix. A failed shard also LOOKS alive from

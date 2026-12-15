@@ -6,8 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A search for an auxiliary objective whose gradient is **actually aligned** with a molecular
 property-prediction task under chemical-space shift, so that test-time training on it lowers the main
-loss. It exists because three sibling projects (`../MolTTT`, `../BindTTT`, `../RxnTTT`) failed for the
-same reason, and because `../focalign` established how to measure the quantity honestly.
+loss. It exists because three sibling projects (MolTTT, BindTTT, RxnTTT — separate repositories, not
+part of this one) failed for the same reason, and because a fourth, focalign, established how to
+measure the quantity honestly.
 
 **Do not assume the hypothesis wins.** The prior on generic SSL alignment is a hard zero — MolTTT
 ruled it out over 422 folds, BindTTT over five aux tasks. A clean negative result here (naming the
@@ -21,11 +22,13 @@ uv sync                                   # .venv (Python 3.12), editable instal
 make hooks                                # ONCE per clone — see the note below; not optional
 uv run pytest tests/ -q                   # unit + integration (slow/gpu excluded by addopts)
 uv run pytest tests/ -q -m ""             # everything, including the phase gates
-uv run ruff check src/auxalign tests && uv run ruff format --check src/auxalign tests
+make lint                                 # ruff check + format check over src, tests, scripts
 uv run auxalign smoke                     # offline synthetic end-to-end, needs no data
 make notebooks                            # sync + execute the notebook series (outputs are local)
-make phase0                               # rig gate on ESOL, pinned to GPU 2
-make ladder                               # Phase-1 ladder screen on AqSolDB
+make artifacts                            # results/ -> artifacts/ (figures, tables, numbers.tex)
+make check-numbers                        # fail if artifacts/tables/numbers.tex is stale
+make phase0                               # rig gate on ESOL (exploratory phases)
+make ladder                               # Phase-1 ladder screen on AqSolDB (exploratory)
 ```
 
 **`.pre-commit-config.yaml` existing does not mean the hook is installed**, and the difference is
@@ -35,49 +38,51 @@ once stripped). Run `make hooks`. Committed notebooks are output-free, which mea
 on GitHub by design — `make notebooks` puts the figures back locally, and `make notebooks-check`
 verifies every notebook still runs from its stripped state.
 
-**Host gotchas** (verified 2026-08-02):
-- A bare `pip` here targets **Python 3.9.16**. Always `uv run` / `uv sync`, or
-  `uv pip install --python .venv/bin/python`.
-- **The venv runs on a uv-managed interpreter, never `/usr/bin/python3.12`** — `[tool.uv]
-  python-preference = "only-managed"` in `pyproject.toml` enforces it. `.venv/bin/python` points at
-  `~/.local/share/uv/python/cpython-3.12.12-linux-x86_64-gnu/`, which is on the NFS home, so both
-  hosts (a773-pc-s006, 4 GPUs; a773-pc-d039, 1x RTX 4090) resolve the **same** interpreter.
-  Verified on s006 (`uv sync --dry-run`: "Would make no changes"); on d039 it rests on `/home`
-  being the same NFS export and was not checked there, so run that dry-run once on d039 before
-  the first `uv run`. Nothing moves the interpreter except an explicit `uv python
+**Environment gotchas:**
+- Always go through `uv run` / `uv sync`, or `uv pip install --python .venv/bin/python`. A bare
+  `pip` targets whatever interpreter the system puts first, which is rarely this venv's.
+- **The venv runs on a uv-managed interpreter, never the system `python3.12`** — `[tool.uv]
+  python-preference = "only-managed"` in `pyproject.toml` enforces it. A distro patches its
+  interpreter in place; `.venv/pyvenv.cfg` then records a `version_info` the interpreter no longer
+  has, and uv answers that mismatch by calling the environment "incompatible" and **deleting and
+  recreating it** — under a running sweep if there is one. Do not hand-edit `pyvenv.cfg` and do not
+  relax the preference. Nothing moves a managed interpreter except an explicit `uv python
   install/upgrade/uninstall`; do not run those against 3.12 while a sweep is live.
-  What this replaced, three times over: the venv used to symlink to the system interpreter, which
-  the distro patches in place (3.12.13 → .14 → .15 → .16) and which differed between the two hosts.
-  `.venv/pyvenv.cfg` then recorded a `version_info` the interpreter no longer had, and uv answers
-  that mismatch by calling the environment "incompatible" and **deleting and recreating it** —
-  under a running sweep if there is one. Hand-correcting `pyvenv.cfg` (2026-09-04, 2026-10-16) only
-  held until the next distro patch; on 2026-12-08 a plain `uv run ruff` rebuilt the venv again
-  (nothing was running). Do not hand-edit `pyvenv.cfg` any more and do not relax the preference.
-  **`.python-version` still stays at `3.12`, not a patch pin**: it read `3.12.13` once, a version
-  uv's index does not carry at all (3.12.12, then 3.12.14), so the pin was unsatisfiable on any
-  host. If `.venv` is ever deleted, `uv sync` rebuilds it on the managed interpreter from the lock.
-  The `RUN=.venv/bin/auxalign PYRUN=.venv/bin/python` overrides in `scripts/run_*.sh` still work
-  and are no longer needed.
-- **GPU occupancy moves; read `nvidia-smi` before every run rather than trusting this file.** On
-  2026-08-02 GPU 0 was saturated and 1/2/3 idle, which is why the Makefile defaults to `GPU=2`. On
-  2026-08-08 that had inverted: GPU 0 idle (1.7 GB), GPUs 1/2/3 at 100/100/90% and 78/83/52 GB, so
-  the default pointed at the busiest card. Every GPU command sets `CUDA_VISIBLE_DEVICES`; override
-  with `make GPU=0 ...`.
-- **A tmux window started with `tmux new-window "cmd"` loses `LD_LIBRARY_PATH`, and on this host
-  that breaks CUDA outright.** The variable pins the userspace NVIDIA libraries to
-  `/opt/nvidia-archive/610.43.02/...` — the version matching the *loaded kernel module* — while the
-  system default has moved on (`nvidia-smi` reports 610.57.04 against `KMD Version: 610.43.02`).
-  `new-window` runs the command without a login shell, so `~/.bashrc` never runs, and every process
+  **`.python-version` stays at `3.12`, not a patch pin**: a patch version uv's index does not
+  carry makes the pin unsatisfiable on every host. If `.venv` is ever deleted, `uv sync` rebuilds
+  it on the managed interpreter from the lock.
+- **GPU occupancy moves; read `nvidia-smi` before every run rather than trusting a default.** The
+  Makefile defaults to `GPU=2` because that card was idle the day it was written, and a week later
+  it was the busiest. Every GPU command sets `CUDA_VISIBLE_DEVICES`; override with
+  `make GPU=0 ...`, or `GPUS="0 1"` for the sharded launchers.
+- **A tmux window started with `tmux new-window "cmd"` does not run a login shell, so it loses
+  whatever `~/.bashrc` exports — including `LD_LIBRARY_PATH`.** On a host where that variable pins
+  the userspace NVIDIA libraries to the version of the loaded kernel module, every process then
   dies instantly on `cudaGetDeviceCount() ... Error 803: system has unsupported display driver /
-  cuda driver combination`. That reads like a broken driver and is not — the identical command works
-  from any interactive shell, which is what makes it so misleading. Forward the variable explicitly
-  (`scripts/run_sun_aqsoldb_*.sh` do). Two further traps: a shard sent with `tmux send-keys` into an
-  `exec bash` window *does* source the profile and survives, so a sharded launch can come up
-  half-working; and a dead shard **looks alive from outside**, because its window falls back to
-  `exec bash`. Check the shard's row count, never `tmux ls`.
-- GNN runs are CUDA-nondeterministic (`index_select` / `index_add_`). Golden-diff exact values only
-  on the MLP path; verify GNN changes by record-schema identity + resume idempotency (a re-run
-  appends 0 lines).
+  cuda driver combination`. That reads like a broken driver and is not — the identical command
+  works from any interactive shell, which is what makes it so misleading. The launchers forward
+  the variable explicitly (`ENV_PREFIX` in `scripts/run_*.sh`). Two further traps: a shard sent
+  with `tmux send-keys` into an `exec bash` window *does* source the profile and survives, so a
+  sharded launch can come up half-working; and a dead shard **looks alive from outside**, because
+  its window falls back to `exec bash`. Check the shard's row count (`--status`), never `tmux ls`.
+- **The MLP path is bitwise deterministic on one GPU model and not across GPU models** (the same
+  cell re-trained on a different card stopped at epoch 17 against a recorded 24). GNN runs are
+  CUDA-nondeterministic outright (`index_select` / `index_add_`). Golden-diff exact values only on
+  the MLP path, on one host; verify GNN changes by record-schema identity + resume idempotency (a
+  re-run appends 0 lines).
+
+## Where the paper lives in this tree
+
+- `experiments/configs/*.yaml` and `scripts/*` are the paper's runs; `exploratory/` under each
+  holds the earlier studies (`experiments/configs/README.md`, `docs/README.md` index them).
+- `scripts/paper_journal/build_artifacts.py` turns `results/*.jsonl` into `artifacts/` (figures,
+  tables, `numbers.tex`). `make artifacts` / `make check-numbers` from the repo root.
+  `REPRODUCING.md` is the map from result file to command to figure.
+- The manuscript's LaTeX (`paper_journal/`) and an archived workshop submission (`paper/`,
+  `scripts/paper/`) are local and gitignored. `paper_journal/figures/generated` and
+  `tables/generated` are symlinks into `artifacts/`, so there is one copy of every artifact.
+- `scripts/prepare_deposit.py` must ship every file the builder reads;
+  `tests/test_deposit_covers_inputs.py` fails when it does not.
 
 ## The identity everything rests on
 
@@ -87,7 +92,7 @@ For MSE main loss, `∇_θ L_main = 2·r_main·∇_θ ŷ` with `r_main = ŷ − 
 cos(∇L_main, ∇L_aux)  ≡  sign(r_main) · g,        g := cos(∇ŷ, ∇L_aux)
 ```
 
-That is MolTTT's identity (`../MolTTT/molttt/analysis/alignment_mechanism.py`). When the aux task is
+That is MolTTT's identity (`molttt/analysis/alignment_mechanism.py` in that project). When the aux task is
 additionally a **scalar MSE regression**, `∇L_aux = 2·r_aux·∇ẑ` and `g` itself splits:
 
 ```
@@ -352,22 +357,21 @@ the only encoder whose default dropout is nonzero (0.25), and
 ## Conventions
 
 - **Copy-port, never cross-repo imports.** Every ported file opens with
-  `# Ported from <abs path> @ <date>. Divergences: ...`. This matches `../RxnTTT/CLAUDE.md` and
-  `../DistillShift/README.md`.
+  `# Ported from <path in the sibling project> @ <date>. Divergences: ...`, the convention the
+  sibling projects share.
 - **Measurement never mutates state.** Gradients are read with `torch.autograd.grad`, never
   `.backward()`, so `.grad` buffers and optimizer state are untouched. The measurement RNG is a fixed
   `np.random.default_rng(12345)` so probing cannot perturb run-to-run behaviour. Test 2 enforces both.
 - **An experiment is a config.** Add a YAML under `experiments/configs/`, not a new script.
 - **Hand-written LaTeX stays inside 100 columns**, the limit ruff already holds Python to.
-  `make -C paper_journal check-width` is the gate (in `verify`), `make fix-width` the fixer, and
-  `scripts/tex_width.py` takes any tree. It refills only a paragraph that overruns, so lines under
+  `make -C paper_journal check-width` is the gate (in `verify`, in the local manuscript tree),
+  `make fix-width` the fixer, and `scripts/tex_width.py` takes any tree. It refills only a paragraph that overruns, so lines under
   the limit keep the breaks their author chose, and it cannot change the typeset page: TeX reads an
   end-of-line as a space, so moving one is invisible -- verified by rebuilding both PDFs and
   diffing `pdftotext` (byte-identical). Anything line-sensitive -- a tabular row, a trailing `%`,
   a verbatim body, a `\newcommand` -- is reported and left alone, never quietly skipped. Note that
   `paper_journal/` is gitignored, so pre-commit's whitespace hooks never see these files; this is
-  what catches the drift instead. The `paper/` NeurIPS tree is NOT clean (59 lines) and is left
-  alone on purpose -- it is an archived submission.
+  what catches the drift instead.
 - **Records are append-only JSONL** via `harness.Checkpoint` with a `key_fields` dedup tuple. The
   on-disk record schema is an invariant — do not rename or reorder keys of an in-flight sweep.
   Different record shapes (per-bin, per-layer) go to **different files**, never one crammed builder.
