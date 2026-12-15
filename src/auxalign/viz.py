@@ -572,6 +572,8 @@ def save_publication_figure(
         # Not with_suffix(): a stem containing a dot ("fig_dmae_0.5") would have
         # its tail eaten. Append instead.
         out = path.with_name(f"{path.name}.{fmt}")
-        fig.savefig(out)
+        # No creation date in a PDF: with one, every rebuild rewrites every figure, and
+        # `git status artifacts/` after `make artifacts` can no longer say "nothing moved".
+        fig.savefig(out, **({"metadata": {"CreationDate": None}} if fmt == "pdf" else {}))
         written.append(out)
     return written

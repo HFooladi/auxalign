@@ -316,7 +316,7 @@ def main() -> int:
         "card for the nine endpoints: sources, licences, units, curation and splits.",
         "",
         "Verify this archive with `sha256sum -c MANIFEST.sha256`. To rebuild the paper's figures,",
-        "tables and numbers, copy the `*.jsonl` and `*.json` record files into the repository's",
+        "tables and numbers, copy the `*.jsonl`, `*.json` and `*.npz` files into the repository's",
         "`results/` directory and run `make artifacts` (REPRODUCING.md in the repository).",
         "",
         "## Files",

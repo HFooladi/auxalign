@@ -35,9 +35,11 @@ The raw datasets are in `data/raw/` and are part of the repository; nothing is d
    make check-numbers    # fails if numbers.tex does not match what the records produce
    ```
 
-`artifacts/` is committed, so `git diff artifacts/tables` after a build shows whether you obtained
-the paper's numbers. Only the `%% Built ...` line of `numbers.tex` should differ. The PNG figures
-are byte-reproducible; the PDFs carry a creation date.
+`artifacts/` is committed, so `git status artifacts/` after a build shows whether you obtained the
+paper's numbers and figures. Only the `%% Built ...` line of `numbers.tex` should differ: the
+tables are plain text, and the figures carry no timestamp. (A different matplotlib or font set can
+change a figure's bytes without changing what it shows; the tables and `numbers.tex` are the
+check that matters.)
 
 Before computing anything the builder checks its inputs and refuses a file that scored a capped
 test fold, a file whose main head was refit after training, or a pair of files whose jointly
