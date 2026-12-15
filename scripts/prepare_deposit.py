@@ -41,8 +41,11 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "src"))
 
-# Every record file an artifact in the paper reads. Kept in step with `INPUTS` in
-# scripts/paper_journal/build_artifacts.py, plus the `_bins` files that fig:failures needs.
+# Every record file an artifact in the paper reads, plus the SI agreement checks and the screens
+# that record how the recipe was chosen. It must cover `INPUTS` in
+# scripts/paper_journal/build_artifacts.py -- `tests/test_deposit_covers_inputs.py` fails when it
+# does not. Until 2026-12-15 nothing checked that, and nine files the builder read were missing
+# here, so the deposit could not have rebuilt the paper.
 RECORDS = [
     # Scored on the whole test fold (docs/13 §9, docs/14 §11): what the paper reports.
     ("results/paper_main_full.jsonl", "docs/13 run: five endpoints, 21,000 cells, whole test fold"),
@@ -85,6 +88,35 @@ RECORDS = [
     (
         "results/sun_split_mlp.jsonl",
         "split-point study across endpoints, <=256 test molecules per fold",
+    ),
+    # The descriptor-choice run of docs/17: nine endpoints x eight computable auxiliaries.
+    (
+        "results/paper_descriptors.jsonl",
+        "docs/17 run: nine endpoints x eight auxiliary descriptors",
+    ),
+    ("results/paper_descriptors_curves.jsonl", "...its per-epoch curves"),
+    (
+        "results/paper_descriptors_numbers.json",
+        "docs/17 statistics, written by scripts/paper_descriptor_results.py",
+    ),
+    # The gain against the number of adaptation steps, all nine endpoints.
+    ("results/paper_steps.jsonl", "adaptation-steps run, K in {1, 3, 10, 30, 100}, nine endpoints"),
+    # The AqSolDB models of the recipe files above, adaptation scored on the VALIDATION fold.
+    ("results/sun_aqsoldb_val_grid.jsonl", "recipe grid scored on the validation fold (selection)"),
+    ("results/sun_aqsoldb_val_recipe.jsonl", "recipe axes scored on the validation fold"),
+    # Label-free or descriptive quantities the figures read, precomputed because each costs minutes.
+    ("results/split_stats.jsonl", "train/test distance per fold, from `auxalign split-stats`"),
+    (
+        "results/descriptor_dominance.json",
+        "|r(descriptor, label)| per endpoint, from scripts/descriptor_axis.py",
+    ),
+    (
+        "results/invariance_folds.json",
+        "per-fold correlation axis and matched nulls, from scripts/invariance_axis.py",
+    ),
+    (
+        "results/dependence_axis.json",
+        "non-linear dependence per endpoint x descriptor, from scripts/dependence_axis.py",
     ),
 ]
 
@@ -280,7 +312,9 @@ def main() -> int:
         "`scripts/paper_journal/build_artifacts.py` in that repository. `DATASETS.md` is the data",
         "card for the nine endpoints: sources, licences, units, curation and splits.",
         "",
-        "Verify this archive with `sha256sum -c MANIFEST.sha256`.",
+        "Verify this archive with `sha256sum -c MANIFEST.sha256`. To rebuild the paper's figures,",
+        "tables and numbers, copy the `*.jsonl` and `*.json` record files into the repository's",
+        "`results/` directory and run `make artifacts` (REPRODUCING.md in the repository).",
         "",
         "## Files",
         "",
@@ -334,7 +368,7 @@ def main() -> int:
         "Each line of a `*.jsonl` is one measurement: an (endpoint, split, seed, architecture,",
         "regime, aux weight, aux task, TTT arm, steps, learning rate) cell with its unadapted and",
         "adapted MAE, the per-sample alignment statistics, the auxiliary-loss floor, and the",
-        "clustered interval. The key fields are documented in the repository's `CLAUDE.md`.",
+        "clustered interval. The fields are documented in the repository's `docs/record_schema.md`.",
     ]
     (out / "README.md").write_text("\n".join(readme) + "\n")
 
