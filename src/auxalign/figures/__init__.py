@@ -45,6 +45,9 @@ from .chemical_space import (
     split_space,
 )
 from .common import (
+    C_ALT,
+    C_AUX,
+    C_NULL,
     CLOGP_DOMINANCE,
     CLOGP_DOMINANCE_RAW,
     HEADLINE_ENDPOINT,
@@ -99,6 +102,9 @@ from .supplementary import (
 )
 
 __all__ = [
+    "C_ALT",
+    "C_AUX",
+    "C_NULL",
     "ADAPTED_SET_LABEL",
     "ALL_SPLITS",
     "AUX_SHORT",

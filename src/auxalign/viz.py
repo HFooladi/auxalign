@@ -40,6 +40,7 @@ tuned for a dark chart surface.
 from __future__ import annotations
 
 import shutil
+import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -69,6 +70,15 @@ CATEGORICAL_COLORS: list[str] = [
 # Deliberately NOT part of the categorical set - a zero-chroma gray reads as
 # "no category" and must never stand in for a series.
 NEUTRAL = "#666666"
+
+# The smallest type a paper figure may carry. Springer Nature asks for lettering no smaller than
+# 6 pt at final size, and every figure is drawn at its printed width, so a point here is a point on
+# the page. `tests/test_figure_style.py` holds the paper's figures to it.
+MIN_FONT_PT = 6.0
+#: Annotations, direct labels and dense tick labels: the floor itself.
+SMALL_PT = MIN_FONT_PT
+#: Panel letters (a, b, c), one size in every figure.
+PANEL_LETTER_PT = 8.0
 
 # Signed quantities (e.g. dMAE, where negative = TTT helped). Two hues plus a
 # neutral midpoint - never a hue at the middle.
@@ -566,6 +576,16 @@ def save_publication_figure(
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    true_minus_ticks(fig)
+    # matplotlib stores "standard" as None.
+    if plt.rcParams["savefig.bbox"] in (None, "standard"):
+        lost = offcanvas_text(fig)
+        if lost:
+            warnings.warn(
+                f"{path.name}: text outside the canvas will be cut off in print: {lost}",
+                OffCanvasText,
+                stacklevel=2,
+            )
 
     written = []
     for fmt in formats:
@@ -577,3 +597,149 @@ def save_publication_figure(
         fig.savefig(out, **({"metadata": {"CreationDate": None}} if fmt == "pdf" else {}))
         written.append(out)
     return written
+
+
+# ---------------------------------------------------------------------------
+# Typography helpers shared by every paper figure
+# ---------------------------------------------------------------------------
+
+
+def minus(text: str) -> str:
+    """`text` with every ASCII hyphen-minus that stands for a sign set as a true minus.
+
+    CMU Serif carries no U+2212 (checked against the font's cmap), so a negative number set as
+    plain text prints a hyphen, which is visibly shorter than the minus mathtext draws in the
+    annotation beside it. Wrapping just the sign in math mode takes the glyph from Computer
+    Modern's symbol font while the digits stay in the text face, so the two cannot drift apart.
+
+    Only a hyphen directly before a digit or a decimal point is a sign; "HLM-AZ" and "MDR1-MDCK"
+    are left alone, as is anything already inside a math span.
+    """
+    import re
+
+    parts = re.split(r"(\$[^$]*\$)", text)
+    return "".join(
+        part if part.startswith("$") else re.sub(r"(?<![\w)])-(?=[\d.])", "$-$", part)
+        for part in parts
+    )
+
+
+def true_minus_ticks(fig: Figure) -> None:
+    """Make every numeric tick label of `fig` print a true minus sign.
+
+    Applied at save time by :func:`save_publication_figure`, to the scalar formatters only: a log
+    axis already formats through mathtext, and a fixed or function formatter is text its author
+    chose (pass that through :func:`minus`). Acts only in a context that has switched
+    `axes.unicode_minus` off, which is how a context says its text face has no U+2212.
+    """
+    from matplotlib.ticker import ScalarFormatter
+
+    if plt.rcParams["axes.unicode_minus"] or plt.rcParams["text.usetex"]:
+        return
+    for ax in fig.axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            fmt = axis.get_major_formatter()
+            if isinstance(fmt, ScalarFormatter):
+                # An instance attribute, shadowing the static method the formatter calls on
+                # itself; the formatter keeps its locator, offset and every other piece of state.
+                fmt.fix_minus = lambda s: s.replace("-", "$-$")
+
+
+def categorical_axis(ax: Axes, which: str = "y", *, ticks: bool = False) -> None:
+    """Mark an axis as categorical: no minor ticks, and by default no tick marks at all.
+
+    The house style turns minor ticks on everywhere, which is right for a measured scale and
+    meaningless between two category rows.
+    """
+    for name in which:
+        ax.tick_params(axis=name, which="minor", length=0)
+        if not ticks:
+            ax.tick_params(axis=name, which="major", length=0)
+        getattr(ax, f"{name}axis").set_minor_locator(mpl.ticker.NullLocator())
+
+
+def round_ticks(ax: Axes, which: str = "y", nbins: int = 5) -> None:
+    """Major ticks on 1-2-5 steps, so an axis never reads 2.5, 7.5, 12.5."""
+    from matplotlib.ticker import MaxNLocator
+
+    for name in which:
+        getattr(ax, f"{name}axis").set_major_locator(MaxNLocator(nbins=nbins, steps=[1, 2, 5, 10]))
+
+
+def panel_label(ax: Axes, letter: str, *, dx: float = -22.0, dy: float = 5.0) -> None:
+    """A bold panel letter at a fixed offset, in points, from the axes' top-left corner.
+
+    In points rather than in figure fractions, which is what the figures used before: a fraction
+    of the figure is a different distance in every figure, so the letters sat at a different place
+    in each and ran into the title wherever a panel was narrow. `dx` is negative to hang the letter
+    over the y tick labels; pass a smaller magnitude for a panel that has none.
+    """
+    from matplotlib.transforms import ScaledTranslation
+
+    fig = ax.figure
+    ax.text(
+        0.0,
+        1.0,
+        letter,
+        transform=ax.transAxes + ScaledTranslation(dx / 72.0, dy / 72.0, fig.dpi_scale_trans),
+        fontsize=PANEL_LETTER_PT,
+        fontweight="bold",
+        ha="left",
+        va="bottom",
+        gid="panel-letter",
+    )
+
+
+def tint(color: str, amount: float) -> str:
+    """`color` mixed toward white: `amount` 0 returns it unchanged, 1 returns white.
+
+    An OPAQUE pale fill, for where a translucent one would let gridlines and tick marks show
+    through the mark (a histogram bar, a heat-map cell).
+    """
+    r, g, b = mcolors.to_rgb(color)
+    return mcolors.to_hex((r + (1 - r) * amount, g + (1 - g) * amount, b + (1 - b) * amount))
+
+
+class OffCanvasText(UserWarning):
+    """Some text of a figure lies outside its canvas and will be cut off when saved."""
+
+
+def offcanvas_text(fig: Figure, tol_pt: float = 0.5) -> list[str]:
+    """The visible, non-empty text of `fig` whose ink leaves the canvas by more than `tol_pt`.
+
+    A venue context saves at exactly `figsize` (`savefig.bbox = "standard"`), so anything past
+    the edge is silently cropped rather than the page growing to hold it. Text clipped to its own
+    axes is skipped: that is cropped by design and at the axes, not at the page.
+    """
+    from matplotlib.text import Text
+
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    width, height = fig.bbox.width, fig.bbox.height
+    tol = tol_pt * fig.dpi / 72.0
+    # Every axis keeps label artists for ticks that are outside its view limits and are never
+    # drawn; their stale positions can be anywhere. Only the ticks an axis actually draws count.
+    undrawn = set()
+    for ax in fig.axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            lo, hi = sorted(axis.get_view_interval())
+            pad = 1e-9 * max(1.0, abs(hi - lo))
+            # Read, never recomputed: asking the axis to update its ticks here would move them.
+            for t in (*axis.majorTicks, *axis.minorTicks):
+                if not lo - pad <= t.get_loc() <= hi + pad:
+                    undrawn.update((id(t.label1), id(t.label2)))
+    lost = []
+    for artist in fig.findobj(Text):
+        if not artist.get_visible() or not artist.get_text().strip() or id(artist) in undrawn:
+            continue
+        # A hidden axes hides its children without marking them invisible.
+        if artist.axes is not None and not artist.axes.get_visible():
+            continue
+        if artist.get_clip_on() and artist.axes is not None and artist.get_clip_box() is not None:
+            continue
+        box = artist.get_window_extent(renderer)
+        if box.width == 0 or box.height == 0:
+            continue
+        if box.x0 < -tol or box.y0 < -tol or box.x1 > width + tol or box.y1 > height + tol:
+            lost.append(artist.get_text())
+    return lost

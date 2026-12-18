@@ -11,6 +11,7 @@ from ..viz import (
     CATEGORICAL_COLORS,
     NEUTRAL,
     figure_size,
+    panel_label,
     save_publication_figure,
     style_context,
 )
@@ -203,7 +204,7 @@ def _shift_direction_cue(ax):
         textcoords="offset points",
         ha="center",
         va="top",
-        fontsize=5.0,
+        fontsize=6.0,
         color=NEUTRAL,
         annotation_clip=False,
     )
@@ -252,7 +253,7 @@ def fig_split_separation(
     emb, finite = space["emb"], space["finite"]
 
     with style_context(context):
-        fig = plt.figure(figsize=figure_size(context, width="text", height=4.75))
+        fig = plt.figure(figsize=figure_size(context, width="text", height=4.6))
         outer = GridSpec(
             3,
             1,
@@ -267,7 +268,7 @@ def fig_split_separation(
             left=0.085,
             # Not 0.985: (f) carries its source-group labels outside its right spine.
             right=0.935,
-            top=0.90,
+            top=0.925,
             # Not 0.105: (f)'s x-label gained the direction cue, which is a second line.
             bottom=0.145,
         )
@@ -376,27 +377,29 @@ def fig_split_separation(
                 linestyle=(0, (2.5, 1.5)),
                 zorder=3,
             )
-        # Label each curve at its own peak rather than adding a legend box, which in a panel this
-        # small would cover the distributions it explains.
-        for sp in splits:
-            v = space[f"sim_{sp}"]
-            dens, _ = np.histogram(v, bins=bins, density=True)
-            k = int(np.argmax(dens))
+        # The three names stacked in the empty upper right, each in its curve's colour and in the
+        # order the curves peak from left to right. They used to sit on the peaks themselves,
+        # where two of the three were crossed by a median line and by a neighbouring curve; no
+        # halo rescues a label from a line of its own colour. No frame and no swatch: the colour
+        # of the word is the key, as in (f).
+        peak = {
+            sp: float(centers[int(np.argmax(np.histogram(space[f"sim_{sp}"], bins)[0]))])
+            for sp in splits
+        }
+        for i, sp in enumerate(sorted(splits, key=peak.__getitem__)):
             axd.annotate(
                 SPLIT_LABEL[sp],
-                xy=(centers[k], dens[k]),
-                xytext=(0, 2.5),
+                xy=(0.985, 0.97),
+                xycoords="axes fraction",
+                xytext=(0, -7.6 * i),
                 textcoords="offset points",
-                fontsize=5.2,
+                fontsize=6.0,
                 color=SPLIT_COLOR[sp],
-                ha="center",
-                va="bottom",
-                # A halo, not a legend box: the curves cross where the labels sit, and without it
-                # the scaffold label reads as struck through by its own line.
-                path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
+                ha="right",
+                va="top",
             )
         axd.set_xlim(0.08, 0.88)
-        axd.margins(y=0.14)
+        axd.margins(y=0.06)
         axd.set_title(
             f"{PRETTY_SHORT.get(endpoint, endpoint)}, five seeds pooled", fontsize=6.4, pad=3
         )
@@ -405,7 +408,7 @@ def fig_split_separation(
         axd.set_xlabel("Train–test similarity", fontsize=6.2)
         _shift_direction_cue(axd)
         axd.set_ylabel("Test molecules (density)", fontsize=6.2)
-        axd.tick_params(labelsize=5.8)
+        axd.tick_params(labelsize=6.0)
         axd.tick_params(axis="y", which="both", length=0)
         axd.set_yticks([])
         # The journal context turns the grid on at alpha 0.3 for every axes; (f) overrides it to a
@@ -450,14 +453,14 @@ def fig_split_separation(
                     zorder=2,
                 )
         axe.set_yticks(ys)
-        axe.set_yticklabels([PRETTY_SHORT.get(e, e) for e in order], fontsize=5.8)
+        axe.set_yticklabels([PRETTY_SHORT.get(e, e) for e in order], fontsize=6.0)
         # Headroom at the top for the split labels on the first row, which would otherwise be set
         # into the title. The bottom pad is unchanged.
         axe.set_ylim(-0.8, len(order) + 0.45)
         axe.set_title("All nine endpoints", fontsize=6.4, pad=3)
         axe.set_xlabel("Train–test similarity (mean over five seeds)", fontsize=6.2)
         _shift_direction_cue(axe)
-        axe.tick_params(axis="x", labelsize=5.8)
+        axe.tick_params(axis="x", labelsize=6.0)
         axe.tick_params(axis="y", which="both", length=0)
         axe.grid(axis="x", linewidth=0.4, color="#E8E8E8", zorder=0)
         axe.set_axisbelow(True)
@@ -467,15 +470,18 @@ def fig_split_separation(
         # curves. A legend would have to go inside the axes, where it would sit on the data, or
         # above it, where it would displace the title.
         top = order[0]
+        # The leftmost label ends just past its marker instead of being centred on it: centred,
+        # it ran into the next label wherever two splits' means are close (they are, on AqSolDB).
+        leftmost = min(splits, key=lambda sp: by[(top, sp)]["sim_topk_mean"])
         for sp in splits:
             axe.annotate(
                 SPLIT_LABEL[sp],
                 xy=(by[(top, sp)]["sim_topk_mean"], ys[0]),
-                xytext=(0, 5.5),
+                xytext=(9 if sp == leftmost else 0, 5.5),
                 textcoords="offset points",
-                fontsize=5.2,
+                fontsize=6.0,
                 color=SPLIT_COLOR[sp],
-                ha="center",
+                ha="right" if sp == leftmost else "center",
                 va="bottom",
                 path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
             )
@@ -510,7 +516,7 @@ def fig_split_separation(
                     0.5 * (lo_y + hi_y),
                     label,
                     transform=blend,
-                    fontsize=5.4,
+                    fontsize=6.0,
                     color=NEUTRAL,
                     ha="center",
                     va="center",
@@ -534,7 +540,10 @@ def fig_split_separation(
         for gi, title in dict((g, t) for _, g, t in mol_axes).items():
             boxes = [a.get_position() for a, g, _ in mol_axes if g == gi]
             x0, x1 = min(b.x0 for b in boxes), max(b.x1 for b in boxes)
-            ytop = max(b.y1 for b in boxes)
+            # ONE height for both headings, the top of the tallest depiction in the whole row.
+            # Taken per group, the two rules sat at different heights (the held-out structures
+            # are flatter), which read as a misprint.
+            ytop = max(a.get_position().y1 for a, _, _ in mol_axes)
             colour = SPLIT_COLOR["umap"] if gi else NEUTRAL
             fig.add_artist(
                 mlines.Line2D([x0, x1], [ytop + 0.012] * 2, color=colour, linewidth=0.6, alpha=0.55)
@@ -553,16 +562,7 @@ def fig_split_separation(
         first_mol = [a for a, g, _ in mol_axes if g == 0][:1]
         lettered += [*first_mol, axd, axe]
         for ax, letter in zip(lettered, "abcdef"[: len(lettered)], strict=True):
-            bb = ax.get_position()
-            fig.text(
-                bb.x0 - 0.028,
-                bb.y1 + 0.028,
-                letter,
-                fontsize=7.5,
-                fontweight="bold",
-                va="bottom",
-                ha="left",
-            )
+            panel_label(ax, letter, dx=-10.0, dy=9.0)
 
         # The one place this figure departs from the venue context, and only for the rasterized
         # scatter: vector text and lines are unaffected, the physical size is unchanged, and

@@ -12,11 +12,17 @@ from ..stats.pooled import _trunk_key, divergent
 from ..viz import (
     CATEGORICAL_COLORS,
     NEUTRAL,
+    categorical_axis,
     figure_size,
+    panel_label,
+    round_ticks,
     save_publication_figure,
     style_context,
 )
 from .common import (
+    C_ALT,
+    C_AUX,
+    C_NULL,
     CLOGP_DOMINANCE,
     PRETTY,
     SHIFTED,
@@ -51,7 +57,7 @@ EP_SHORT = {
     "lipophilicity": "Lipophilicity",
     "solubility_fang": "Kinetic sol.",
     "caco2_wang": "Caco-2",
-    "ld50_zhu": "LD50",
+    "ld50_zhu": "LD$_{50}$",
     # As in `PRETTY_SHORT`: tab:endpoints' labels, checked against it at build time.
     "clearance_microsome": "HLM-AZ",
     "mdr1_er_fang": "MDR1-MDCK",
@@ -194,7 +200,7 @@ def fig_descriptor_choice(data: dict, outdir: str | Path, *, context: str = "jou
     for c in cells:
         by_ep[c["endpoint"]].append(c)
 
-    C_CLOGP = CATEGORICAL_COLORS[0]
+    C_CLOGP = C_AUX
     C_OTHER = CATEGORICAL_COLORS[1]
 
     with style_context(context):
@@ -239,35 +245,44 @@ def fig_descriptor_choice(data: dict, outdir: str | Path, *, context: str = "jou
             # best auxiliary instead -- the one the argument is about. Never a label per point.
             best = max(rows, key=lambda c: c["gain"])
             if best["aux"] != "clogp":
+                # Centred above the TOP of its interval. Set to the left of the marker it ran off
+                # the panel wherever the best descriptor was a weakly correlated one (on LD50 it
+                # was printed across the y axis), and beside the marker it crossed a neighbour's
+                # error bar.
                 ax.annotate(
                     AUX_SHORT.get(best["aux"], best["aux"]),
-                    (best["r_train"], best["gain"]),
+                    (best["r_train"], best["hi"]),
                     textcoords="offset points",
-                    xytext=(-4, 5),
-                    ha="right",
+                    xytext=(0, 2.5),
+                    ha="center",
+                    va="bottom",
                     fontsize=6.4,
                     color=C_OTHER,
-                    # The best descriptor often sits at the panel's right edge, where the default
-                    # clipping cuts its label in half (it did, on Caco-2).
                     annotation_clip=False,
                 )
             rho = data.get("rho_fold", {}).get(e, float("nan"))
             name = EP_SHORT.get(e, PRETTY.get(e, e).replace("\n", " "))
+            # The statistic is wholly in math mode, so it is set in one weight under the bold name
+            # (it used to be a regular rho beside bold digits) and its sign is a true minus.
             ax.set_title(
-                f"{name}\n$\\rho$ = {rho:+.2f}" if np.isfinite(rho) else name,
+                f"{name}\n$\\rho = {rho:+.2f}$" if np.isfinite(rho) else name,
                 fontsize=7.4,
                 pad=2.5,
                 linespacing=1.25,
             )
             ax.tick_params(labelsize=6.6)
-            ax.margins(x=0.1, y=0.16)
+            ax.margins(x=0.1, y=0.2)
+            round_ticks(ax, "y", nbins=5)
 
         # One shared label per axis rather than three identical copies: the repetition adds no
         # information, and the rightmost column's copy overflows the figure edge at this width.
         fig.supxlabel(
-            "$|r|$ between the auxiliary and the label, on the train fold", fontsize=7.6, y=0.028
+            "$|r|$ between the auxiliary and the label, on the train fold",
+            fontsize=7.6,
+            y=0.028,
+            fontweight="bold",
         )
-        fig.supylabel("TTT gain (% of test MAE)", fontsize=7.6, x=0.016)
+        fig.supylabel("TTT gain (% of test MAE)", fontsize=7.6, x=0.016, fontweight="bold")
 
         handles = [
             Line2D([], [], marker="s", color="none", mfc=C_CLOGP, mec=C_CLOGP, ms=6, label="cLogP"),
@@ -366,8 +381,6 @@ def fig_health(data: dict, outdir: str | Path, *, context: str = "journal"):
     eps = data["epochs"]
     if not eps:
         raise ValueError("no epochs common to both objectives -- nothing to draw")
-    C_AUX, C_NULL = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
-
     with style_context(context):
         fig, (ax_tr, ax_va) = plt.subplots(
             1, 2, figsize=figure_size(context, width="text", height=2.5), sharey=True
@@ -426,7 +439,28 @@ def fig_health(data: dict, outdir: str | Path, *, context: str = "journal"):
                     fontsize=6.6,
                     color=color,
                 )
-        ax_tr.legend(frameon=False, fontsize=7.4, loc="center right")
+        # Each curve named where the two are furthest apart -- the validation panel -- instead of
+        # in a legend box that sat in the middle of the training panel. On the training panel the
+        # two curves end within 0.05 of each other, which is the point of that panel and leaves
+        # no room for two labels.
+        for aux, label in (("clogp", "cLogP"), ("null_random", "random target")):
+            s = data.get(f"{aux}|val")
+            if s:
+                ax_va.annotate(
+                    label,
+                    # Above the band over the last quarter of training, not above its early peak.
+                    (eps[-1], max(s["hi"][-max(1, len(eps) // 4) :])),
+                    textcoords="offset points",
+                    xytext=(0, 3),
+                    ha="right",
+                    va="bottom",
+                    fontsize=7.4,
+                    color=C_AUX if aux == "clogp" else C_NULL,
+                )
+        top = max(max(s["hi"]) for k, s in data.items() if "|" in k)
+        ax_tr.set_ylim(top=top * 1.13)
+        panel_label(ax_tr, "a")
+        panel_label(ax_va, "b", dx=-6.0)
         paths = save_publication_figure(fig, Path(outdir) / "fig_health")
         plt.close(fig)
     return paths
@@ -587,41 +621,47 @@ def fig_recipe(data: dict, outdir: str | Path, *, context: str = "journal"):
 
     axes_data = data["axes"]
     ys = np.arange(len(axes_data))[::-1]
-    C_PT, C_BEST = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+    # The best value of a setting in the paper's highlight colour and the rest neutral, so the
+    # eye goes to one marker per row. Blue-on-vermillion (as this was) gave both equal weight and
+    # spent the two strongest hues on "best" and "not best".
+    C_PT, C_BEST = C_ALT, C_AUX
 
     with style_context(context):
         fig, ax = plt.subplots(
-            figsize=figure_size(context, width="text", height=0.46 * len(axes_data) + 1.0)
+            figsize=figure_size(context, width="text", height=0.42 * len(axes_data) + 0.62)
         )
-        fig.subplots_adjust(left=0.30, right=0.965, top=0.9, bottom=0.155)
+        fig.subplots_adjust(left=0.30, right=0.965, top=0.985, bottom=0.135)
 
         if np.isfinite(data["floor"]):
             ax.axvline(data["floor"], color=NEUTRAL, linestyle=(0, (1, 2)), linewidth=1.1, zorder=1)
         for y, a in zip(ys, axes_data, strict=True):
             gains = [v["gain"] for v in a["values"]]
-            ax.plot(
-                [min(gains), max(gains)], [y, y], color=NEUTRAL, linewidth=1.0, alpha=0.55, zorder=2
-            )
-            for v in a["values"]:
+            # One thin track per value, stacked inside the row in order of gain (`values` is
+            # sorted ascending, so the best is the top track). Drawn on a single line the
+            # intervals of up to five values overprinted one another and none could be read.
+            n_v = len(a["values"])
+            dys = np.linspace(-0.19, 0.19, n_v) if n_v > 1 else [0.0]
+            for v, dy in zip(a["values"], dys, strict=True):
                 is_best = v["gain"] == max(gains)
+                yy = y + dy
                 if np.isfinite(v.get("lo", np.nan)):
                     ax.plot(
                         [v["lo"], v["hi"]],
-                        [y, y],
+                        [yy, yy],
                         color=C_BEST if is_best else C_PT,
-                        linewidth=1.5 if is_best else 1.0,
-                        alpha=0.75,
+                        linewidth=1.3 if is_best else 0.8,
+                        alpha=1.0 if is_best else 0.7,
                         solid_capstyle="butt",
                         zorder=3,
                     )
                 ax.plot(
                     v["gain"],
-                    y,
+                    yy,
                     marker="o",
-                    ms=7.0 if is_best else 5.0,
+                    ms=5.0 if is_best else 3.8,
                     mfc=C_BEST if is_best else "white",
                     mec=C_BEST if is_best else C_PT,
-                    mew=1.3,
+                    mew=1.0,
                     zorder=5 if is_best else 4,
                 )
             # Only the extremes are labelled: a label on every value turns seven rows into a wall
@@ -631,20 +671,22 @@ def fig_recipe(data: dict, outdir: str | Path, *, context: str = "journal"):
             # through by them (it was).
             ax.annotate(
                 ADAPTED_SET_LABEL.get(a["best"], a["best"]),
-                (max(gains), y),
+                (max(gains), y + dys[-1]),
                 textcoords="offset points",
-                xytext=(0, 7),
+                xytext=(0, 4.5),
                 ha="center",
+                va="bottom",
                 fontsize=6.6,
                 color=C_BEST,
                 annotation_clip=False,
             )
             ax.annotate(
                 ADAPTED_SET_LABEL.get(a["worst"], a["worst"]),
-                (min(gains), y),
+                (min(gains), y + dys[0]),
                 textcoords="offset points",
-                xytext=(0, -12),
+                xytext=(0, -4.5),
                 ha="center",
+                va="top",
                 fontsize=6.6,
                 color=C_PT,
                 annotation_clip=False,
@@ -653,10 +695,16 @@ def fig_recipe(data: dict, outdir: str | Path, *, context: str = "journal"):
         ax.set_yticklabels([a["label"] for a in axes_data], fontsize=7.8)
         ax.set_xlabel("Mean reduction in test MAE from adaptation (%)", fontsize=7.8)
         ax.tick_params(axis="x", labelsize=7.2)
-        ax.margins(x=0.1, y=0.16)
+        ax.set_ylim(ys.min() - 0.78, ys.max() + 0.62)
+        ax.margins(x=0.1)
+        categorical_axis(ax, "y")
+        ax.grid(axis="y", visible=False)
+        # A hairline between rows, since each row is now a small stack of tracks.
+        for y in ys[1:]:
+            ax.axhline(y + 0.5, color="#E6E6E6", linewidth=0.4, zorder=0)
         ax.annotate(
             "random-target\nfloor",
-            (data["floor"], ys[0] + 0.42),
+            (data["floor"], ys[0] + 0.36),
             textcoords="offset points",
             xytext=(3, 0),
             va="center",
@@ -692,8 +740,11 @@ def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
 
     pts = data["points"]
     groups = data["groups"]
-    C_TDC, C_BIO = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[2]
-    C_R, C_LEARN = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+    # (a) separates its two groups by SHAPE and FILL in one neutral ink, so the two hues of (b)
+    # mean one thing each in this figure. Blue used to be both "TDC" in (a) and "|r| with cLogP"
+    # in (b), which are unrelated.
+    C_TDC = C_BIO = "#3A3A3A"
+    C_R, C_LEARN = C_AUX, CATEGORICAL_COLORS[1]
 
     with style_context(context):
         fig, (ax_a, ax_b) = plt.subplots(
@@ -709,18 +760,25 @@ def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
                 p["learn"],
                 p["gain"],
                 marker="s" if bio else "o",
-                ms=6.0,
+                ms=4.2 if bio else 4.6,
                 mfc=C_BIO if bio else "white",
                 mec=C_BIO if bio else C_TDC,
-                mew=1.4,
+                mew=1.1,
                 zorder=3,
             )
         ax_a.set_xlabel("Learnability: % better than a train-mean predictor", fontsize=7.4)
         ax_a.set_ylabel("TTT gain (% of test MAE)", fontsize=7.4)
-        ax_a.set_title(
-            f"Gain vs. learnability  ($\\rho$ = {groups['nine']['learn_gain']:+.2f})",
-            fontsize=8.0,
-            pad=3.5,
+        ax_a.set_title("Gain vs. learnability", fontsize=8.0, pad=3.5)
+        # The statistic inside the panel, as every other figure sets it, rather than in the bold
+        # title where the rho was regular and its digits bold.
+        ax_a.annotate(
+            f"$\\rho = {groups['nine']['learn_gain']:+.2f}$",
+            xy=(0.04, 0.96),
+            xycoords="axes fraction",
+            fontsize=7.0,
+            color=NEUTRAL,
+            ha="left",
+            va="top",
         )
         ax_a.tick_params(labelsize=7.0)
         ax_a.margins(0.13)
@@ -735,8 +793,8 @@ def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
                     color="none",
                     mfc="white",
                     mec=C_TDC,
-                    mew=1.4,
-                    ms=6,
+                    mew=1.1,
+                    ms=4.6,
                     label="TDC / public",
                 ),
                 Line2D(
@@ -746,15 +804,17 @@ def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
                     color="none",
                     mfc=C_BIO,
                     mec=C_BIO,
-                    ms=6,
+                    ms=4.2,
                     label="Biogen (one compound set)",
                 ),
             ],
             frameon=False,
             fontsize=7.0,
             ncol=2,
-            loc="upper center",
-            bbox_to_anchor=(0.30, 1.015),
+            loc="upper left",
+            bbox_to_anchor=(0.085, 1.015),
+            handletextpad=0.3,
+            columnspacing=1.5,
         )
 
         # ---- (b) the two predictors' rank correlations, per endpoint group ------------------- #
@@ -774,8 +834,8 @@ def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
                 alpha=0.5,
                 zorder=2,
             )
-            ax_b.plot(i - 0.13, g["r_gain"], "o", ms=7, mfc=C_R, mec=C_R, zorder=4)
-            ax_b.plot(i + 0.13, g["learn_gain"], "D", ms=6, mfc=C_LEARN, mec=C_LEARN, zorder=4)
+            ax_b.plot(i - 0.13, g["r_gain"], "o", ms=5, mfc=C_R, mec=C_R, zorder=4)
+            ax_b.plot(i + 0.13, g["learn_gain"], "D", ms=4.2, mfc=C_LEARN, mec=C_LEARN, zorder=4)
         ax_b.axhline(0.0, color=NEUTRAL, linewidth=0.9, zorder=1)
         ax_b.set_xticks(xs)
         ax_b.set_xticklabels([lab for _k, lab in order], fontsize=7.0, linespacing=1.2)
@@ -792,7 +852,7 @@ def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
                     color="none",
                     mfc=C_R,
                     mec=C_R,
-                    ms=6.5,
+                    ms=5,
                     label="$|r|$ with cLogP",
                 ),
                 Line2D(
@@ -802,7 +862,7 @@ def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
                     color="none",
                     mfc=C_LEARN,
                     mec=C_LEARN,
-                    ms=5.5,
+                    ms=4.2,
                     label="learnability",
                 ),
             ],
@@ -810,6 +870,9 @@ def fig_confound(data: dict, outdir: str | Path, *, context: str = "journal"):
             fontsize=6.8,
             loc="lower left",
         )
+        categorical_axis(ax_b, "x", ticks=True)
+        panel_label(ax_a, "a")
+        panel_label(ax_b, "b")
         paths = save_publication_figure(fig, Path(outdir) / "fig_confound")
         plt.close(fig)
     return paths

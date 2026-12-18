@@ -13,8 +13,11 @@ from ..viz import (
     CATEGORICAL_COLORS,
     NEUTRAL,
     figure_size,
+    panel_label,
+    round_ticks,
     save_publication_figure,
     style_context,
+    tint,
 )
 from .chemical_space import (
     SPLIT_COLOR,
@@ -255,10 +258,10 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
                 )
 
         axa.set_yticks(ys)
-        axa.set_yticklabels([PRETTY_SHORT.get(e, e) for e in order], fontsize=5.9)
+        axa.set_yticklabels([PRETTY_SHORT.get(e, e) for e in order], fontsize=6.0)
         axa.set_ylim(-0.75, len(order) - 0.25)
         axa.set_xlabel("Test MAE reduction vs. no joint training (%)", fontsize=6.3)
-        axa.tick_params(axis="x", labelsize=5.8)
+        axa.tick_params(axis="x", labelsize=6.0)
         axa.tick_params(axis="y", which="both", length=0)
         axa.grid(axis="x", linewidth=0.4, color="#EFEFEF", zorder=0)
         axa.set_axisbelow(True)
@@ -298,7 +301,7 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
                     rf"$\rho = {rho.statistic:+.2f}$" + ("" if rho.pvalue < 0.05 else ", n.s."),
                     xy=(0.03, 0.97) if key != "joint" else (0.97, 0.03),
                     xycoords="axes fraction",
-                    fontsize=5.3,
+                    fontsize=6.0,
                     color=color,
                     ha="left" if key != "joint" else "right",
                     va="top" if key != "joint" else "bottom",
@@ -307,7 +310,7 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
             # Headroom top and bottom: without it the lowest joint-training points sit on the
             # spine and the topmost markers touch the frame.
             ax.margins(x=0.06, y=0.20)
-            ax.tick_params(labelsize=5.8)
+            ax.tick_params(labelsize=6.0)
             ax.grid(linewidth=0.4, color="#EFEFEF", zorder=0)
             ax.set_axisbelow(True)
             ax.spines[["top", "right"]].set_visible(False)
@@ -315,6 +318,8 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
         axc.axhline(0.5, color="#9A9A9A", linewidth=0.8, zorder=1)
         axc.set_xlabel(r"$|r_{\mathrm{cLogP}}|$, auxiliary task vs. label", fontsize=6.3)
         axb.set_xticklabels([])
+        # 0, 5, 10 rather than the 2.5-step ladder the default locator picks for this range.
+        round_ticks(axb, "y", nbins=4)
 
         handles = [
             Line2D(
@@ -356,22 +361,12 @@ def fig_headline_compare(rows_by_encoder: dict, outdir: str | Path, *, context: 
             bbox_to_anchor=(0.135, 0.995),
             ncol=3,
             frameon=False,
-            fontsize=5.9,
+            fontsize=6.0,
             handletextpad=0.3,
             columnspacing=1.5,
         )
-        fig.canvas.draw()
         for ax, letter in zip([axa, axb, axc], ["a", "b", "c"], strict=True):
-            bb = ax.get_position()
-            fig.text(
-                bb.x0 - 0.045,
-                bb.y1 + 0.022,
-                letter,
-                fontsize=7.5,
-                fontweight="bold",
-                va="bottom",
-                ha="left",
-            )
+            panel_label(ax, letter)
 
         paths = save_publication_figure(fig, Path(outdir) / "fig_headline_compare")
         plt.close(fig)
@@ -520,7 +515,7 @@ def fig_alignment_predicts(rows, outdir: str | Path, *, context: str = "journal"
             f"$r = {fit.rvalue:+.2f}$\n" + rf"inner product: $r = {r_inner:+.2f}$",
             xy=(0.04, 0.96),
             xycoords="axes fraction",
-            fontsize=5.4,
+            fontsize=6.0,
             color=STAGE_COLOR["ttt"],
             ha="left",
             va="top",
@@ -532,13 +527,15 @@ def fig_alignment_predicts(rows, outdir: str | Path, *, context: str = "journal"
         # convention is stated in the caption rather than left to the reader.
         rho = -np.array([r["rho_cos"] for r in rows], dtype=float)
         rho = rho[np.isfinite(rho)]
+        # Opaque tints, not translucent fills: through a translucent bar the minor ticks and the
+        # gridlines showed, and in (c) the chance line read as a hole punched in the tallest bar.
         axb.hist(
-            rho, bins=np.linspace(0.0, 1.0, 22), color=STAGE_COLOR["ttt"], alpha=0.75, zorder=3
+            rho, bins=np.linspace(0.0, 1.0, 22), color=tint(STAGE_COLOR["ttt"], 0.45), zorder=3
         )
         axb.axvline(0.0, color="#9A9A9A", linewidth=0.8, zorder=2)
         axb.axvline(
             float(np.median(rho)),
-            color=STAGE_COLOR["ttt"],
+            color="#2B2B2B",
             linewidth=0.9,
             linestyle=(0, (2.5, 1.5)),
             zorder=4,
@@ -548,9 +545,11 @@ def fig_alignment_predicts(rows, outdir: str | Path, *, context: str = "journal"
         axb.set_ylabel("Test sets", fontsize=6.3)
         axb.annotate(
             f"median ${np.median(rho):.2f}$\n{int((rho > 0).sum())} of {len(rho)} positive",
-            xy=(0.04, 0.96),
+            # Right of the zero line, which sits at 5% of the panel width and used to run
+            # through the first letter of each line.
+            xy=(0.09, 0.96),
             xycoords="axes fraction",
-            fontsize=5.4,
+            fontsize=6.0,
             color=STAGE_COLOR["ttt"],
             ha="left",
             va="top",
@@ -561,12 +560,13 @@ def fig_alignment_predicts(rows, outdir: str | Path, *, context: str = "journal"
         auc = np.array([r["gate_auc"] for r in rows], dtype=float)
         auc = auc[np.isfinite(auc)]
         axc.hist(
-            auc, bins=np.linspace(0.35, 0.70, 22), color=STAGE_COLOR["floor"], alpha=0.65, zorder=3
+            auc, bins=np.linspace(0.35, 0.70, 22), color=tint(STAGE_COLOR["floor"], 0.55), zorder=3
         )
-        axc.axvline(0.5, color="#9A9A9A", linewidth=0.9, zorder=4)
+        # Chance is solid and the median dashed, both darker than the bars they cross.
+        axc.axvline(0.5, color="#2B2B2B", linewidth=0.9, zorder=4)
         axc.axvline(
             float(np.median(auc)),
-            color=STAGE_COLOR["floor"],
+            color="#2B2B2B",
             linewidth=0.9,
             linestyle=(0, (2.5, 1.5)),
             zorder=4,
@@ -579,7 +579,7 @@ def fig_alignment_predicts(rows, outdir: str | Path, *, context: str = "journal"
             f"median ${np.median(auc):.3f}$\nchance $= 0.5$",
             xy=(0.96, 0.96),
             xycoords="axes fraction",
-            fontsize=5.4,
+            fontsize=6.0,
             color=NEUTRAL,
             ha="right",
             va="top",
@@ -587,23 +587,14 @@ def fig_alignment_predicts(rows, outdir: str | Path, *, context: str = "journal"
         axc.set_title("Without the label", fontsize=6.4, pad=3)
 
         for ax in (axa, axb, axc):
-            ax.tick_params(labelsize=5.7)
+            ax.tick_params(labelsize=6.0)
             ax.grid(linewidth=0.4, color="#EFEFEF", zorder=0)
             ax.set_axisbelow(True)
             ax.spines[["top", "right"]].set_visible(False)
 
-        fig.canvas.draw()
+        # Above the title line: (a)'s y label is as tall as the panel and reaches the corner.
         for ax, letter in zip([axa, axb, axc], ["a", "b", "c"], strict=True):
-            bb = ax.get_position()
-            fig.text(
-                bb.x0 - 0.050,
-                bb.y1 + 0.045,
-                letter,
-                fontsize=7.5,
-                fontweight="bold",
-                va="bottom",
-                ha="left",
-            )
+            panel_label(ax, letter, dx=-26.0, dy=11.0)
 
         paths = save_publication_figure(fig, Path(outdir) / "fig_alignment")
         plt.close(fig)
@@ -704,14 +695,19 @@ def fig_shift_response(within, between, outdir: str | Path, *, context: str = "j
             1,
             3,
             figure=fig,
-            width_ratios=[1.15, 1.0, 1.0],
-            wspace=0.46,
-            left=0.095,
+            width_ratios=[1.1, 1.0, 1.0],
+            wspace=0.16,
+            left=0.085,
             right=0.975,
-            top=0.80,
-            bottom=0.215,
+            top=0.83,
+            bottom=0.225,
         )
-        axa, axb, axc = (fig.add_subplot(gs[0, i]) for i in range(3))
+        axa = fig.add_subplot(gs[0, 0])
+        # (a) and (b) are one quantity, so they are drawn on ONE scale and the label is printed
+        # once. They used to carry the same y label twice over two different ranges, which made
+        # the reader compare tick labels to learn that the panels agree.
+        axb = fig.add_subplot(gs[0, 1], sharey=axa)
+        axc = fig.add_subplot(gs[0, 2])
 
         # ---- (a) within a fold --------------------------------------------------------------- #
         d = np.array([w["mean_dist"] for w in within])
@@ -738,14 +734,18 @@ def fig_shift_response(within, between, outdir: str | Path, *, context: str = "j
         axa.set_xlabel("Distance from the training fold\n(within-fold septiles)", fontsize=6.0)
         axa.set_ylabel("MAE improvement from TTT (%)", fontsize=6.3)
         axa.set_title("Within one fold", fontsize=6.4, pad=3)
+        # Beside the pooled line it describes, in that line's colour. It used to sit at the foot
+        # of the panel, where the per-endpoint traces ran through it.
         axa.annotate(
-            f"nearest {gain[0]:.1f}% $\\to$ farthest {gain[-1]:.1f}%",
-            xy=(0.5, 0.04),
+            f"pooled: nearest {gain[0]:.1f}% $\\to$ farthest {gain[-1]:.1f}%",
+            xy=(0.5, 0.965),
             xycoords="axes fraction",
-            fontsize=5.3,
-            color=NEUTRAL,
+            fontsize=6.0,
+            color=STAGE_COLOR["ttt"],
             ha="center",
+            va="top",
             path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
+            zorder=6,
         )
 
         # ---- (b) between folds, against the shift ------------------------------------------- #
@@ -766,14 +766,18 @@ def fig_shift_response(within, between, outdir: str | Path, *, context: str = "j
         )
         axb.axhline(0.0, color="#9A9A9A", linewidth=0.8, zorder=1)
         axb.set_xlabel("Fold distance from train", fontsize=6.0)
-        axb.set_ylabel("MAE improvement from TTT (%)", fontsize=6.3)
+        axb.tick_params(labelleft=False)
         axb.set_title("Between folds", fontsize=6.4, pad=3)
-        axb.margins(y=0.16)
+        # Headroom above the highest point of either panel, where the two annotations sit clear
+        # of the data; inside the cloud each was struck through by a marker.
+        lo_y = min(imp.min(), min(min(w["per_endpoint"].values()) for w in within))
+        hi_y = max(imp.max(), max(max(w["per_endpoint"].values()) for w in within))
+        axa.set_ylim(lo_y - 0.06 * (hi_y - lo_y), hi_y + 0.20 * (hi_y - lo_y))
         axb.annotate(
             rf"$\rho = {rho_d.statistic:+.2f}$, n.s.",
             xy=(0.04, 0.96),
             xycoords="axes fraction",
-            fontsize=5.4,
+            fontsize=6.0,
             color=STAGE_COLOR["floor"],
             ha="left",
             va="top",
@@ -840,7 +844,7 @@ def fig_shift_response(within, between, outdir: str | Path, *, context: str = "j
                 (1 - i) + 0.22,
                 row_c[0],
                 transform=axc.get_yaxis_transform(),
-                fontsize=5.6,
+                fontsize=6.0,
                 ha="left",
                 va="bottom",
             )
@@ -852,23 +856,14 @@ def fig_shift_response(within, between, outdir: str | Path, *, context: str = "j
         axc.spines["left"].set_visible(False)
 
         for ax in (axa, axb, axc):
-            ax.tick_params(labelsize=5.7)
+            ax.tick_params(labelsize=6.0)
             ax.grid(linewidth=0.4, color="#EFEFEF", zorder=0)
             ax.set_axisbelow(True)
             ax.spines[["top", "right"]].set_visible(False)
 
-        fig.canvas.draw()
-        for ax, letter in zip([axa, axb, axc], ["a", "b", "c"], strict=True):
-            bb = ax.get_position()
-            fig.text(
-                bb.x0 - 0.052,
-                bb.y1 + 0.045,
-                letter,
-                fontsize=7.5,
-                fontweight="bold",
-                va="bottom",
-                ha="left",
-            )
+        panel_label(axa, "a", dx=-26.0, dy=11.0)
+        panel_label(axb, "b", dx=-6.0, dy=11.0)
+        panel_label(axc, "c", dx=-6.0, dy=11.0)
 
         paths = save_publication_figure(fig, Path(outdir) / "fig_shift_response")
         plt.close(fig)
@@ -1069,7 +1064,7 @@ def fig_split_breakdown(data: dict, outdir: str | Path, *, context: str = "journ
 
         ax.set_yticks([0] + [ys[e] for e in order])
         ax.set_yticklabels(
-            ["All nine (pooled)"] + [PRETTY_SHORT.get(e, e) for e in order], fontsize=5.9
+            ["All nine (pooled)"] + [PRETTY_SHORT.get(e, e) for e in order], fontsize=6.0
         )
         # The summary row is set bold: CMU Serif Bold is installed (weight 700) and embeds in the
         # PDF. The findfont warning this path prints is about weight *normal* -- CMU Serif Roman
@@ -1078,7 +1073,7 @@ def fig_split_breakdown(data: dict, outdir: str | Path, *, context: str = "journ
             lab.set_fontweight("bold")
         ax.set_ylim(-0.55, len(order) + 0.6)
         ax.set_xlabel("MAE improvement from test-time training (%)", fontsize=6.3)
-        ax.tick_params(axis="x", labelsize=5.8)
+        ax.tick_params(axis="x", labelsize=6.0)
         ax.tick_params(axis="y", which="both", length=0)
         ax.grid(False)
         ax.grid(axis="x", linewidth=0.4, color="#E4E4E4", zorder=0)
@@ -1086,10 +1081,14 @@ def fig_split_breakdown(data: dict, outdir: str | Path, *, context: str = "journ
         ax.spines[["top", "right", "left"]].set_visible(False)
         # The open markers are a different encoding from the band (a per-split point estimate, not
         # a pooled span), so they get their own word rather than borrowing the band's.
+        # Beside the markers it names, inside the band. Left of the band it sat directly after the
+        # row label and read as part of it: "All nine (pooled) floor".
         ax.annotate(
             "floor",
-            xy=(f_lo - 0.25, 0.0),
-            fontsize=5.6,
+            xy=(min(p["floor"] for p in pooled), 0.0),
+            textcoords="offset points",
+            xytext=(-6, 0),
+            fontsize=6.0,
             color=NEUTRAL,
             ha="right",
             va="center",
@@ -1097,7 +1096,7 @@ def fig_split_breakdown(data: dict, outdir: str | Path, *, context: str = "journ
         ax.annotate(
             "random-target floor",
             xy=((f_lo + f_hi) / 2, len(order) + 0.45),
-            fontsize=5.6,
+            fontsize=6.0,
             color=NEUTRAL,
             ha="center",
             va="center",
@@ -1123,7 +1122,7 @@ def fig_split_breakdown(data: dict, outdir: str | Path, *, context: str = "journ
             bbox_to_anchor=(0.175, 0.995),
             ncol=3,
             frameon=False,
-            fontsize=5.9,
+            fontsize=6.0,
             handletextpad=0.3,
             columnspacing=1.6,
         )

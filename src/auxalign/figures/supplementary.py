@@ -11,7 +11,11 @@ from ..viz import (
     CATEGORICAL_COLORS,
     DIVERGING,
     NEUTRAL,
+    categorical_axis,
     figure_size,
+    minus,
+    panel_label,
+    round_ticks,
     save_publication_figure,
     style_context,
 )
@@ -22,6 +26,7 @@ from .analysis import (
     RECIPE_FROZEN,
 )
 from .common import (
+    C_AUX,
     CLOGP_DOMINANCE,
     SHIFTED,
 )
@@ -106,31 +111,38 @@ def fig_si_grid(data: dict, outdir: str | Path, *, context: str = "journal"):
 
     with style_context(context):
         fig, ax = plt.subplots(
-            figsize=figure_size(context, width="text", height=0.26 * len(rows) + 1.25)
+            figsize=figure_size(context, width="text", height=0.26 * len(rows) + 1.0)
         )
         # right= leaves room for the colourbar AND its tick labels; at 0.985 the labels fell off
         # the page edge.
         # bottom= leaves room for the two label tiers (learning rate, then the K group labels).
-        fig.subplots_adjust(left=0.295, right=0.865, top=0.9, bottom=0.20)
+        fig.subplots_adjust(left=0.295, right=0.865, top=0.93, bottom=0.175)
         im = ax.imshow(grid, cmap=cmap.reversed(), norm=norm, aspect="auto")
+        # A heat map has no scale between its cells: the house grid and tick marks were being
+        # drawn THROUGH the cells and across their numbers.
+        ax.grid(False)
+        categorical_axis(ax, "xy")
         for i in range(len(rows)):
             for j in range(len(cols)):
                 if np.isfinite(grid[i, j]):
                     ax.text(
                         j,
                         i,
-                        f"{grid[i, j]:+.1f}",
+                        # An exact-looking "+0.0" on a third of the cells is noise with a sign on
+                        # it; a cell that rounds to zero prints as zero.
+                        "0.0" if abs(grid[i, j]) < 0.05 else minus(f"{grid[i, j]:+.1f}"),
                         ha="center",
                         va="center",
-                        fontsize=5.6,
+                        fontsize=6.0,
                         color="#111111" if abs(grid[i, j]) < 0.62 * lim else "white",
                     )
         # Twelve two-line "$K$=k / lr" labels collide at text width -- they did, illegibly. The
         # columns are a nested factor, so they are labelled as one: the learning rate on each
         # column, and K once per group of three with a rule between groups.
         ax.set_xticks(range(len(cols)))
-        ax.set_xticklabels([f"{lr:g}" for _, lr in cols], fontsize=6.0)
-        ax.tick_params(axis="x", length=2.0, pad=1.5)
+        # As powers of ten: "0.0001" is wider than its column, and ran into "0.001" beside it.
+        ax.set_xticklabels([f"$10^{{{int(round(np.log10(lr)))}}}$" for _, lr in cols], fontsize=6.4)
+        ax.tick_params(axis="x", pad=2.0)
         groups: dict = {}
         for j, (k, _) in enumerate(cols):
             groups.setdefault(k, []).append(j)
@@ -140,7 +152,7 @@ def fig_si_grid(data: dict, outdir: str | Path, *, context: str = "journal"):
             # at `len(rows) - 0.32` in data coords put it inside the heatmap, on top of them.
             ax.text(
                 float(np.mean(js)),
-                -0.048,
+                -0.062,
                 f"$K$={k}",
                 ha="center",
                 va="top",
@@ -159,10 +171,13 @@ def fig_si_grid(data: dict, outdir: str | Path, *, context: str = "journal"):
             ],
             fontsize=6.4,
         )
-        ax.set_xlabel("TTT learning rate, grouped by step budget $K$", fontsize=7.6, labelpad=10.0)
+        ax.set_xlabel("TTT learning rate, grouped by step budget $K$", fontsize=7.6, labelpad=14.0)
         cb = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02)
         cb.set_label("Mean reduction in test MAE (%)", fontsize=7.0)
         cb.ax.tick_params(labelsize=6.4)
+        cb.ax.minorticks_off()
+        round_ticks(cb.ax, "y", nbins=5)
+        cb.outline.set_linewidth(0.5)
         ax.set_title("Every adaptation setting on the development endpoint", fontsize=8.2, pad=5.0)
         paths = save_publication_figure(fig, Path(outdir) / "fig_si_grid")
         plt.close(fig)
@@ -251,7 +266,7 @@ def fig_si_splitpoint(data: dict, outdir: str | Path, *, context: str = "journal
     from matplotlib.lines import Line2D
 
     cells, archs, eps = data["cells"], data["archs"], data["endpoints"]
-    C_JOINT, C_PROBE = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+    C_JOINT, C_PROBE = C_AUX, CATEGORICAL_COLORS[1]
     ncol = min(3, len(eps))
     nrow = int(np.ceil(len(eps) / ncol))
 
@@ -259,12 +274,12 @@ def fig_si_splitpoint(data: dict, outdir: str | Path, *, context: str = "journal
         fig, axes = plt.subplots(
             nrow,
             ncol,
-            figsize=figure_size(context, width="text", height=1.9 * nrow + 0.9),
+            figsize=figure_size(context, width="text", height=1.7 * nrow + 0.85),
             sharex=True,
         )
         axes = np.atleast_1d(axes).ravel()
         fig.subplots_adjust(
-            left=0.105, right=0.985, top=0.86, bottom=0.145, wspace=0.28, hspace=0.33
+            left=0.105, right=0.985, top=0.925, bottom=0.125, wspace=0.28, hspace=0.3
         )
         xs = np.arange(len(archs))
         for ax, ep in zip(axes, eps, strict=False):
@@ -305,6 +320,8 @@ def fig_si_splitpoint(data: dict, outdir: str | Path, *, context: str = "journal
             ax.set_xticklabels(archs, fontsize=6.0, rotation=60)
             ax.tick_params(axis="y", labelsize=6.6)
             ax.margins(y=0.18)
+            categorical_axis(ax, "x", ticks=True)
+            round_ticks(ax, "y", nbins=5)
         for ax in axes[len(eps) :]:
             ax.set_visible(False)
         # `sharex` hides tick labels on every row but the last. When the last row is partly empty,
@@ -314,12 +331,15 @@ def fig_si_splitpoint(data: dict, outdir: str | Path, *, context: str = "journal
             idx = [i for i in range(col, len(eps), ncol)]
             if idx:
                 axes[idx[-1]].tick_params(axis="x", labelbottom=True)
-        fig.supylabel("TTT gain (% of test MAE)", fontsize=7.6, x=0.016)
+        fig.supylabel("TTT gain (% of test MAE)", fontsize=7.6, x=0.016, fontweight="bold")
+        # A colon, not "---": matplotlib is not TeX, and the three hyphens were printed as three
+        # hyphens.
         fig.supxlabel(
-            "Split point (encoder depth, branch depth) --- diagonal left of the rule, "
+            "Split point (encoder depth, branch depth): diagonal left of the rule, "
             "shorter-network control right",
-            fontsize=7.2,
-            y=0.022,
+            fontsize=7.0,
+            y=0.018,
+            fontweight="bold",
         )
         fig.legend(
             handles=[
@@ -363,7 +383,7 @@ def fig_loeo(data: dict, outdir: str | Path, *, context: str = "journal"):
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
-    C_PAPER, C_SEL = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+    C_PAPER, C_SEL = C_AUX, CATEGORICAL_COLORS[1]
     eps = data["endpoints"]
     ys = np.arange(len(eps))[::-1]
 
@@ -457,6 +477,8 @@ def fig_loeo(data: dict, outdir: str | Path, *, context: str = "journal"):
             handletextpad=0.5,
             columnspacing=1.2,
         )
+        for ax, letter in zip(axes, "ab", strict=True):
+            panel_label(ax, letter, dx=-8.0, dy=3.0)
         paths = save_publication_figure(fig, Path(outdir) / "fig_loeo")
         plt.close(fig)
     return paths

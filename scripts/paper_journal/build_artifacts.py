@@ -989,8 +989,16 @@ def build_figures() -> list[str]:
     SI        -- fig:si:grid, fig:si:splitpoint
     (fig:overview is a schematic, not built from data.)
     """
+    import warnings
+
     from auxalign.data.split_stats import aggregate_by_split, load_split_stats
     from auxalign.figures import fig_split_separation, split_examples, split_space
+    from auxalign.viz import OffCanvasText
+
+    # A label that runs off the page is cut in the printed figure and nothing else says so: the
+    # x-axis labels of two panels of fig:si:clogp_folds shipped cut in half. In the paper's build
+    # that is an error, not a warning.
+    warnings.simplefilter("error", OffCanvasText)
 
     outdir = OUT / "figures"
     outdir.mkdir(parents=True, exist_ok=True)
@@ -1241,13 +1249,12 @@ _ENDPOINT_ROWS = {
 
 # The paper uses ONE name per endpoint, and `_ENDPOINT_ROWS` above is where it is defined: the
 # Methods list it, tab:endpoints heads its rows with it, and every other table prints it verbatim.
-# A figure axis sometimes cannot hold it, so these two -- and only these two -- may be shortened.
+# A figure axis sometimes cannot hold it, so this one -- and only this one -- may be shortened.
 # Anything else drifting apart is how a reader ends up thinking "Clearance" and "HLM" are two
 # properties, which is exactly what this guard exists to prevent.
 # These are FIGURE axes only: every table prints `_endpoint_label` below, which is tab:endpoints'
-# label verbatim, so the two shortenings never reach a table.
+# label verbatim, so the shortening never reaches a table.
 _FIGURE_LABEL_SHORTENINGS = {
-    "ld50_zhu": "LD50",  # tab:endpoints sets LD$_{50}$; mathtext in a 6pt title is not worth it
     "solubility_fang": "Kinetic sol.",  # "Kinetic solubility" collides with the next panel
 }
 
@@ -2087,16 +2094,16 @@ def build_tab_si_health(outdir: Path) -> str:
     g = mod.gate_rows(str(REPO / "results/sun_aqsoldb_max"))
 
     short = {
-        "main_train_falls": "main tr",
-        "main_val_falls": "main val",
-        "aux_train_falls": "aux tr",
-        "aux_val_falls": "aux val",
-        "aux_generalizes": "aux gen",
-        "ridge_interior": "ridge",
+        "main_train_falls": "(1)",
+        "main_val_falls": "(2)",
+        "aux_train_falls": "(3)",
+        "aux_val_falls": "(4)",
+        "aux_generalizes": "(5)",
+        "ridge_interior": "(6)",
     }
     checks = g["checks"]
     header = (
-        r"Arch. & Regime & $\lambda$ & Auxiliary & $n$ & "
+        r"Split point & Training & $\lambda$ & Auxiliary target & $n$ & "
         + " & ".join(short.get(c, c) for c in checks)
         + r" \\"
     )
@@ -2113,14 +2120,18 @@ def build_tab_si_health(outdir: Path) -> str:
         # A longtable is not a float, so this table cannot carry a \footnotetext legend below it
         # the way the other SI tables now do; the title/legend split is therefore a sentence
         # boundary inside the one caption. First sentence = 10 words (BMC allows 15).
-        r"\caption{Training-health checks for every setting on the development endpoint. "
-        r"Entries are the percentage of trained models passing each check, for each architecture, "
-        r"regime, auxiliary weight, and auxiliary task. A dash marks a check that is undefined in "
-        r"that regime and is not a failure: under \texttt{probe}, there is no auxiliary training "
-        r"curve, because the auxiliary loss never reaches the trunk. The \texttt{null\_random} "
-        r"rows are expected to fail \texttt{aux gen}: a target that carries no information cannot "
-        r"generalize to held-out molecules unless the pipeline leaks, so these rows serve as a "
-        r"control on the checks themselves.}"
+        r"\caption{Training checks for every setting on the development endpoint. "
+        r"Entries are the percentage of trained models that pass each check, for each split point, "
+        r"training regime, auxiliary weight, and auxiliary target. Checks (1) and (2): the main "
+        r"loss fell during training on the training and on the validation fold; (3) and (4): "
+        r"the same for the auxiliary loss; (5): the auxiliary validation loss is below $0.9$ "
+        r"times that of a trivial predictor; (6): the selected ridge penalty lies "
+        r"inside its grid rather than at one of its ends. A dash marks a check that is undefined "
+        r"and is not a failure: under probe training there is no auxiliary training curve, because "
+        r"the auxiliary loss never reaches the encoder. The random target is expected to fail "
+        r"check (5): a target that carries no information cannot generalize to held-out "
+        r"molecules unless information leaks from the test set, so these rows serve as a control "
+        r"on the checks themselves.}"
         r"\label{tab:si:health}\\",
         r"\toprule",
         header,
@@ -2143,7 +2154,7 @@ def build_tab_si_health(outdir: Path) -> str:
             vals.append("--" if not np.isfinite(v) else f"{100 * v:.0f}")
         out.append(
             f"({r['depth']},{r['branch_depth']}) & {r['regime']} & {r['aux_weight']:g} & "
-            + r["aux"].replace("_", r"\_")
+            + {"clogp": "cLogP", "null_random": "random"}[r["aux"]]
             + f" & {r['n']} & "
             + " & ".join(vals)
             + r" \\"
@@ -2208,8 +2219,8 @@ def _adapted_sets(tokens: str) -> str:
     are bound, so a reader can go from Algorithm S1's `P` to the thing they have to type.
     """
     pretty = {
-        "trunk": r"$\encp$ (\texttt{trunk})",
-        r"trunk+aux\_head": r"$\encp \cup \auxp$ (\texttt{trunk+aux\_head})",
+        "trunk": r"encoder $\encp$",
+        r"trunk+aux\_head": r"encoder and auxiliary head, $\encp \cup \auxp$",
     }
     return ", ".join(pretty.get(t.strip(), t.strip()) for t in tokens.split(","))
 
@@ -2241,6 +2252,7 @@ def build_tab_si_hyperparameters(outdir: Path) -> str:
     import yaml
 
     from auxalign.auxtasks import registry
+    from auxalign.figures import PRETTY_SHORT, SPLIT_LABEL
     from auxalign.models.model import build_model
     from auxalign.models.trunks import DEFAULT_CAPACITY
     from auxalign.train import RIDGE_GRID, TrainConfig
@@ -2294,7 +2306,10 @@ def build_tab_si_hyperparameters(outdir: Path) -> str:
         ("Input featurization", r"Morgan/ECFP4, radius 2, 2048 bits"),
         ("Encoder $\\enc_{\\encp}$ width", f"{cap['hidden']}"),
         ("Dropout (training)", f"{cap['dropout']}"),
-        ("Optimiser (training)", f"Adam, lr {tc.lr:g}, weight decay {tc.weight_decay:g}"),
+        (
+            "Optimizer (training)",
+            f"Adam, learning rate {tc.lr:g}, weight decay {tc.weight_decay:g}",
+        ),
         ("Batch size", f"{tc.batch_size}"),
         (
             "Epochs / patience",
@@ -2306,7 +2321,7 @@ def build_tab_si_hyperparameters(outdir: Path) -> str:
             "$\\auxhead_{\\auxp}$ ridge grid (probe regime)",
             f"{RIDGE_GRID[0]:g} to {RIDGE_GRID[-1]:g}, selected on validation",
         ),
-        ("TTT optimiser", f"{_tex(ttt.optimizer.upper())}, momentum {ttt.momentum:g}"),
+        ("TTT optimizer", f"{_tex(ttt.optimizer.upper())}, momentum {ttt.momentum:g}"),
         ("TTT gradient clip", f"{ttt.grad_clip:g}"),
         ("Dropout during TTT", "disabled" if ttt.disable_dropout else "enabled"),
         # Read, not transcribed, like every other row: this table's caption promises exactly that,
@@ -2321,13 +2336,27 @@ def build_tab_si_hyperparameters(outdir: Path) -> str:
         ),
     ]
     swept = [
-        ("Endpoints", _grid("endpoints")),
-        ("Splits", _grid("splits")),
+        (
+            "Endpoints",
+            ", ".join(
+                PRETTY_SHORT[e].replace("Kinetic sol.", "kinetic solubility")
+                for e in cfg["endpoints"]
+            ),
+        ),
+        (
+            "Splits",
+            ", ".join(SPLIT_LABEL[x].lower().replace("umap", "UMAP") for x in cfg["splits"]),
+        ),
         ("Seeds", _grid("seeds")),
         ("Training regime", _grid("regimes")),
         ("Auxiliary weight $\\lambda$", _grid("aux_weights")),
-        ("Auxiliary task", _grid("aux_tasks")),
-        ("Split point (encoder, branch)", ", ".join(f"({d},{b})" for d, b in archs)),
+        (
+            "Auxiliary target",
+            ", ".join(
+                {"clogp": "cLogP", "null_random": "random target"}[t] for t in cfg["aux_tasks"]
+            ),
+        ),
+        ("Split point (encoder, auxiliary head)", ", ".join(f"({d},{b})" for d, b in archs)),
         ("TTT steps $K$", _grid("steps")),
         ("TTT learning rate", _grid("ttt_lrs")),
         ("Adapted parameters", _adapted_sets(_grid("ttt_adapt"))),
@@ -2366,13 +2395,13 @@ def build_tab_si_hyperparameters(outdir: Path) -> str:
     out += [f"{k} & {v} \\\\" for k, v in fixed]
     out += [
         r"\midrule",
-        r"\multicolumn{2}{l}{\textit{Swept}} \\",
+        r"\multicolumn{2}{l}{\textit{Varied}} \\",
         r"\midrule",
     ]
     out += [f"{k} & {v} \\\\" for k, v in swept]
     out += [
         r"\midrule",
-        r"\multicolumn{2}{l}{\textit{Parameters by split point (encoder / auxiliary branch)}} \\",
+        r"\multicolumn{2}{l}{\textit{Parameters by split point (encoder / auxiliary head)}} \\",
         r"\midrule",
     ]
     out += [f"{a} & {_thousands(t)} / {_thousands(b)} \\\\" for a, t, b in arch_rows]
@@ -3026,13 +3055,8 @@ def build_fig_si_distributions(outdir: Path) -> str:
 
     from auxalign.data.loaders import load_endpoint
     from auxalign.data.paper_folds import PAPER_CURATION
-    from auxalign.figures import EP_SHORT
-    from auxalign.viz import (
-        CATEGORICAL_COLORS,
-        figure_size,
-        save_publication_figure,
-        style_context,
-    )
+    from auxalign.figures import C_AUX, EP_SHORT
+    from auxalign.viz import figure_size, save_publication_figure, style_context
 
     RDLogger.DisableLog("rdApp.*")
     eps = [e for e in EP_SHORT if e in _ENDPOINT_ROWS]
@@ -3051,12 +3075,14 @@ def build_fig_si_distributions(outdir: Path) -> str:
     # Each band is a label row above a cLogP row.
     ncol = 5
     with style_context("journal"):
-        fig, axes = plt.subplots(4, ncol, figsize=figure_size("journal", width="text", aspect=0.72))
+        fig, axes = plt.subplots(4, ncol, figsize=figure_size("journal", width="text", aspect=0.66))
         for idx, name in enumerate(eps):
             band, col = divmod(idx, ncol)
             y, clogp = data[name]
+            # cLogP in the colour it has in every other figure; the label, which is a different
+            # quantity in every panel, in a neutral ink.
             for i, (v, colour, rng) in enumerate(
-                ((y, CATEGORICAL_COLORS[0], None), (clogp, CATEGORICAL_COLORS[4], (xlo, xhi)))
+                ((y, "#7A7A7A", None), (clogp, C_AUX, (xlo, xhi)))
             ):
                 ax = axes[2 * band + i, col]
                 ax.hist(v, bins=30, range=rng, color=colour, linewidth=0)
@@ -3071,7 +3097,7 @@ def build_fig_si_distributions(outdir: Path) -> str:
             axes[2 * band, col].set_title(_endpoint_label(name), fontsize=7, pad=3)
         for ax in axes[2:, len(eps) - ncol :].ravel():
             ax.set_visible(False)
-        fig.subplots_adjust(left=0.04, right=0.99, top=0.95, bottom=0.05, wspace=0.2, hspace=0.75)
+        fig.subplots_adjust(left=0.04, right=0.99, top=0.95, bottom=0.055, wspace=0.2, hspace=0.62)
         save_publication_figure(fig, outdir / "fig_si_distributions")
         plt.close(fig)
     return "fig_si_distributions"
@@ -3142,6 +3168,7 @@ def build_fig_si_clogp_folds(outdir: Path) -> str:
     from auxalign.viz import (
         CATEGORICAL_COLORS,
         figure_size,
+        panel_label,
         save_publication_figure,
         style_context,
     )
@@ -3186,7 +3213,10 @@ def build_fig_si_clogp_folds(outdir: Path) -> str:
     # is anchored to the figure top, so it keeps its physical position for free.
     H_OLD = figure_size("journal", width="text", aspect=0.62)[1]
     HEAD_IN = (1 - 0.88) * H_OLD
-    BAND_IN = (0.88 - 0.11) * H_OLD
+    # 0.16in shorter than it was, and row 2's bottom margin that much taller: at the old sizes
+    # the x-axis labels of (d) and (e) hung off the bottom edge of the canvas and were CUT IN HALF
+    # in the printed figure (`savefig.bbox` is "standard", so nothing grows the page to fit).
+    BAND_IN = (0.88 - 0.11) * H_OLD - 0.16
     # 4.95in, and the number is set by the caption, not by the panels. The SI text block is
     # \textheight = 552.69pt = 7.648in and the float has to hold figure AND caption; the
     # five-panel caption runs ~2.6in, so anything above ~5.0in overfulls the page. Row 1 is fixed
@@ -3267,7 +3297,7 @@ def build_fig_si_clogp_folds(outdir: Path) -> str:
             # 0.46in of gap, not less: the row-2 panel letters sit just above their axes and
             # row 1's x-axis labels hang just below its, and at 0.38 the two bands collided.
             top=1 - (HEAD_IN + BAND_IN + 0.46) / H,
-            bottom=0.046,
+            bottom=0.082,
         )
         axd = fig.add_subplot(gs_bot[0, 0])
         axe = fig.add_subplot(gs_bot[0, 1])
@@ -3305,17 +3335,16 @@ def build_fig_si_clogp_folds(outdir: Path) -> str:
             if v
         ]
         axl = (min(both) * 0.6, max(both) * 1.6)
-        axd.plot(axl, axl, color=NEUTRAL, linewidth=0.7, linestyle=(0, (3, 2)), zorder=1)
-        axd.annotate(
-            "observed = null",
-            xy=(axl[1] * 0.42, axl[1] * 0.42),
-            fontsize=5.2,
+        # Named in the legend below. Written along the line it sat on top of the points that
+        # lie on the line, which are the ones the panel is about.
+        axd.plot(
+            axl,
+            axl,
             color=NEUTRAL,
-            rotation=45,
-            rotation_mode="anchor",
-            ha="center",
-            va="bottom",
-            path_effects=[pe.withStroke(linewidth=1.8, foreground="white")],
+            linewidth=0.7,
+            linestyle=(0, (3, 2)),
+            zorder=1,
+            label="observed = null",
         )
         axd.set_xscale("log")
         axd.set_yscale("log")
@@ -3333,7 +3362,7 @@ def build_fig_si_clogp_folds(outdir: Path) -> str:
             axis.set_minor_locator(plt.NullLocator())
         axd.set_xlabel("Drift expected from the grouping alone", fontsize=6.6)
         axd.set_ylabel("Observed train$\\rightarrow$test drift", fontsize=6.6)
-        axd.tick_params(labelsize=5.8)
+        axd.tick_params(labelsize=6.0)
         axd.grid(linewidth=0.4, color="#E8E8E8", alpha=1.0, zorder=0)
         axd.set_axisbelow(True)
         axd.spines[["top", "right"]].set_visible(False)
@@ -3341,11 +3370,15 @@ def build_fig_si_clogp_folds(outdir: Path) -> str:
             axd.scatter(
                 [], [], s=16, color=SPLIT_COLOR[split], lw=0.4, ec="white", label=SPLIT_LABEL[split]
             )
+        handles_d, labels_d = axd.get_legend_handles_labels()
         axd.legend(
-            fontsize=5.4,
+            handles_d[1:] + handles_d[:1],
+            labels_d[1:] + labels_d[:1],
+            fontsize=6.0,
             frameon=False,
             loc="upper left",
-            handletextpad=0.2,
+            handletextpad=0.3,
+            handlelength=1.4,
             borderpad=0.1,
             labelspacing=0.25,
         )
@@ -3397,20 +3430,20 @@ def build_fig_si_clogp_folds(outdir: Path) -> str:
         axe.xaxis.set_major_formatter(FixedFormatter(["0.5", "1", "2"]))
         axe.xaxis.set_minor_locator(plt.NullLocator())
         axe.set_yticks(range(len(order)), [EP_SHORT[n] for n in order])
-        axe.set_ylim(len(order) - 0.5, -0.95)
+        axe.set_ylim(len(order) - 0.5, -1.45)
         axe.yaxis.set_minor_locator(plt.NullLocator())
-        axe.tick_params(axis="both", labelsize=5.8)
+        axe.tick_params(axis="both", labelsize=6.0)
         axe.tick_params(axis="y", which="both", length=0)
         axe.set_xlabel("Observed drift / matched null", fontsize=6.6)
         axe.grid(axis="x", linewidth=0.4, color="#E8E8E8", alpha=1.0, zorder=0)
         axe.set_axisbelow(True)
         axe.spines[["top", "right"]].set_visible(False)
         axe.annotate(
-            "$\\leftarrow$ no more than the grouping explains",
-            xy=(0.97, -0.72),
+            "$\\leftarrow$ explained by the grouping",
+            xy=(0.97, -0.98),
             xytext=(-3, 0),
             textcoords="offset points",
-            fontsize=5.0,
+            fontsize=6.0,
             color=NEUTRAL,
             ha="right",
             va="center",
@@ -3425,7 +3458,7 @@ def build_fig_si_clogp_folds(outdir: Path) -> str:
         # box would have to sit on the data.
         axe.plot(
             [1.15, 1.42],
-            [-0.72, -0.72],
+            [-0.98, -0.98],
             color=NEUTRAL,
             alpha=0.5,
             linewidth=0.8,
@@ -3434,28 +3467,16 @@ def build_fig_si_clogp_folds(outdir: Path) -> str:
         )
         axe.annotate(
             "other seven, IQR",
-            xy=(1.50, -0.72),
-            fontsize=5.0,
+            xy=(1.50, -0.98),
+            fontsize=6.0,
             color=NEUTRAL,
             ha="left",
             va="center",
         )
         axe.set_xlim(0.33, 3.0)
 
-        fig.canvas.draw()
         for ax, letter in zip([axes[0], axes[1], axes[2], axd, axe], "abcde", strict=True):
-            bb = ax.get_position()
-            # In figure coordinates and inside the margins: savefig.bbox is "standard" in the
-            # venue contexts, so anything outside the canvas is clipped rather than grown.
-            fig.text(
-                bb.x0 - 0.030,
-                bb.y1 + 0.012,
-                letter,
-                fontsize=7.5,
-                fontweight="bold",
-                va="bottom",
-                ha="left",
-            )
+            panel_label(ax, letter, dx=-9.0, dy=2.0)
         save_publication_figure(fig, outdir / "fig_si_clogp_folds")
         plt.close(fig)
     return "fig_si_clogp_folds"
@@ -3591,20 +3612,17 @@ def build_fig_si_steps(outdir: Path, rows: dict | None = None) -> str:
     """
     import matplotlib.pyplot as plt
 
-    from auxalign.figures import EP_SHORT, NEUTRAL, RECIPE_FROZEN
-    from auxalign.viz import (
-        CATEGORICAL_COLORS,
-        figure_size,
-        save_publication_figure,
-        style_context,
-    )
+    from auxalign.figures import C_AUX, C_NULL, EP_SHORT, NEUTRAL, RECIPE_FROZEN
+    from auxalign.viz import figure_size, round_ticks, save_publication_figure, style_context
 
     pts = (rows or _steps_rows())["points"]
     eps = [e for e in EP_SHORT if e in _ENDPOINT_ROWS]
     assert len(eps) == 9, eps
+    # The two objectives in the colours fig:health gives them. cLogP was vermillion here and blue
+    # there, and the random target grey here and vermillion there.
     style = {
-        "clogp": (CATEGORICAL_COLORS[1], "-", "o", "cLogP"),
-        "null_random": (NEUTRAL, (0, (3, 2)), "s", "Random target"),
+        "clogp": (C_AUX, "-", "o", "cLogP"),
+        "null_random": (C_NULL, (0, (3, 2)), "s", "Random target"),
     }
     with style_context("journal"):
         fig, axes = plt.subplots(
@@ -3634,19 +3652,31 @@ def build_fig_si_steps(outdir: Path, rows: dict | None = None) -> str:
             top = max(1.0, 1.12 * max(pts[(ep, "clogp", k)]["hi"] for k in STEPS_K))
             bottom = -max(3.0, 0.6 * top)
             ax.set_ylim(bottom, top)
+            n_off = 0
             for k in STEPS_K:
                 g = pts[(ep, "null_random", k)]["gain"]
                 if g < bottom:
+                    # A caret ON the axis where the point left it, and the value beside the
+                    # caret, to its RIGHT: the curve leaves the panel to the left of the point,
+                    # so a label set on that side was struck through by it. The last K has no
+                    # room on its right, so its label goes left and one line up, clear of the
+                    # label before it.
+                    last = k == STEPS_K[-1]
+                    ax.plot(
+                        k, bottom, marker=7, ms=3.6, color=style["null_random"][0], lw=0,
+                        clip_on=False, zorder=5,
+                    )  # fmt: skip
                     # A literal percent sign: this label is drawn by matplotlib, not by LaTeX.
                     ax.annotate(
                         f"$-${abs(g):.0f}%",
                         (k, bottom),
                         textcoords="offset points",
-                        xytext=(-4, 3),
-                        ha="right",
-                        fontsize=5.8,
+                        xytext=(-3, 3 + 7 * n_off) if last else (3, 3),
+                        ha="right" if last else "left",
+                        fontsize=6.0,
                         color=style["null_random"][0],
                     )
+                    n_off += 1
             ax.set_xscale("log")
             ax.set_xticks(STEPS_K)
             ax.set_xticklabels([str(k) for k in STEPS_K])
@@ -3654,13 +3684,19 @@ def build_fig_si_steps(outdir: Path, rows: dict | None = None) -> str:
             ax.set_title(_endpoint_label(ep), fontsize=7.4, pad=3)
             ax.tick_params(axis="both", labelsize=6.4)
             ax.grid(False)
+            round_ticks(ax, "y", nbins=5)
         handles, names = axes[0, 0].get_legend_handles_labels()
         fig.legend(
             handles[::-1], names[::-1], fontsize=6.8, frameon=False, ncol=2, loc="upper center",
             bbox_to_anchor=(0.53, 1.0), handlelength=2.4,
         )  # fmt: skip
-        fig.supxlabel("Number of adaptation steps $K$", fontsize=7.6, y=0.012)
-        fig.supylabel("Mean reduction in test MAE from adaptation (%)", fontsize=7.6, x=0.012)
+        fig.supxlabel("Number of adaptation steps $K$", fontsize=7.6, y=0.012, fontweight="bold")
+        fig.supylabel(
+            "Mean reduction in test MAE from adaptation (%)",
+            fontsize=7.6,
+            x=0.012,
+            fontweight="bold",
+        )
         fig.subplots_adjust(
             left=0.085, right=0.985, top=0.925, bottom=0.085, wspace=0.24, hspace=0.3
         )
@@ -3690,19 +3726,14 @@ def build_fig_si_health_nine(outdir: Path) -> str:
     """
     import matplotlib.pyplot as plt
 
-    from auxalign.figures import EP_SHORT, health_rows
-    from auxalign.viz import (
-        CATEGORICAL_COLORS,
-        figure_size,
-        save_publication_figure,
-        style_context,
-    )
+    from auxalign.figures import C_AUX, C_NULL, EP_SHORT, health_rows
+    from auxalign.viz import figure_size, save_publication_figure, style_context
 
     curves = _health_curves()
     eps = [e for e in EP_SHORT if e in _ENDPOINT_ROWS]
     assert len(eps) == 9, eps
     data = {ep: health_rows(curves, endpoint=ep) for ep in eps}
-    colors = {"clogp": CATEGORICAL_COLORS[0], "null_random": CATEGORICAL_COLORS[1]}
+    colors = {"clogp": C_AUX, "null_random": C_NULL}
     names = {"clogp": "cLogP", "null_random": "random target"}
 
     with style_context("journal"):
@@ -3740,9 +3771,11 @@ def build_fig_si_health_nine(outdir: Path) -> str:
             handlelength=2.2,
             columnspacing=1.4,
         )
-        fig.supxlabel("Epoch", fontsize=7.6, y=0.012)
-        fig.supylabel("Auxiliary loss", fontsize=7.6, x=0.012)
-        fig.subplots_adjust(left=0.075, right=0.99, top=0.9, bottom=0.085, wspace=0.07, hspace=0.3)
+        fig.supxlabel("Epoch", fontsize=7.6, y=0.012, fontweight="bold")
+        fig.supylabel("Auxiliary loss", fontsize=7.6, x=0.012, fontweight="bold")
+        fig.subplots_adjust(
+            left=0.075, right=0.99, top=0.925, bottom=0.085, wspace=0.07, hspace=0.3
+        )
         save_publication_figure(fig, outdir / "fig_si_health_nine")
         plt.close(fig)
     return "fig_si_health_nine"
@@ -3758,15 +3791,11 @@ def build_fig_si_recipe_endpoints(outdir: Path) -> str:
     Rows keep one order in every panel (fig:recipe sorts by spread; here that would differ per
     panel) and the x axis is shared, so an endpoint with no gain shows as a tight column at zero.
     """
+    import matplotlib.patheffects as pe
     import matplotlib.pyplot as plt
 
-    from auxalign.figures import EP_SHORT, NEUTRAL, RECIPE_FROZEN, recipe_rows
-    from auxalign.viz import (
-        CATEGORICAL_COLORS,
-        figure_size,
-        save_publication_figure,
-        style_context,
-    )
+    from auxalign.figures import C_ALT, C_AUX, EP_SHORT, NEUTRAL, RECIPE_FROZEN, recipe_rows
+    from auxalign.viz import categorical_axis, figure_size, save_publication_figure, style_context
 
     order = ("regime", "steps", "lr", "aux_weight", "arch")
     labels = {
@@ -3802,43 +3831,59 @@ def build_fig_si_recipe_endpoints(outdir: Path) -> str:
         assert max(sel.values()) - min(sel.values()) < 1e-9, (ep, sel)
         panels[ep] = (by, sel["regime"], d["floor"])
 
-    C_PT, C_SEL = CATEGORICAL_COLORS[0], CATEGORICAL_COLORS[1]
+    # As in fig:recipe: the selected configuration in the paper's highlight colour, every
+    # alternative neutral and open.
+    C_PT, C_SEL = C_ALT, C_AUX
     ys = np.arange(len(order))[::-1]
+    # One x range for all nine, fixed before drawing so a label can be placed on the side of its
+    # interval that has room for it.
+    ends = [
+        e for by, _, _ in panels.values() for k in order for v in by[k]["values"]
+        for e in (v["lo"], v["hi"])
+    ]  # fmt: skip
+    x_pad = 0.04 * (max(ends) - min(ends))
+    x_lo, x_hi = min(ends) - x_pad, max(ends) + x_pad
     with style_context("journal"):
         fig, axes = plt.subplots(
             3, 3, figsize=figure_size("journal", width="text", height=6.9), sharex=True, sharey=True
         )
+        fig.subplots_adjust(
+            left=0.165, right=0.985, top=0.965, bottom=0.07, wspace=0.08, hspace=0.2
+        )
+        # Data units per point, to estimate how wide a label is before it is drawn.
+        per_pt = (x_hi - x_lo) / (axes[0, 0].get_position().width * fig.get_figwidth() * 72.0)
         for ax, ep in zip(axes.ravel(), eps, strict=True):
             by, sel_gain, floor = panels[ep]
             ax.axvline(0.0, color=NEUTRAL, linewidth=0.7, zorder=1)
             if np.isfinite(floor):
                 ax.axvline(floor, color=NEUTRAL, linestyle=(0, (1, 2)), linewidth=0.9, zorder=1)
-            ax.axvline(sel_gain, color=C_SEL, linewidth=0.8, alpha=0.5, zorder=1)
+            ax.axvline(sel_gain, color=C_SEL, linewidth=0.8, alpha=0.45, zorder=1)
             for y, key in zip(ys, order, strict=True):
                 vals = by[key]["values"]
-                gains = [v["gain"] for v in vals]
-                ax.plot(
-                    [min(gains), max(gains)], [y, y], color=NEUTRAL, lw=0.8, alpha=0.5, zorder=2
-                )
-                for v in vals:
+                # One track per value inside the row, in order of gain, as in fig:recipe: on a
+                # single line the intervals overprinted and the label sat on the markers.
+                dys = np.linspace(-0.2, 0.2, len(vals)) if len(vals) > 1 else [0.0]
+                track = {}
+                for v, dy in zip(vals, dys, strict=True):
                     is_sel = v["value"] == selected[key]
+                    yy = track[v["value"]] = y + dy
                     ax.plot(
                         [v["lo"], v["hi"]],
-                        [y, y],
+                        [yy, yy],
                         color=C_SEL if is_sel else C_PT,
-                        linewidth=1.0,
-                        alpha=0.6,
+                        linewidth=1.1 if is_sel else 0.7,
+                        alpha=1.0 if is_sel else 0.7,
                         solid_capstyle="butt",
                         zorder=3,
                     )
                     ax.plot(
                         v["gain"],
-                        y,
+                        yy,
                         marker="o",
-                        ms=4.6 if is_sel else 3.6,
+                        ms=4.0 if is_sel else 3.0,
                         mfc=C_SEL if is_sel else "white",
                         mec=C_SEL if is_sel else C_PT,
-                        mew=0.9,
+                        mew=0.8,
                         zorder=5 if is_sel else 4,
                     )
                 # Label the alternative furthest from the selected value: the one the row is about.
@@ -3846,26 +3891,47 @@ def build_fig_si_recipe_endpoints(outdir: Path) -> str:
                     (v for v in vals if v["value"] != selected[key]),
                     key=lambda v: abs(v["gain"] - sel_gain),
                 )
+                # Beyond the END of its own interval, on its own track, so it touches nothing.
+                # On the outer side (left of a worse alternative, right of a better one) unless
+                # the panel edge is closer than the label is wide.
+                text = show(far["value"])
+                width = (3.1 * len(text) + 4.0) * per_pt
+                left = far["gain"] < sel_gain
+                if left and far["lo"] - width < x_lo:
+                    left = False
+                elif not left and far["hi"] + width > x_hi:
+                    left = True
                 ax.annotate(
-                    show(far["value"]),
-                    (far["gain"], y),
+                    text,
+                    (far["lo"] if left else far["hi"], track[far["value"]]),
                     textcoords="offset points",
-                    xytext=(0, 5),
-                    ha="center",
-                    fontsize=5.6,
+                    # 5pt, not 2.5: where the interval is narrower than its marker the label
+                    # is measured from the interval's end and would touch the marker.
+                    xytext=(-5 if left else 5, 0),
+                    ha="right" if left else "left",
+                    va="center",
+                    fontsize=6.0,
                     color=C_PT,
+                    # A label may still cross the zero or the floor rule; the halo keeps it whole.
+                    path_effects=[pe.withStroke(linewidth=1.6, foreground="white")],
+                    zorder=6,
                 )
+            for y in ys[:-1]:
+                ax.axhline(y - 0.5, color="#E6E6E6", linewidth=0.4, zorder=0)
             ax.set_title(_endpoint_label(ep), fontsize=7.4, pad=3)
             ax.tick_params(axis="x", labelsize=6.4)
             ax.set_yticks(ys)
             ax.set_yticklabels([labels[k] for k in order], fontsize=6.8)
-            ax.margins(y=0.14)
-            ax.minorticks_off()
-            ax.tick_params(axis="y", length=0)
+            ax.set_ylim(ys.min() - 0.5, ys.max() + 0.5)
+            ax.set_xlim(x_lo, x_hi)
             ax.grid(False)
-        fig.supxlabel("Mean reduction in test MAE from adaptation (%)", fontsize=7.6, y=0.012)
-        fig.subplots_adjust(
-            left=0.165, right=0.985, top=0.965, bottom=0.07, wspace=0.08, hspace=0.2
+            categorical_axis(ax, "y")
+            ax.xaxis.set_minor_locator(plt.NullLocator())
+        fig.supxlabel(
+            "Mean reduction in test MAE from adaptation (%)",
+            fontsize=7.6,
+            y=0.012,
+            fontweight="bold",
         )
         save_publication_figure(fig, outdir / "fig_si_recipe_endpoints")
         plt.close(fig)

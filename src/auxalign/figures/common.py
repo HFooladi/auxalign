@@ -8,6 +8,20 @@ from pathlib import Path
 import numpy as np
 
 from ..stats.pooled import divergent
+from ..viz import CATEGORICAL_COLORS, NEUTRAL
+
+# One colour per ENTITY, in every figure of the paper. Until 2026-12-16 each figure picked its own
+# pair off the palette, so cLogP was blue in fig:health, vermillion in fig:si:steps and orange in
+# fig:si:distributions, and the selected configuration was vermillion in fig:recipe and blue in
+# fig:loeo -- a reader who learned the code in one figure was misled by the next. Splits have
+# their own map (`chemical_space.SPLIT_COLOR`) and are never drawn beside these.
+#: cLogP as the auxiliary task, and anything measured at the selected configuration with it.
+C_AUX = CATEGORICAL_COLORS[0]
+#: The random auxiliary target when it is a SERIES beside cLogP's. As a reference level (the
+#: random-target floor) it is a dotted `NEUTRAL` rule instead, which reads as "not a series".
+C_NULL = CATEGORICAL_COLORS[1]
+#: Alternatives to the selected configuration: neutral, and drawn open.
+C_ALT = NEUTRAL
 
 SHIFTED = ("scaffold", "umap", "mw", "logp")
 # The in-distribution control. `headline_cells` drops it because every other figure is about the
@@ -132,7 +146,7 @@ PRETTY_SHORT = {
     "lipophilicity": "Lipophilicity",
     "solubility_fang": "Kinetic sol.",
     "caco2_wang": "Caco-2",
-    "ld50_zhu": "LD50",
+    "ld50_zhu": "LD$_{50}$",
     # "HLM-AZ" and "MDR1-MDCK" are tab:endpoints' labels verbatim. A bare "Clearance" hid that
     # this is the SAME property as hlm_fang measured in another laboratory, and "MDR1 efflux"
     # was a third spelling of an endpoint the text calls MDR1-MDCK. Changing either here without
@@ -150,7 +164,7 @@ PRETTY = {
     "lipophilicity": "Lipophilicity\n(logD)",
     "solubility_fang": "Kinetic sol.\n(Biogen)",
     "caco2_wang": "Caco-2\n(log Papp)",
-    "ld50_zhu": "LD50\n(toxicity)",
+    "ld50_zhu": "LD$_{50}$\n(toxicity)",
     "clearance_microsome": "HLM-AZ\n(clearance)",
     "mdr1_er_fang": "MDR1-MDCK\n(Biogen)",
 }
