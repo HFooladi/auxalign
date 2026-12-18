@@ -1,7 +1,7 @@
 [project]
 name = "auxalign"
 version = "0.1.0"
-description = "Searching for an auxiliary task whose gradient aligns with the main molecular-property task under chemical-space shift"
+description = "Test-time training for molecular property prediction, and the measurements that say when it helps"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Apache-2.0" }
