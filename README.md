@@ -7,10 +7,10 @@
 
 Test-time training for molecular property prediction, and the measurements that say when it helps.
 
-This repository is the code for the paper *Test-time training in molecular machine learning: a case
-study on molecular property prediction*. It contains the library, every experiment configuration,
-the scripts that ran them, and the script that builds each figure, table and quoted number from the
-measurement records.
+This repository is the code for the paper *Test-time training in molecular machine learning:
+insights from molecular property prediction*. It contains the library, every experiment
+configuration, the scripts that ran them, and the script that builds each figure, table and quoted
+number from the measurement records.
 
 ## The method
 
