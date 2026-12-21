@@ -1576,7 +1576,7 @@ def build_tab_splits(outdir: Path) -> str:
     # The rule is stated once, in plain words, and referred to by step number afterwards.
     quota = (
         r"Assign each group in its entirety to whichever set is furthest below its target "
-        r"size\footnotemark[2], so that molecules sharing a scaffold never fall on opposite "
+        r"size\footnotemark[3], so that molecules sharing a scaffold never fall on opposite "
         r"sides of the split"
     )
     methods = [
@@ -1595,7 +1595,7 @@ def build_tab_splits(outdir: Path) -> str:
                 r"Compute the Bemis--Murcko scaffold of every molecule with RDKit "
                 r"(\texttt{MurckoScaffold.MurckoScaffoldSmiles}), ignoring stereochemistry",
                 r"Group molecules that share a scaffold; molecules without rings have no "
-                r"scaffold and together form a single group\footnotemark[1]",
+                r"scaffold and together form a single group\footnotemark[2]",
                 r"Order the groups from largest to smallest, breaking ties between groups of "
                 r"equal size with a seeded hash",
                 quota,
@@ -1612,7 +1612,7 @@ def build_tab_splits(outdir: Path) -> str:
                 rf"Cluster the embedding into {n_clusters} groups using agglomerative clustering "
                 r"(\texttt{sklearn.cluster.AgglomerativeClustering}, Ward linkage); molecules "
                 r"that UMAP cannot place are each assigned to a cluster of their "
-                r"own\footnotemark[3]",
+                r"own\footnotemark[4]",
                 r"Assign each cluster in its entirety to a set using the rule in step~4 of the "
                 r"scaffold split, so that entire regions of chemical space are held out at once",
             ],
@@ -1643,7 +1643,7 @@ def build_tab_splits(outdir: Path) -> str:
         # the legend goes here. The author's wording, verbatim, with three markup substitutions
         # only: `frac` so the proportions cannot drift from splits.DEFAULT_FRAC, \sitab so the
         # SI pointer cannot rot, and LD$_{50}$ for the subscript the rest of the paper uses.
-        rf"\footnotetext{{All three splits use the same {frac} training/validation/test "
+        rf"\footnotetext[1]{{All three splits use the same {frac} training/validation/test "
         r"proportions, are applied to the curated structures before any fingerprints are "
         r"computed, and are repeated with five random seeds (0--4). Endpoint values are "
         r"standardized using the training set alone. The sizes of the resulting sets and their "
@@ -1651,18 +1651,18 @@ def build_tab_splits(outdir: Path) -> str:
         r"\sitab{tab:si:splits}. We provide the exact splits used in this work (see Availability "
         r"of data and materials) rather than relying on readers to regenerate them, because a "
         r"UMAP embedding is not guaranteed to be identical across library versions.}",
-        r"\footnotetext[1]{Treating all ring-free molecules as a single scaffold group is the "
+        r"\footnotetext[2]{Treating all ring-free molecules as a single scaffold group is the "
         r"usual convention, followed by both DeepChem~\cite{ramsundar2019deepchem} and "
         r"Chemprop~\cite{heid2024chemprop}. In AqSolDB and LD$_{50}$, this is the largest group "
         r"in the dataset (roughly a quarter of all compounds), so step~4 assigns it to the "
         r"training set; consequently, the corresponding test sets contain only ring-bearing "
         r"molecules.}",
-        r"\footnotetext[2]{Assigning each group to the set that is furthest below its target "
+        r"\footnotetext[3]{Assigning each group to the set that is furthest below its target "
         r"size keeps all three sets close to their targets. Filling the training set first, then "
         r"the validation set, and leaving the remainder for the test set would concentrate all "
         r"of the rounding error in the test set. This is harmless when there are thousands of "
         r"single-molecule groups but severe when there are only a handful of large clusters.}",
-        r"\footnotetext[3]{A molecule with only one fingerprint bit set has no close neighbor "
+        r"\footnotetext[4]{A molecule with only one fingerprint bit set has no close neighbor "
         r"under the Jaccard distance (one minus the Tanimoto similarity), and UMAP returns no "
         r"coordinates for it. Each such molecule is assigned to a cluster of its own rather than "
         r"being placed at the center of the embedding, which would misrepresent it, or being "
@@ -1837,7 +1837,7 @@ def build_tab_descriptor_rescue(outdir: Path) -> str:
         r"%% tab:descriptor_rescue; source: build_artifacts.py::build_tab_descriptor_rescue",
         r"\begin{tabular}{lrr@{\hskip 1.5em}lrrr}",
         r"\toprule",
-        r"& \multicolumn{2}{c}{cLogP} & \multicolumn{4}{c}{Best other Tier-A descriptor} \\",
+        r"& \multicolumn{2}{c}{cLogP} & \multicolumn{4}{c}{Best other descriptor} \\",
         r"\cmidrule(lr){2-3}\cmidrule(lr){4-7}",
         r"Endpoint & $|r|$ & Gain & Descriptor & $|r|$ & Gain & $\Delta$ vs cLogP \\",
         r"\midrule",
@@ -1966,10 +1966,10 @@ def build_tab_headline(outdir: Path) -> str:
         r"%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts",
         r"%% tab:headline; source: build_artifacts.py::build_tab_headline",
         # Nine columns overran the text width by 17.7pt at the default 6pt separation.
-        r"\setlength{\tabcolsep}{4.5pt}",
+        r"\setlength{\tabcolsep}{4.2pt}",
         r"\begin{tabular}{lrrrrrrrr}",
         r"\toprule",
-        r"Endpoint & $|r|$ & \multicolumn{2}{c}{MAE} & \multicolumn{3}{c}{Gain} & Floor & Helped \\",
+        r"Endpoint & $|r_{\mathrm{cLogP}}|$ & \multicolumn{2}{c}{MAE} & \multicolumn{3}{c}{Gain} & Floor & Helped \\",
         r"\cmidrule(lr){3-4}\cmidrule(lr){5-7}",
         r"& & before & after & mean & 95\% CI & $q$ & & \\",
         r"\midrule",
@@ -2057,12 +2057,12 @@ def build_tab_baselines(outdir: Path) -> str:
         r"%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts",
         r"%% tab:baselines; source: build_artifacts.py::build_tab_baselines",
         # Eight columns overran the text block by 31pt at the default 6pt column padding.
-        r"\setlength{\tabcolsep}{4pt}",
+        r"\setlength{\tabcolsep}{3.7pt}",
         r"\begin{tabular}{@{}lrrrrrrr@{}}",
         r"\toprule",
         r"& & Single-task & \multicolumn{5}{c}{Reduction in test MAE vs.\ single-task (\%)} \\",
         r"\cmidrule(lr){4-8}",
-        r"Endpoint & $|r|$ & MAE & \multicolumn{2}{c}{Joint only} "
+        r"Endpoint & $|r_{\mathrm{cLogP}}|$ & MAE & \multicolumn{2}{c}{Joint only} "
         r"& \multicolumn{2}{c}{Joint + TTT} & TTT $-$ joint \\",
         r"\midrule",
     ]
@@ -2735,7 +2735,7 @@ def build_tab_si_probe(outdir: Path) -> str:
         r" & & \multicolumn{2}{c}{Probe training} & \multicolumn{2}{c}{Joint training} & "
         r"\multicolumn{2}{c}{Joint $-$ probe} \\",
         r"\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}",
-        r"Endpoint & $|r|$ & gain & 95\% CI & gain & 95\% CI & mean & 95\% CI \\",
+        r"Endpoint & $|r_{\mathrm{cLogP}}|$ & gain & 95\% CI & gain & 95\% CI & mean & 95\% CI \\",
         r"\midrule",
         *body,
         r"\bottomrule",

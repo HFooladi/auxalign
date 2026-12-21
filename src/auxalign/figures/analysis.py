@@ -295,7 +295,7 @@ def fig_descriptor_choice(data: dict, outdir: str | Path, *, context: str = "jou
                 mec=C_OTHER,
                 mew=1.3,
                 ms=5,
-                label="other Tier-A descriptor",
+                label="other descriptor",
             ),
             Line2D(
                 [], [], color=NEUTRAL, linestyle=(0, (1, 2)), lw=0.9, label="random-target floor"
