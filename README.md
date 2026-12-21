@@ -5,6 +5,10 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![Managed with uv](https://img.shields.io/badge/managed%20with-uv-purple)](https://github.com/astral-sh/uv)
 
+<p align="center">
+  <img src="assets/banner/auxalign_banner.png" alt="Test-time training for molecular property prediction: joint training, per-molecule adaptation, and the gain against the relatedness of the auxiliary task" style="max-width:100%;">
+</p>
+
 Test-time training for molecular property prediction, and the measurements that say when it helps.
 
 This repository is the code for the paper *Test-time training in molecular machine learning:
