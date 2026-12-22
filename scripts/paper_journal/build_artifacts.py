@@ -437,6 +437,22 @@ def collect_numbers() -> dict[str, tuple[str, str]]:
                 f"{g['q']:.4f}",
                 f"BH q over {n_comparisons} comparisons, {key}",
             )
+    # The abstract's forms of four numbers the body quotes signed and to two decimals. The
+    # abstract words the direction ("reduced ... by"), so a sign would say it twice, and one
+    # decimal is what a 350-word summary carries. Same records, same selection as the body macros.
+    assert all(e["gain"] > 0 for e in gains) and c["nine"]["r_gain"] > 0
+    n["abstractGainMin"] = (
+        f"{min(e['gain'] for e in gains):.1f}",
+        "smallest gain among the endpoints that gain, unsigned, no unit (opens a range)",
+    )
+    n["abstractGainMax"] = (
+        f"{max(e['gain'] for e in gains):.1f}\\%",
+        "largest gain among the endpoints that gain, unsigned",
+    )
+    n["abstractSpearNine"] = (f"{c['nine']['r_gain']:.2f}", "\\spearNine without its sign")
+    _tpsa = dsc["grid"]["mdr1_er_fang|tpsa"]["gain"]
+    assert _tpsa > 0
+    n["abstractDescMdrTpsa"] = (f"{_tpsa:.1f}\\%", "\\descMdrTpsa, unsigned, one decimal")
     n["descBlind"] = (_pct(dsc["blind"]), "gain of the train-fold-only selection rule")
     n["descAlways"] = (_pct(dsc["always"]), "gain of always-cLogP on the same folds")
     n["descCeiling"] = (_pct(dsc["ceiling"]), "test-optimal choice -- a CEILING, not a result")
@@ -1644,10 +1660,10 @@ def build_tab_splits(outdir: Path) -> str:
         # only: `frac` so the proportions cannot drift from splits.DEFAULT_FRAC, \sitab so the
         # SI pointer cannot rot, and LD$_{50}$ for the subscript the rest of the paper uses.
         rf"\footnotetext[1]{{All three splits use the same {frac} training/validation/test "
-        r"proportions, are applied to the curated structures before any fingerprints are "
-        r"computed, and are repeated with five random seeds (0--4). Endpoint values are "
-        r"standardized using the training set alone. The sizes of the resulting sets and their "
-        r"train--test similarity are given for every endpoint in Additional file~1, "
+        r"proportions, are applied to the curated structures, and are repeated with five random "
+        r"seeds (0--4). Endpoint values are standardized using the training set alone. The sizes "
+        r"of the resulting sets and their train--test similarity are given for every endpoint in "
+        r"Additional file~1, "
         r"\sitab{tab:si:splits}. We provide the exact splits used in this work (see Availability "
         r"of data and materials) rather than relying on readers to regenerate them, because a "
         r"UMAP embedding is not guaranteed to be identical across library versions.}",
