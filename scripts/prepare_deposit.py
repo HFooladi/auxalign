@@ -379,7 +379,10 @@ def main() -> int:
     (out / "zenodo.json").write_text(
         json.dumps(
             {
-                "title": "Per-cell records for: test-time training on a computable auxiliary task",
+                "title": (
+                    "Per-cell records for: Test-time training in molecular machine learning: "
+                    "insights from molecular property prediction"
+                ),
                 "upload_type": "dataset",
                 "description": (
                     "Per-cell measurement records behind every figure and table of the paper. "
