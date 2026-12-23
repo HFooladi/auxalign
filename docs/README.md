@@ -20,6 +20,7 @@ Older documents name two paths that are not part of the repository: `paper/` and
 | document | what it is |
 |---|---|
 | [`record_schema.md`](record_schema.md) | the fields of a result record |
+| [`extending.md`](extending.md) | how to add an auxiliary task, a control, an encoder or an endpoint, and run your own experiment |
 | [`../DATASETS.md`](../DATASETS.md) | the data card: sources, licenses, units, curation, splits |
 | [`../CLAUDE.md`](../CLAUDE.md) | the invariants and pitfalls of the codebase, written for whoever changes it next |
 

@@ -65,6 +65,8 @@ asks for, adapts each one at test time over the grid of settings, and appends on
 measured cell to `results/<name>.jsonl`. Records are append-only and keyed, so an interrupted run
 resumes where it stopped and a finished one re-runs in zero work.
 [`docs/record_schema.md`](docs/record_schema.md) describes the fields.
+[`docs/extending.md`](docs/extending.md) shows how to add an auxiliary task, a control, an encoder
+or an endpoint, and how to run an experiment of your own.
 
 ```
 experiments/configs/     one YAML per experiment (README inside lists them)
