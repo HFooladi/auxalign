@@ -74,7 +74,8 @@ RECORDS = [
     # The three screens below also ran at instance_cap 256, and the deposit says so on each line:
     # they are the exploratory record of how the recipe was CHOSEN (docs/12), not the source of any
     # number the paper reports. Their per-epoch curves are measured on the train and validation
-    # folds, which the cap never touches, and those do feed fig:health and tab:si:health.
+    # folds, which the cap never touches. Nothing in the paper reads them since tab:si:health was
+    # dropped (2026-12-23); they ship as the record of the selection only.
     (
         "results/sun_aqsoldb_max.jsonl",
         "recipe screen, development endpoint, <=256 test molecules per fold (docs/12)",

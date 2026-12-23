@@ -60,14 +60,6 @@ INPUTS: list[Path] = [
     # no other artifact may read them, and `_valsel_compute` asserts which fold each row scored.
     REPO / "results/sun_aqsoldb_val_grid.jsonl",
     REPO / "results/sun_aqsoldb_val_recipe.jsonl",
-    # The two recipe SCREENS. They ran with `instance_cap: 256`, so none of their test-fold
-    # measurements may reach the paper -- `check_inputs` enforces that. They are still read for
-    # tab:si:health, which uses train/validation curves and the per-trunk fit fields ONLY
-    # (fig:health read them too until 2026-12-15; it now reads the headline runs' own curves): `instance_cap` never touches the train or validation folds, and the health gate is the
-    # one artifact whose whole subject is training rather than test-time behaviour. Declared in
-    # TRAINING_ONLY below with that reason.
-    REPO / "results/sun_aqsoldb_max.jsonl",  # -> tab:si:health (fit fields only)
-    REPO / "results/sun_aqsoldb_max_curves.jsonl",  # -> tab:si:health
     REPO / "results/split_stats.jsonl",  # train/test distance per fold -> tab:si:splits
     REPO / "results/paper_main_full_bins.jsonl",  # per-distance septiles -> fig:response
     REPO / "results/paper_adme_full_bins.jsonl",  # -- ditto, the Biogen four
@@ -99,9 +91,11 @@ INPUTS: list[Path] = [
 # require, and verify the claim when adding one. Checked: `training_health.gate_rows` reads
 # `train_loss_*`, `val_loss_*`, `head_sgd_loss_*`, `aux_floor_val`, `aux_loss_val` and
 # `head_alpha`, and no `base_mae`/`ttt_mae`/`delta_mae`.
-TRAINING_ONLY: dict[str, str] = {
-    "sun_aqsoldb_max.jsonl": "tab:si:health reads its per-trunk fit fields, never an MAE",
-}
+#
+# EMPTY since 2026-12-23: its one entry, `sun_aqsoldb_max.jsonl`, fed tab:si:health, and that table
+# was dropped from the SI. The mechanism stays, so a future training-only reader is declared here
+# rather than slipped past the whole-fold gate.
+TRAINING_ONLY: dict[str, str] = {}
 
 # A LaTeX macro name is letters only, so each endpoint key needs a stem. Defined here once; a
 # second spelling anywhere else is a second number waiting to disagree.
@@ -1540,7 +1534,9 @@ def build_tab_si_curation(outdir: Path) -> str:
         # No internal version string: "curation v1" means nothing to a reader, who needs the
         # pipeline and the toolkit version, not our revision number.
         r"\footnotetext{One curation pipeline was applied identically to every endpoint, with "
-        r"RDKit 2026.03.4. For every row, Raw $-$ rejected $-$ merged $-$ conflict $=$ Curated.}",
+        r"RDKit 2026.03.4. For every row, Raw $-$ rejected $-$ merged $-$ conflict $=$ Curated. "
+        # Moved here from the caption, which is a title only (max 15 words).
+        r"The Curated column gives the counts carried into the endpoint table of the main text.}",
         r"\footnotetext[1]{Rejection reasons, in pipeline order. Three further reasons were checked "
         r"and are zero for all nine endpoints (non-finite label, standardization error, empty "
         r"after standardization), so they are omitted. A molecule was rejected unless it had an "
@@ -1779,7 +1775,12 @@ def build_tab_si_splits(outdir: Path) -> str:
         r"single value where all five seeds agree, which holds by construction for the random and "
         r"scaffold splits. The UMAP-cluster split holds out whole clusters, so the partition "
         r"changes with the seed, and the spread reflects the split itself and not measurement "
-        r"error.}",
+        r"error. "
+        # Moved here from the caption, which is a title only (max 15 words).
+        r"The UMAP-cluster split is the least similar for all 45 combinations of endpoint and "
+        r"seed, but its drop in similarity relative to the random split is four to five times "
+        r"smaller on the four Biogen endpoints, which share one vendor-sourced compound set that "
+        r"is already sparse under the random split, than on the five TDC endpoints.}",
         r"\footnotetext[1]{Mean Tanimoto similarity to the five nearest training molecules, "
         r"computed on the Morgan fingerprints that the model takes as input (radius 2, 2048 "
         r"bits), so the column reflects the distance the model itself experiences.}",
@@ -2085,98 +2086,6 @@ def build_tab_baselines(outdir: Path) -> str:
     out += [" & ".join(r) + r" \\" for r in rows]
     out += [r"\bottomrule", r"\end{tabular}", ""]
     path = outdir / "tab_baselines.tex"
-    path.write_text("\n".join(out))
-    return path.name
-
-
-def build_tab_si_health(outdir: Path) -> str:
-    """tab:si:health -- the full training-health gate, every setting.
-
-    Rendered from `scripts/training_health.py::gate_rows`, the SAME computation the console gate
-    runs, so the SI is a record of the gate rather than a second opinion about it. A dash means the
-    check is undefined in that regime (there is no auxiliary curve under `probe`), which is not a
-    failure and must not be read as one.
-
-    `null_random` is SUPPOSED to fail `aux_generalizes`: a noise target that generalised would mean
-    the rig leaks, so those rows are a control on the checks themselves.
-    """
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        "training_health", REPO / "scripts/training_health.py"
-    )
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    g = mod.gate_rows(str(REPO / "results/sun_aqsoldb_max"))
-
-    short = {
-        "main_train_falls": "(1)",
-        "main_val_falls": "(2)",
-        "aux_train_falls": "(3)",
-        "aux_val_falls": "(4)",
-        "aux_generalizes": "(5)",
-        "ridge_interior": "(6)",
-    }
-    checks = g["checks"]
-    header = (
-        r"Split point & Training & $\lambda$ & Auxiliary target & $n$ & "
-        + " & ".join(short.get(c, c) for c in checks)
-        + r" \\"
-    )
-    # A LONGTABLE, and it carries its own caption -- the one place in this build where the caption
-    # is not in the section file. `longtable` cannot sit inside a `table` float, and inside one a
-    # tabular this long does not break: it overran the page and dropped its last 12 rows silently.
-    out = [
-        r"%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts",
-        r"%% tab:si:health; source: scripts/training_health.py::gate_rows",
-        # Eleven columns overrun the SI text block at the default 6pt gutter (by 50pt, measured).
-        r"\setlength{\tabcolsep}{3pt}%",
-        r"{\scriptsize",
-        r"\begin{longtable}{llrlr" + "r" * len(checks) + r"}",
-        # A longtable is not a float, so this table cannot carry a \footnotetext legend below it
-        # the way the other SI tables now do; the title/legend split is therefore a sentence
-        # boundary inside the one caption. First sentence = 10 words (BMC allows 15).
-        r"\caption{Training checks for every setting on the development endpoint. "
-        r"Entries are the percentage of trained models that pass each check, for each split point, "
-        r"training regime, auxiliary weight, and auxiliary target. Checks (1) and (2): the main "
-        r"loss fell during training on the training and on the validation fold; (3) and (4): "
-        r"the same for the auxiliary loss; (5): the auxiliary validation loss is below $0.9$ "
-        r"times that of a trivial predictor; (6): the selected ridge penalty lies "
-        r"inside its grid rather than at one of its ends. A dash marks a check that is undefined "
-        r"and is not a failure: under probe training there is no auxiliary training curve, because "
-        r"the auxiliary loss never reaches the encoder. The random target is expected to fail "
-        r"check (5): a target that carries no information cannot generalize to held-out "
-        r"molecules unless information leaks from the test set, so these rows serve as a control "
-        r"on the checks themselves.}"
-        r"\label{tab:si:health}\\",
-        r"\toprule",
-        header,
-        r"\midrule",
-        r"\endfirsthead",
-        r"\toprule",
-        header,
-        r"\midrule",
-        r"\endhead",
-        r"\midrule",
-        r"\multicolumn{" + str(5 + len(checks)) + r"}{r}{\itshape continued on the next page}\\",
-        r"\endfoot",
-        r"\bottomrule",
-        r"\endlastfoot",
-    ]
-    for r in g["rows"]:
-        vals = []
-        for c in checks:
-            v = r["checks"][c]
-            vals.append("--" if not np.isfinite(v) else f"{100 * v:.0f}")
-        out.append(
-            f"({r['depth']},{r['branch_depth']}) & {r['regime']} & {r['aux_weight']:g} & "
-            + {"clogp": "cLogP", "null_random": "random"}[r["aux"]]
-            + f" & {r['n']} & "
-            + " & ".join(vals)
-            + r" \\"
-        )
-    out += [r"\end{longtable}", r"}", ""]
-    path = outdir / "tab_si_health.tex"
     path.write_text("\n".join(out))
     return path.name
 
@@ -2520,6 +2429,10 @@ def build_tab_si_modes(outdir: Path) -> str:
     out = [
         r"%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts",
         r"%% tab:si:modes; source: build_artifacts.py::build_tab_si_modes",
+        # Set here, not inherited. This table used to fit only because tab:si:health, earlier in
+        # the SI, set a 3pt gutter OUTSIDE its group and leaked it to every later table; with that
+        # table dropped (2026-12-23) the default 6pt gutter overran the text block.
+        r"\setlength{\tabcolsep}{3pt}%",
         r"\begin{tabular}{llrrrr}",
         r"\toprule",
         r"Mode & Parameters adapted & $n$ & Gain & 95\% CI & Difference to default [95\% CI] \\",
@@ -4156,6 +4069,10 @@ def build_tab_si_valsel(outdir: Path) -> str:
     out = [
         r"%% GENERATED FILE -- do not edit by hand. Regenerate with: make artifacts",
         r"%% tab:si:valsel; source: build_artifacts.py::build_tab_si_valsel",
+        # Set here, not inherited. This table used to fit only because tab:si:health, earlier in
+        # the SI, set a 3pt gutter OUTSIDE its group and leaked it to every later table; with that
+        # table dropped (2026-12-23) the default 6pt gutter overran the text block.
+        r"\setlength{\tabcolsep}{3pt}%",
         r"\begin{tabular}{llrr}",
         r"\toprule",
         r"Setting & Value & Validation & Test \\",
@@ -4210,7 +4127,6 @@ TABLE_BUILDERS = {
     "tab_baselines": build_tab_baselines,
     "tab_descriptor_rescue": build_tab_descriptor_rescue,
     "tab_si_hyperparameters": build_tab_si_hyperparameters,
-    "tab_si_health": build_tab_si_health,
     "tab_si_breakdown": build_tab_si_breakdown,
     "tab_si_modes": build_tab_si_modes,
     "tab_si_divergence": build_tab_si_divergence,
@@ -4450,7 +4366,7 @@ def build_tables(only: str | None = None) -> list[str]:
 
     main text -- tab:endpoints (built), tab:splits (built), tab:headline, tab:baselines
     SI        -- tab:si:curation (built), tab:si:splits (built), tab:si:hyperparameters,
-                 tab:si:health, tab:si:breakdown
+                 tab:si:breakdown
 
     `only` names a single entry of `TABLE_BUILDERS`; the default builds all of them.
     """

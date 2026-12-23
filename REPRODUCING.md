@@ -57,7 +57,6 @@ ONLY=tab_headline` rebuilds a single table in seconds.
 | `sun_aqsoldb_recipe_full.jsonl` | `fig_recipe`, `fig_si_grid`, `tab_si_modes` |
 | `sun_aqsoldb_freshseeds_full.jsonl` | the held-out-seed replication quoted in the text |
 | `sun_aqsoldb_val_grid.jsonl`, `sun_aqsoldb_val_recipe.jsonl` | `tab_si_valsel`, `tab_si_valsel_nine` |
-| `sun_aqsoldb_max.jsonl` and its `_curves.jsonl` | `tab_si_health` (training and validation fields only) |
 | `paper_descriptors.jsonl`, `paper_descriptors_numbers.json`, `descriptor_dominance.json` | `fig_descriptor_choice`, `tab_descriptor_rescue` |
 | `paper_steps.jsonl` | `fig_si_steps` |
 | `split_stats.jsonl`, `fig_split_space.npz` | `fig_split_separation`, `tab_si_splits` |

@@ -213,9 +213,10 @@ the first instinct on seeing an 8% `base_mae` gap is to go looking for a model b
 **The paper reports whole-fold measurements only** (the user's decision, 2026-11-08). Capped:
 `sun_aqsoldb_max`, `sun_aqsoldb_confirm`, `sun_split_mlp`. Uncapped: `paper_main_full`,
 `paper_adme_full`, `paper_descriptors`, `paper_clogp_rawbits_full`, `sun_aqsoldb_recipe_full`.
-`*_curves` and `split_stats` carry no test-fold quantity at all, so the cap cannot reach them and
-`fig:health`/`tab:si:health` are legitimate from the capped screens — that exemption is *declared*,
-in `build_artifacts.TRAINING_ONLY`, with its reason, and echoed on every build.
+`*_curves` and `split_stats` carry no test-fold quantity at all, so the cap cannot reach them. A
+training-only read of a capped file must be *declared*, in `build_artifacts.TRAINING_ONLY`, with
+its reason; it is echoed on every build. That dict is **empty since 2026-12-23**: its one entry
+fed `tab:si:health`, which was dropped from the SI, so the builder now reads no capped screen.
 `record_gates.assert_whole_fold` enforces the rest. When an artifact needs a cell that exists only
 in a capped sweep, write a small uncapped config covering **just those cells** rather than
 re-running the screen: `sun_aqsoldb_recipe_full` cost ~10 GPU-h for everything `fig:recipe` and

@@ -22,7 +22,7 @@ post-processing step after each, and which figure or table reads the result.
 | [`sun_aqsoldb_freshseeds_full`](sun_aqsoldb_freshseeds_full.yaml) | `run_freshseeds_full.sh` | selected recipe at held-out seeds 5-9 |
 | [`sun_aqsoldb_val_grid`](sun_aqsoldb_val_grid.yaml) | `run_val_selection.sh` | AqSolDB grid with adaptation scored on the validation fold |
 | [`sun_aqsoldb_val_recipe`](sun_aqsoldb_val_recipe.yaml) | `run_val_selection.sh` | AqSolDB recipe axes scored on the validation fold |
-| [`sun_aqsoldb_max`](sun_aqsoldb_max.yaml) | `run_sun_aqsoldb_max.sh` | recipe screen (capped test fold); the paper reads only its training curves |
+| [`sun_aqsoldb_max`](sun_aqsoldb_max.yaml) | `run_sun_aqsoldb_max.sh` | recipe screen (capped test fold); the selection record of `docs/12`, read by no paper artifact |
 
 `sun_smoke.yaml` is the offline end-to-end check on synthetic data:
 `uv run auxalign sun experiments/configs/sun_smoke.yaml` (seconds, CPU).
